@@ -79,7 +79,7 @@ export async function createCheckout(request, env, url) {
   try {
     const origin = new URL(env.APP_ORIGIN || url.origin).origin;
     const result = await api(env, "/subscriptions/create", {
-      products: [{ id: env.ABACATEPAY_PRO_PRODUCT_ID, quantity: 1 }],
+      items: [{ id: env.ABACATEPAY_PRO_PRODUCT_ID, quantity: 1 }],
       externalId,
       completionUrl: `${origin}/conta/?billing=success`,
       returnUrl: `${origin}/conta/?billing=cancelled`,
