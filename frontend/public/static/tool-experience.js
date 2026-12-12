@@ -41,6 +41,22 @@
     for(const item of sections.values()) item.section.hidden=![...item.list.children].some((link)=>!link.hidden);
   });
   const focus=document.createElement('section'); focus.className='tool-focus'; focus.hidden=true;
+  const flowCopy={
+    'tool-discount':[['Condição que pretende oferecer','Informe preço, desconto e limite real da política comercial.'],['Custo e margem','Preencha o custo apenas se quiser avaliar margem bruta.'],['Contexto para a decisão','Inclua o motivo para facilitar a revisão da condição.']],
+    'tool-cnpj':[['Identifique a empresa','Consulte o cadastro e confira os dados públicos antes de prospectar.']],
+    'tool-lead':[['Contato e empresa','Registre quem é a pessoa e de qual empresa ela faz parte.'],['Origem e potencial','Use a origem real; valor estimado é opcional.'],['Problema e prazo','Avalie a aderência e o prazo com base no que o cliente disse.'],['Compra e orçamento','Registre apenas o que foi confirmado na conversa.']],
+    'tool-csv':[['Escolha e revise o arquivo','Confira os registros separados antes de baixar os CSVs.']],
+    'tool-followup':[['Contato e data','Registre o retorno que ficou combinado.'],['Ação concreta','Descreva o que você fará nesse retorno.']],
+    'tool-meeting':[['Notas da conversa','Use os rótulos de ação, decisão e risco para separar os pontos.']],
+    'tool-messages':[['Canal, objetivo e destinatário','Escolha o tipo de mensagem e para quem ela será escrita.'],['Assinatura, contexto e próximo passo','Inclua detalhes reais para evitar um texto genérico.']],
+    'tool-goals':[['Meta e realizado','Informe os valores do mesmo time e período.'],['Pipeline e conversão','A projeção usa a taxa que você informar.'],['Período de análise','Defina as datas usadas para calcular o ritmo.']],
+    'tool-stale':[['Oportunidade e último contato','Registre valor e data do contato mais recente.'],['Revisão e próxima ação','Defina após quantos dias revisar e como retomar.']],
+    'tool-search':[['Materiais e consulta','Selecione os arquivos e procure termos específicos.']],
+    'tool-short':[['Destino e identificação','Informe o endereço e os marcadores da campanha.'],['Gerar e acompanhar','Revise o destino com UTM antes de criar o link.']],
+    'tool-commission':[['Vendas e meta','Use valores do mesmo período e política.'],['Taxas da regra','Informe as taxas base e o acelerador aprovados pela empresa.']],
+    'tool-calendar':[['Participantes','Defina cliente, contato e responsável.'],['Data e duração','Escolha o horário do convite e o tempo previsto.'],['Pauta e arquivo','Revise os detalhes que irão no convite.']],
+    'tool-crm':[['Exportação do CRM','Carregue um CSV exportado para consulta local.'],['Filtros e busca','Escolha quais oportunidades quer revisar.'],['Resultados e retorno','Confira os registros e leve um follow-up para a agenda.']],
+  };
   const bar=document.createElement('div'); bar.className='flow-topbar';
   bar.innerHTML='<a class="flow-back" href="/ferramentas/"><span aria-hidden="true">←</span> Todas as ferramentas</a><span class="flow-brand"><i>v</i> KIT COMERCIAL · VOLUP AI</span>';
   const header=document.createElement('header'); header.className='focus-heading';
@@ -70,6 +86,12 @@
     if(anchor)content.insertBefore(wrap,anchor);else content.prepend(wrap);
     const steps=groups.map((group,index)=>{
       const step=document.createElement('section'); step.className='flow-step'; step.hidden=index>0;
+      const copy=flowCopy[entry.id]?.[index];
+      const heading=document.createElement('header'); heading.className='flow-step-heading';
+      const stepTitle=document.createElement('h2'); stepTitle.textContent=copy?.[0]||`Etapa ${String(index+1).padStart(2,'0')}`;
+      heading.append(stepTitle);
+      if(copy?.[1]){const stepDescription=document.createElement('p');stepDescription.textContent=copy[1];heading.append(stepDescription);}
+      step.append(heading);
       if(group.labels){const fields=document.createElement('div');fields.className='tool-fields';group.labels.forEach((item)=>fields.append(item));step.append(fields);}
       else if(group.node)step.append(group.node);
       wrap.append(step);return step;

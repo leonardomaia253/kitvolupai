@@ -313,29 +313,36 @@ renderCompanies();
 
 // Lead qualification ends with a specific next step and a reusable local record.
 let evaluatedLead = null;
-function leadRecommendation(score, fit, urgency, decision, budget) {
-  if (score >= 75 && urgency === 2 && decision === 2 && budget === 2) return 'Contato hoje: confirme o processo de decisão e marque uma conversa de escopo.';
-  if (score >= 70) return 'Avance para discovery: valide prazo, decisores e critérios de compra antes de preparar proposta.';
-  if (score >= 45) return 'Complete a qualificação: pergunte sobre prazo, orçamento e quem participa da decisão.';
-  if (fit === 0) return 'Investigue o problema antes de oferecer uma solução; se não houver aderência, encerre sem pressionar.';
-  return 'Nutra o contato com um material relevante e combine uma data para retomar.';
+const leadPoints = (value) => Number(value) * 12.5;
+function leadRecommendation(fit, urgency, decision, budget) {
+  if (fit === 0) return 'Confirme se a necessidade está dentro do que a solução atende. Se não houver aderência, não avance com uma oferta.';
+  if (decision === 0) return 'Pergunte quem participa da decisão e combine a próxima conversa com as pessoas certas.';
+  if (budget === 0) return 'Pergunte como o investimento será avaliado e quem aprova o orçamento.';
+  if (urgency === 0) return 'Combine uma data para retomar e pergunte qual prazo o cliente tem em mente.';
+  if (fit === 1) return 'Peça um exemplo do problema e valide qual parte dele a solução precisa resolver.';
+  if (decision === 1) return 'Peça para conhecer o decisor e confirme como a decisão será tomada.';
+  if (budget === 1) return 'Combine quando a validação do orçamento termina e qual informação falta.';
+  if (urgency < 2) return 'Confirme o evento ou prazo que orienta a decisão e marque o próximo passo.';
+  return 'Aderência, prazo, decisão e orçamento têm sinais fortes. Combine uma reunião de escopo e registre o próximo compromisso.';
 }
 function renderLeads() {
   const leads = readStore('leads').filter((x) => typeof x.id === 'string' && typeof x.name === 'string' && typeof x.company === 'string' && Number.isFinite(x.score));
   $('l-count').textContent = String(leads.length);
-  $('l-list').innerHTML = leads.length ? leads.map((x) => `<div class="saved-row"><span><b>${esc(x.company)}</b> · ${esc(x.name)}${x.role ? ` · ${esc(x.role)}` : ''}<small>${esc(x.source)} · ${x.score}/100 · ${x.value ? brl(x.value) : 'valor não estimado'}${x.need ? ` · Necessidade: ${esc(x.need)}` : ''} · Próximo passo: ${esc(x.nextStep)}</small></span><span class="row-actions"><button class="text-button" data-lead-followup="${esc(x.id)}">Criar tarefa</button><button class="text-button" data-lead-delete="${esc(x.id)}" aria-label="Excluir lead">Excluir</button></span></div>`).join('') : 'Leads avaliados aparecem aqui para você priorizar e retomar.';
+  $('l-list').innerHTML = leads.length ? leads.map((x) => `<div class="saved-row"><span><b>${esc(x.company)}</b> · ${esc(x.name)}${x.role ? ` · ${esc(x.role)}` : ''}<small>${esc(x.source)} · ${x.score}/100 · ${x.value ? brl(x.value) : 'valor não estimado'}${x.need ? ` · Necessidade: ${esc(x.need)}` : ''} · Próximo passo: ${esc(x.nextStep)}</small></span><span class="row-actions"><button class="text-button" data-lead-followup="${esc(x.id)}">Levar próximo passo à agenda</button><button class="text-button" data-lead-delete="${esc(x.id)}" aria-label="Excluir avaliação">Excluir</button></span></div>`).join('') : '<p class="tool-empty-state">As avaliações que você salvar ficam neste navegador e podem virar uma tarefa de follow-up.</p>';
 }
 $('l-score').addEventListener('click', () => {
   const name = $('l-name').value.trim(), role = $('l-role').value.trim(), email = $('l-email').value.trim(), company = $('l-company').value.trim(), need = $('l-need').value.trim(), valueText = $('l-value').value.trim();
   const value = valueText ? Number(valueText) : 0;
+  const selected = ['l-fit','l-urgency','l-decision','l-budget','l-source'].map((id) => $(id).value);
+  if (!name || !company || !need) return say('l-result', 'Informe o contato, a empresa e o problema descrito pelo cliente antes de avaliar.');
+  if (selected.some((item) => item === '')) return say('l-result', 'Escolha uma resposta para cada sinal. Se ainda não foi conversado, selecione a opção “não informado” correspondente.');
   const fit = Number($('l-fit').value), urgency = Number($('l-urgency').value), decision = Number($('l-decision').value), budget = Number($('l-budget').value);
-  if (!name || !company) return say('l-result', 'Informe a pessoa de contato e a empresa para registrar uma oportunidade útil.');
   if (name.length > 120 || role.length > 120 || email.length > 254 || (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) || company.length > 160 || need.length > 400 || !Number.isFinite(value) || value < 0 || value > 1e12) return say('l-result', 'Confira contato, e-mail e valor estimado; o limite de valor é R$ 1 trilhão.');
-  const score = Math.round(fit * 17.5 + urgency * 12.5 + decision * 10 + budget * 10);
-  const recommendation = leadRecommendation(score, fit, urgency, decision, budget);
-  evaluatedLead = { id: crypto.randomUUID(), name, role, email, company, value, need, source: $('l-source').value, score, nextStep: recommendation, createdAt: new Date().toISOString() };
-  const tier = score >= 75 ? 'Prioridade alta' : score >= 45 ? 'Prioridade média' : 'Acompanhar sem priorizar';
-  say('l-result', `${tier} · ${score}/100\nAderência ${fit * 17.5}/35 · Prazo ${urgency * 12.5}/25 · Acesso à decisão ${decision * 10}/20 · Orçamento ${budget * 10}/20\n\nPróxima ação sugerida: ${recommendation}`);
+  const fitPoints = leadPoints(fit), urgencyPoints = leadPoints(urgency), decisionPoints = leadPoints(decision), budgetPoints = leadPoints(budget);
+  const score = Math.round(fitPoints + urgencyPoints + decisionPoints + budgetPoints);
+  const recommendation = leadRecommendation(fit, urgency, decision, budget);
+  evaluatedLead = { id: crypto.randomUUID(), name, role, email, company, value, need, source: $('l-source').value, fit, urgency, decision, budget, score, nextStep: recommendation, createdAt: new Date().toISOString() };
+  $('l-result').textContent = `Sinais de qualificação: ${score}/100\nAderência observada: ${fitPoints.toFixed(1)}/25\nPrazo informado: ${urgencyPoints.toFixed(1)}/25\nPapel na decisão: ${decisionPoints.toFixed(1)}/25\nOrçamento conversado: ${budgetPoints.toFixed(1)}/25\n\nPróxima pergunta ou ação: ${recommendation}\n\nO total descreve os sinais informados; não é uma previsão de fechamento.`;
   $('l-save').hidden = false;
 });
 $('l-save').addEventListener('click', () => {
@@ -346,7 +353,7 @@ $('l-save').addEventListener('click', () => {
   else if (leads.length >= 1000) return say('l-result', 'Limite de 1.000 leads atingido. Exporte e remova alguns registros para continuar.');
   else leads.unshift(evaluatedLead);
   writeStore('leads', leads); renderLeads(); $('l-save').hidden = true;
-  say('l-result', 'Lead salvo neste navegador. Você pode criar uma tarefa de acompanhamento na lista.');
+  say('l-result', 'Avaliação salva neste navegador. Use “Levar próximo passo à agenda” para criar um retorno com a ação sugerida.');
 });
 $('l-list').addEventListener('click', (event) => {
   const id = event.target.dataset.leadDelete;
@@ -431,7 +438,7 @@ $('csv-file').addEventListener('change', async (event) => {
   const body = document.createElement('tbody');
   for (const row of cleaned.slice(1, 7)) { const tr = document.createElement('tr'); for (const value of row.slice(0, 6)) { const td = document.createElement('td'); td.textContent = value; tr.append(td); } body.append(tr); }
   table.append(body); preview.append(table);
-  say('csv-result', `${file.name}\n${cleaned.length - 1} contatos prontos para importar · ${duplicateCount} duplicados separados · ${invalidCount} e-mails inválidos · ${inconsistent} linhas com colunas desalinhadas · ${empty} linhas vazias ignoradas${cleaned[0].length > 6 ? '\nA prévia mostra as 6 primeiras colunas; o arquivo baixado mantém todas.' : ''}`);
+  say('csv-result', `${file.name}\n${cleaned.length - 1} contatos no arquivo limpo · ${duplicateCount} duplicados separados · ${invalidCount} e-mails inválidos · ${inconsistent} linhas com colunas desalinhadas · ${empty} linhas vazias ignoradas${cleaned[0].length > 6 ? '\nA prévia mostra as 6 primeiras colunas; o arquivo baixado mantém todas.' : ''}`);
 });
 $('csv-download').addEventListener('click', () => { if (importRows) downloadCSV(importRows, 'contatos-limpos.csv'); });
 $('csv-download-rejected').addEventListener('click', () => { if (rejectedRows) downloadCSV(rejectedRows, 'contatos-para-revisar.csv'); });
@@ -447,7 +454,6 @@ function renderFollowups() {
     return `<div class="saved-row task-row ${x.done ? 'is-done' : x.date < today ? 'is-overdue' : ''}"><span><b>${esc(x.name)}</b> · ${esc(x.action)}<small>${esc(x.date)} · ${status} · prioridade ${esc(x.priority || 'normal')}</small></span><span class="row-actions">${x.done ? '' : `<button class="text-button" data-complete-followup="${esc(x.id)}">Concluir</button>`}<button class="text-button" data-delete-followup="${esc(x.id)}" aria-label="Excluir tarefa">Excluir</button></span></div>`;
   }).join('');
 }
-$('f-date').value = todayISO();
 $('f-filter').addEventListener('change', renderFollowups);
 $('f-add').addEventListener('click', () => {
   const name = $('f-name').value.trim(), action = $('f-action').value.trim(), date = $('f-date').value;
@@ -579,16 +585,15 @@ function renderStale() {
   const openItems = items.filter((x) => (x.status || 'open') === 'open'), staleItems = openItems.filter((x) => Math.floor((Date.parse(`${todayISO()}T00:00:00Z`) - Date.parse(`${x.date}T00:00:00Z`)) / 86400000) >= x.threshold);
   const openValue = openItems.reduce((sum, x) => sum + x.value, 0);
   $('s-summary').innerHTML = `<div><small>Em aberto</small><b>${openItems.length}</b></div><div><small>Sem retorno</small><b>${staleItems.length}</b></div><div><small>Pipeline aberto</small><b>${brl(openValue)}</b></div>`;
-  if (!items.length) return say('s-list', 'Cadastre propostas ativas para receber alertas e organizar o próximo passo.');
+  if (!items.length) return say('s-list', 'Cadastre oportunidades ativas para acompanhar há quantos dias não recebem contato e definir como retomá-las.');
   $('s-list').innerHTML = items.map((x) => {
     const days = Math.floor((Date.parse(`${todayISO()}T00:00:00Z`) - Date.parse(`${x.date}T00:00:00Z`)) / 86400000);
     const status = x.status || 'open', overdue = days >= x.threshold && status === 'open';
     const suggestion = x.action || (x.stage === 'Negociação' ? 'Confirmar a objeção restante e combinar data de decisão.' : x.stage === 'Proposta enviada' ? 'Perguntar se escopo e investimento estão claros.' : x.stage === 'Decisão' ? 'Confirmar participantes e prazo para decisão.' : 'Retomar o problema prioritário e validar o próximo passo.');
     const statusLabel = status === 'won' ? 'Ganha' : status === 'lost' ? 'Perdida' : 'Em aberto';
-    return `<div class="saved-row opportunity-row ${overdue ? 'is-overdue' : ''}"><span><b>${esc(x.name)}</b> · ${brl(x.value)}<small>${esc(x.stage || 'Descoberta')} · último contato ${esc(x.date)} · ${overdue ? `${days} dias sem retorno` : `alerta em ${Math.max(0, x.threshold - days)} dias`} · ${statusLabel}</small><small>Próxima ação: ${esc(suggestion)}</small></span><span class="row-actions">${status === 'open' ? `<button class="text-button" data-stale-followup="${esc(x.id)}">Criar tarefa</button><button class="text-button" data-stale-status="won" data-stale-id="${esc(x.id)}">Marcar ganha</button><button class="text-button" data-stale-status="lost" data-stale-id="${esc(x.id)}">Marcar perdida</button>` : `<button class="text-button" data-stale-status="open" data-stale-id="${esc(x.id)}">Reabrir</button>`}<button class="text-button" data-delete-stale="${esc(x.id)}" aria-label="Remover oportunidade">Remover</button></span></div>`;
+    return `<div class="saved-row opportunity-row ${overdue ? 'is-overdue' : ''}"><span><b>${esc(x.name)}</b> · ${brl(x.value)}<small>${esc(x.stage || 'Descoberta')} · último contato ${esc(x.date)} · ${overdue ? `${days} dias sem retorno` : `revisar em ${Math.max(0, x.threshold - days)} dias`} · ${statusLabel}</small><small>Próxima ação: ${esc(suggestion)}</small></span><span class="row-actions">${status === 'open' ? `<button class="text-button" data-stale-followup="${esc(x.id)}">Criar tarefa</button><button class="text-button" data-stale-status="won" data-stale-id="${esc(x.id)}">Marcar ganha</button><button class="text-button" data-stale-status="lost" data-stale-id="${esc(x.id)}">Marcar perdida</button>` : `<button class="text-button" data-stale-status="open" data-stale-id="${esc(x.id)}">Reabrir</button>`}<button class="text-button" data-delete-stale="${esc(x.id)}" aria-label="Remover oportunidade">Remover</button></span></div>`;
   }).join('');
 }
-$('s-date').value = todayISO();
 $('s-add').addEventListener('click', () => {
   const name = $('s-name').value.trim(), date = $('s-date').value, valueText = $('s-value').value.trim(), value = Number(valueText), threshold = Number($('s-days').value), stage = $('s-stage').value, action = $('s-action').value.trim();
   if (!name || name.length > 120 || !valueText || !validISODate(date) || !Number.isFinite(value) || value < 0 || value > 1e12 || !Number.isInteger(threshold) || threshold < 1 || threshold > 3650 || action.length > 300) return say('s-list', 'Informe cliente e valor e confira data, próximo passo e limite de dias.');
@@ -702,8 +707,6 @@ $('c-calc').addEventListener('click', () => {
 
 // Calendar invite download; event is created locally.
 function icsEscape(value) { return String(value).replaceAll('\\', '\\\\').replaceAll('\n', '\\n').replaceAll(',', '\\,').replaceAll(';', '\\;'); }
-const defaultDemoDate = new Date(); defaultDemoDate.setDate(defaultDemoDate.getDate() + 1); defaultDemoDate.setHours(10, 0, 0, 0);
-$('cal-date').value = new Date(defaultDemoDate.getTime() - defaultDemoDate.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 $('cal-create').addEventListener('click', () => {
   const client = $('cal-client').value.trim(), contact = $('cal-contact').value.trim(), owner = $('cal-owner').value.trim(), email = $('cal-email').value.trim(), description = $('cal-description').value.trim(), start = $('cal-date').value, duration = Number($('cal-duration').value), begin = new Date(start);
   if (!client || !owner || !start || Number.isNaN(begin.getTime()) || !Number.isFinite(duration) || duration < 15 || duration > 1440 || (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) return say('cal-result', 'Informe cliente, responsável, data válida, duração entre 15 minutos e 24 horas e um e-mail válido se houver convidado.');
