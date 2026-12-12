@@ -3,6 +3,7 @@ import { hasCurrentLegalAcceptance, recordCurrentLegalAcceptance } from "./legal
 import { readBoundedText } from "./request-body.mjs";
 
 const API = "https://api.abacatepay.com/v2";
+const encoder = new TextEncoder();
 
 export function billingConfigured(env) {
   return Boolean(env.ABACATEPAY_API_KEY && env.ABACATEPAY_WEBHOOK_SECRET && env.ABACATEPAY_PRO_PRODUCT_ID);
