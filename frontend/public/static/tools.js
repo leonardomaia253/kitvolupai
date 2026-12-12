@@ -2,8 +2,12 @@ const $ = (id) => document.getElementById(id);
 const say = (id, value) => { $(id).textContent = value; };
 const brl = (value) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(value) || 0);
 const readStore = (key) => { try { const value = JSON.parse(localStorage.getItem(`kit:${key}`) || '[]'); return Array.isArray(value) ? value.filter((item) => item && typeof item === 'object' && !Array.isArray(item)).slice(0, 1000) : []; } catch { return []; } };
-const writeStore = (key, value) => localStorage.setItem(`kit:${key}`, JSON.stringify(value));
+const writeStore = (key, value) => {
+  try { localStorage.setItem(`kit:${key}`, JSON.stringify(value)); return true; }
+  catch { const status = $('backup-status'); if (status) status.textContent = 'Não foi possível salvar. Exporte os dados e libere espaço neste navegador.'; return false; }
+};
 const todayISO = () => new Date().toISOString().slice(0, 10);
+const addDaysISO = (iso, days) => { const date = new Date(`${iso}T00:00:00Z`); date.setUTCDate(date.getUTCDate() + days); return date.toISOString().slice(0, 10); };
 const readNumbers = (ids) => {
   const values = ids.map((id) => $(id).value.trim());
   if (values.some((value) => value === '')) return null;
@@ -132,38 +136,133 @@ function initToolWorkspace() {
 
   const hashEntry = entries.find((entry) => `#${entry.id}` === location.hash);
   activate(hashEntry || entries[0]);
+  window.kitNavigateToTool = (id) => {
+    search.value = '';
+    for (const item of entries) item.button.hidden = false;
+    const target = entries.find((item) => item.id === id);
+    if (target) activate(target);
+  };
 }
 initToolWorkspace();
 
 // Calculadora de desconto e margem
+let discountApproval = '';
 $('d-calc').addEventListener('click', () => {
-  const [price, rate, limit] = readNumbers(['d-price', 'd-rate', 'd-limit']) || [];
-  const costValue = $('d-cost').value.trim(), cost = costValue === '' ? 0 : Number(costValue);
-  if (![price, rate, limit, cost].every(Number.isFinite) || price < 0 || price > 1e12 || rate < 0 || rate > 100 || limit < 0 || limit > 100 || cost < 0 || cost > 1e12) return say('d-result', 'Informe preço e custo entre 0 e 1 trilhão e percentuais entre 0 e 100.');
-  const finalPrice = price * (1 - rate / 100), margin = finalPrice ? (finalPrice - cost) / finalPrice * 100 : 0;
-  say('d-result', `Preço final: ${brl(finalPrice)} · Economia: ${brl(price - finalPrice)} · Margem estimada: ${margin.toFixed(1)}% · ${rate > limit ? 'Solicite aprovação: desconto acima do limite.' : 'Dentro do limite de aprovação.'}`);
+  const [price, rate, limit, floor] = readNumbers(['d-price', 'd-rate', 'd-limit', 'd-margin-floor']) || [];
+  const costText = $('d-cost').value.trim(), cost = costText === '' ? null : Number(costText), context = $('d-context').value.trim() || 'oportunidade comercial';
+  if (![price, rate, limit, floor].every(Number.isFinite) || price <= 0 || price > 1e12 || rate < 0 || rate > 100 || limit < 0 || limit > 100 || floor < 0 || floor > 99.9 || (cost !== null && (!Number.isFinite(cost) || cost < 0 || cost > 1e12))) return say('d-result', 'Informe preço positivo, custo opcional e percentuais dentro dos limites indicados.');
+  const reason = $('d-reason').value.trim();
+  if (reason.length > 500) return say('d-result', 'A justificativa pode ter no máximo 500 caracteres.');
+  const finalPrice = price * (1 - rate / 100), savings = price - finalPrice, needsApproval = rate > limit;
+  const hasCost = cost !== null, margin = hasCost && finalPrice > 0 ? (finalPrice - cost) / finalPrice * 100 : null;
+  const minimumPrice = hasCost ? cost / (1 - floor / 100) : null;
+  const minAllowedDiscount = hasCost && price > minimumPrice ? (price - minimumPrice) / price * 100 : null;
+  const belowMargin = hasCost && finalPrice < minimumPrice;
+  const recommendation = belowMargin ? 'O preço fica abaixo do piso configurado para a margem mínima; reveja custo, escopo ou condição antes de enviar.' : needsApproval ? 'Peça aprovação antes de apresentar esta condição.' : 'O desconto está no limite informado.';
+  say('d-result', `${context}\nPreço de tabela ${brl(price)} · desconto ${rate.toFixed(1)}% · preço proposto ${brl(finalPrice)} · economia do cliente ${brl(savings)}\n${hasCost ? `Custo ${brl(cost)} · margem bruta estimada ${margin.toFixed(1)}% · preço mínimo para margem de ${floor.toFixed(1)}%: ${brl(minimumPrice)}${minAllowedDiscount === null ? '' : ` · desconto máximo nesse piso: ${Math.max(0, minAllowedDiscount).toFixed(1)}%`}` : 'Informe o custo total para verificar margem e preço mínimo.'}\n\n${recommendation}`);
+  discountApproval = `Pedido de aprovação de condição comercial\nOportunidade: ${context}\nPreço de tabela: ${brl(price)}\nDesconto solicitado: ${rate.toFixed(1)}% (limite automático ${limit.toFixed(1)}%)\nPreço proposto: ${brl(finalPrice)}\nEconomia para o cliente: ${brl(savings)}${hasCost ? `\nCusto: ${brl(cost)} · margem estimada: ${margin.toFixed(1)}% (piso ${floor.toFixed(1)}%)` : ''}\nMotivo comercial: ${reason || 'A preencher'}`;
+  $('d-copy-approval').hidden = !needsApproval && !belowMargin;
+});
+$('d-copy-approval').addEventListener('click', async () => {
+  if (!discountApproval) return;
+  try { await navigator.clipboard.writeText(discountApproval); say('d-copy-approval', 'Pedido copiado'); }
+  catch { say('d-result', `${$('d-result').textContent}\n\nNão foi possível copiar neste navegador.`); }
 });
 
 // Consulta CNPJ via proxy local para a BrasilAPI.
+let queriedCompany = null;
+function renderCompanies() {
+  const companies = readStore('companies').filter((item) => typeof item.cnpj === 'string' && typeof item.legalName === 'string').slice(0, 1000);
+  $('cnpj-count').textContent = String(companies.length);
+  $('cnpj-saved').innerHTML = companies.length ? companies.map((item) => `<div class="saved-row"><span><b>${esc(item.tradeName || item.legalName)}</b><small>${esc(item.legalName)} · ${esc(item.cnpj)} · ${esc(item.status || 'situação não informada')}</small></span><span class="row-actions"><button class="text-button" data-company-use="${esc(item.cnpj)}">Preparar oportunidade</button><button class="text-button" data-company-delete="${esc(item.cnpj)}">Remover</button></span></div>`).join('') : 'Empresas que você enviar para prospecção aparecerão nesta lista.';
+}
 $('cnpj-search').addEventListener('click', async () => {
   const cnpj = $('cnpj-input').value.toUpperCase().replace(/[^0-9A-Z]/g, '');
   if (!/^[0-9A-Z]{12}[0-9]{2}$/.test(cnpj)) return say('cnpj-result', 'Informe um CNPJ válido com 14 caracteres.');
+  queriedCompany = null; $('cnpj-fill-lead').hidden = true; $('cnpj-copy').hidden = true;
   say('cnpj-result', 'Consultando cadastro…');
   try {
     const response = await fetch(`/api/cnpj/${encodeURIComponent(cnpj)}`);
     if (!response.ok) throw new Error(await response.text());
     const data = await response.json();
-    const address = [data.logradouro, data.numero, data.municipio, data.uf].filter(Boolean).join(', ');
+    const address = [data.logradouro, data.numero, data.complemento, data.bairro, data.municipio, data.uf, data.cep].filter(Boolean).join(', ');
+    queriedCompany = { cnpj, legalName: data.razao_social || '', tradeName: data.nome_fantasia || '', status: data.descricao_situacao_cadastral || '', cnae: data.cnae_fiscal_descricao || '', address, email: data.email || '', phone: data.ddd_telefone_1 || data.telefone || '' };
     say('cnpj-result', `${data.razao_social || 'Empresa'}${data.nome_fantasia ? ` (${data.nome_fantasia})` : ''}\nSituação: ${data.descricao_situacao_cadastral || '—'}\nCNAE: ${data.cnae_fiscal_descricao || '—'}\nEndereço: ${address || '—'}\nE-mail: ${data.email || '—'}`);
+    $('cnpj-fill-lead').hidden = false; $('cnpj-copy').hidden = false;
   } catch (error) { say('cnpj-result', error.message || 'Consulta indisponível. Tente novamente mais tarde.'); }
 });
-
-// Qualificação de leads, rubricada em quatro critérios simples.
-$('l-score').addEventListener('click', () => {
-  const score = ['l-fit', 'l-urgency', 'l-decision', 'l-budget'].reduce((sum, id) => sum + Number($(id).value), 0);
-  const tier = score >= 7 ? 'Prioridade alta' : score >= 4 ? 'Prioridade média' : 'Nutrir e qualificar';
-  say('l-result', `${score}/8 pontos — ${tier}. Revise os critérios e adapte a rubrica ao processo da equipe.`);
+$('cnpj-fill-lead').addEventListener('click', () => {
+  if (!queriedCompany) return;
+  const companies = readStore('companies');
+  if (!companies.some((x) => x.cnpj === queriedCompany.cnpj)) companies.unshift({ ...queriedCompany, checkedAt: new Date().toISOString() });
+  writeStore('companies', companies.slice(0, 1000)); renderCompanies();
+  $('l-name').value = ''; $('l-company').value = queriedCompany.tradeName || queriedCompany.legalName;
+  $('l-source').value = 'Outbound'; $('l-result').textContent = 'Cadastro conferido e guardado neste navegador. Informe uma pessoa de contato e avalie a oportunidade antes de priorizá-la.';
+  window.kitNavigateToTool?.('tool-lead'); $('l-name').focus();
 });
+$('cnpj-saved').addEventListener('click', (event) => {
+  const cnpj = event.target.dataset.companyDelete;
+  if (cnpj) { writeStore('companies', readStore('companies').filter((item) => item.cnpj !== cnpj)); renderCompanies(); return; }
+  const useCnpj = event.target.dataset.companyUse;
+  if (useCnpj) { const company = readStore('companies').find((item) => item.cnpj === useCnpj); if (!company) return; $('l-name').value = ''; $('l-company').value = company.tradeName || company.legalName; $('l-source').value = 'Outbound'; $('l-result').textContent = 'Identifique uma pessoa de contato e avalie a oportunidade antes de priorizar.'; window.kitNavigateToTool?.('tool-lead'); $('l-name').focus(); }
+});
+$('cnpj-copy').addEventListener('click', async () => {
+  if (!queriedCompany) return;
+  const c = queriedCompany, text = `Razão social: ${c.legalName}\nNome fantasia: ${c.tradeName}\nCNPJ: ${c.cnpj}\nSituação: ${c.status}\nCNAE: ${c.cnae}\nEndereço: ${c.address}\nE-mail: ${c.email}\nTelefone: ${c.phone}`;
+  try { await navigator.clipboard.writeText(text); say('cnpj-result', `${text}\n\nCadastro copiado.`); } catch { say('cnpj-result', `${text}\n\nSeu navegador não permitiu copiar os dados.`); }
+});
+renderCompanies();
+
+// Lead qualification ends with a specific next step and a reusable local record.
+let evaluatedLead = null;
+function leadRecommendation(score, fit, urgency, decision, budget) {
+  if (score >= 75 && urgency === 2 && decision === 2 && budget === 2) return 'Contato hoje: confirme o processo de decisão e marque uma conversa de escopo.';
+  if (score >= 70) return 'Avance para discovery: valide prazo, decisores e critérios de compra antes de preparar proposta.';
+  if (score >= 45) return 'Complete a qualificação: pergunte sobre prazo, orçamento e quem participa da decisão.';
+  if (fit === 0) return 'Investigue o problema antes de oferecer uma solução; se não houver aderência, encerre sem pressionar.';
+  return 'Nutra o contato com um material relevante e combine uma data para retomar.';
+}
+function renderLeads() {
+  const leads = readStore('leads').filter((x) => typeof x.id === 'string' && typeof x.name === 'string' && typeof x.company === 'string' && Number.isFinite(x.score));
+  $('l-count').textContent = String(leads.length);
+  $('l-list').innerHTML = leads.length ? leads.map((x) => `<div class="saved-row"><span><b>${esc(x.company)}</b> · ${esc(x.name)}${x.role ? ` · ${esc(x.role)}` : ''}<small>${esc(x.source)} · ${x.score}/100 · ${x.value ? brl(x.value) : 'valor não estimado'}${x.need ? ` · Necessidade: ${esc(x.need)}` : ''} · Próximo passo: ${esc(x.nextStep)}</small></span><span class="row-actions"><button class="text-button" data-lead-followup="${esc(x.id)}">Criar tarefa</button><button class="text-button" data-lead-delete="${esc(x.id)}" aria-label="Excluir lead">Excluir</button></span></div>`).join('') : 'Leads avaliados aparecem aqui para você priorizar e retomar.';
+}
+$('l-score').addEventListener('click', () => {
+  const name = $('l-name').value.trim(), role = $('l-role').value.trim(), email = $('l-email').value.trim(), company = $('l-company').value.trim(), need = $('l-need').value.trim(), valueText = $('l-value').value.trim();
+  const value = valueText ? Number(valueText) : 0;
+  const fit = Number($('l-fit').value), urgency = Number($('l-urgency').value), decision = Number($('l-decision').value), budget = Number($('l-budget').value);
+  if (!name || !company) return say('l-result', 'Informe a pessoa de contato e a empresa para registrar uma oportunidade útil.');
+  if (name.length > 120 || role.length > 120 || email.length > 254 || (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) || company.length > 160 || need.length > 400 || !Number.isFinite(value) || value < 0 || value > 1e12) return say('l-result', 'Confira contato, e-mail e valor estimado; o limite de valor é R$ 1 trilhão.');
+  const score = Math.round(fit * 17.5 + urgency * 12.5 + decision * 10 + budget * 10);
+  const recommendation = leadRecommendation(score, fit, urgency, decision, budget);
+  evaluatedLead = { id: crypto.randomUUID(), name, role, email, company, value, need, source: $('l-source').value, score, nextStep: recommendation, createdAt: new Date().toISOString() };
+  const tier = score >= 75 ? 'Prioridade alta' : score >= 45 ? 'Prioridade média' : 'Acompanhar sem priorizar';
+  say('l-result', `${tier} · ${score}/100\nAderência ${fit * 17.5}/35 · Prazo ${urgency * 12.5}/25 · Acesso à decisão ${decision * 10}/20 · Orçamento ${budget * 10}/20\n\nPróxima ação sugerida: ${recommendation}`);
+  $('l-save').hidden = false;
+});
+$('l-save').addEventListener('click', () => {
+  if (!evaluatedLead) return;
+  const leads = readStore('leads');
+  const existing = leads.findIndex((x) => String(x.company || '').toLocaleLowerCase('pt-BR') === evaluatedLead.company.toLocaleLowerCase('pt-BR') && String(x.name || '').toLocaleLowerCase('pt-BR') === evaluatedLead.name.toLocaleLowerCase('pt-BR'));
+  if (existing >= 0) leads[existing] = { ...leads[existing], ...evaluatedLead, id: leads[existing].id, updatedAt: new Date().toISOString() };
+  else if (leads.length >= 1000) return say('l-result', 'Limite de 1.000 leads atingido. Exporte e remova alguns registros para continuar.');
+  else leads.unshift(evaluatedLead);
+  writeStore('leads', leads); renderLeads(); $('l-save').hidden = true;
+  say('l-result', 'Lead salvo neste navegador. Você pode criar uma tarefa de acompanhamento na lista.');
+});
+$('l-list').addEventListener('click', (event) => {
+  const id = event.target.dataset.leadDelete;
+  if (id) { writeStore('leads', readStore('leads').filter((x) => x.id !== id)); renderLeads(); return; }
+  const followupId = event.target.dataset.leadFollowup;
+  if (!followupId) return;
+  const lead = readStore('leads').find((x) => x.id === followupId);
+  if (!lead) return;
+  $('f-name').value = lead.company;
+  $('f-action').value = lead.nextStep;
+  $('f-date').value = addDaysISO(todayISO(), lead.score >= 75 ? 1 : 3);
+  window.kitNavigateToTool?.('tool-followup');
+});
+renderLeads();
 
 // CSV parser with quoted fields and escaped quotes.
 function parseCSV(text) {
@@ -192,121 +291,502 @@ function downloadCSV(rows, name) {
   const blob = new Blob(['\uFEFF' + rows.map((row) => row.map(quoteCSV).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); window.setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
-let importRows = null, crmRows = [];
+let importRows = null, rejectedRows = null, crmRows = [];
 $('csv-file').addEventListener('change', async (event) => {
   const file = event.target.files[0]; if (!file) return;
+  $('csv-download').hidden = true; $('csv-download-rejected').hidden = true; $('csv-preview').replaceChildren(); importRows = null; rejectedRows = null;
   if (file.size > 10 * 1024 * 1024) return say('csv-result', 'O arquivo excede o limite de 10 MB.');
   let rows; try { rows = parseCSV(await file.text()); } catch (error) { return say('csv-result', error.message); }
   if (rows.length < 2) return say('csv-result', 'O CSV precisa ter um cabeçalho e pelo menos uma linha.');
-  const header = rows[0], emailIndex = header.findIndex((h) => /e-?mail/i.test(h));
-  const seen = new Set(), cleaned = [header]; let duplicates = 0, empty = 0;
-  for (const source of rows.slice(1)) {
-    const row = header.map((_, i) => (source[i] || '').trim());
-    if (!row.some(Boolean)) { empty++; continue; }
-    if (emailIndex >= 0 && row[emailIndex]) { const email = row[emailIndex].toLowerCase(); if (seen.has(email)) { duplicates++; continue; } seen.add(email); }
+  const header = rows[0].map((h) => h.trim()), normalized = header.map((h) => h.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, ''));
+  if (header.some((h) => !h) || new Set(normalized).size !== normalized.length) return say('csv-result', 'O cabeçalho tem colunas vazias ou repetidas. Ajuste os nomes e tente novamente.');
+  const emailIndex = normalized.findIndex((h) => /^(email|emailprincipal|emailcorporativo)$/.test(h));
+  const phoneIndex = normalized.findIndex((h) => /^(telefone|celular|phone|mobile|whatsapp)$/.test(h));
+  const cnpjIndex = normalized.findIndex((h) => /^(cnpj|documento)$/.test(h));
+  const nameIndex = normalized.findIndex((h) => /^(nome|contato|name|contact|lead)$/.test(h));
+  const companyIndex = normalized.findIndex((h) => /^(empresa|company|account|organizacao)$/.test(h));
+  const seen = new Set(), cleaned = [header], rejected = [header.concat(['linha_origem', 'motivo'])];
+  let duplicateCount = 0, invalidCount = 0, empty = 0, inconsistent = 0;
+  for (let index = 1; index < rows.length; index++) {
+    const source = rows[index].map((v) => v.trim());
+    if (!source.some(Boolean)) { empty++; continue; }
+    let reason = '';
+    if (source.length !== header.length) { reason = `Quantidade de colunas diferente do cabeçalho (${source.length} recebidas, ${header.length} esperadas)`; inconsistent++; }
+    const row = header.map((_, i) => source[i] || '');
+    if (!reason && emailIndex >= 0 && row[emailIndex] && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(row[emailIndex])) { reason = 'E-mail inválido'; invalidCount++; }
+    const key = emailIndex >= 0 && row[emailIndex] ? `email:${row[emailIndex].toLocaleLowerCase('pt-BR')}` : cnpjIndex >= 0 && row[cnpjIndex] ? `cnpj:${row[cnpjIndex].replace(/\D/g, '')}` : phoneIndex >= 0 && row[phoneIndex] ? `fone:${row[phoneIndex].replace(/\D/g, '')}` : nameIndex >= 0 && companyIndex >= 0 && row[nameIndex] && row[companyIndex] ? `contato:${normalizeSearch(row[nameIndex])}|${normalizeSearch(row[companyIndex])}` : '';
+    if (!reason && key && seen.has(key)) { reason = 'Contato duplicado'; duplicateCount++; }
+    if (reason) { rejected.push(row.concat([String(index + 1), reason])); continue; }
+    if (key) seen.add(key);
+    if (emailIndex >= 0 && row[emailIndex]) row[emailIndex] = row[emailIndex].toLocaleLowerCase('pt-BR');
+    if (phoneIndex >= 0 && row[phoneIndex]) row[phoneIndex] = row[phoneIndex].replace(/\D/g, '');
+    if (cnpjIndex >= 0 && row[cnpjIndex]) row[cnpjIndex] = row[cnpjIndex].replace(/\D/g, '');
     cleaned.push(row);
   }
-  importRows = cleaned; $('csv-download').hidden = false;
-  say('csv-result', `${cleaned.length - 1} contatos válidos · ${duplicates} duplicados removidos · ${empty} linhas vazias removidas. Colunas: ${header.map(esc).join(', ')}`);
+  importRows = cleaned; rejectedRows = rejected.length > 1 ? rejected : null;
+  $('csv-download').hidden = cleaned.length < 2; $('csv-download-rejected').hidden = !rejectedRows;
+  const preview = $('csv-preview');
+  const table = document.createElement('table'); table.className = 'data-preview';
+  const head = document.createElement('tr');
+  for (const label of header.slice(0, 6)) { const th = document.createElement('th'); th.textContent = label; head.append(th); }
+  const thead = document.createElement('thead'); thead.append(head); table.append(thead);
+  const body = document.createElement('tbody');
+  for (const row of cleaned.slice(1, 7)) { const tr = document.createElement('tr'); for (const value of row.slice(0, 6)) { const td = document.createElement('td'); td.textContent = value; tr.append(td); } body.append(tr); }
+  table.append(body); preview.append(table);
+  say('csv-result', `${file.name}\n${cleaned.length - 1} contatos prontos para importar · ${duplicateCount} duplicados separados · ${invalidCount} e-mails inválidos · ${inconsistent} linhas com colunas desalinhadas · ${empty} linhas vazias ignoradas${cleaned[0].length > 6 ? '\nA prévia mostra as 6 primeiras colunas; o arquivo baixado mantém todas.' : ''}`);
 });
 $('csv-download').addEventListener('click', () => { if (importRows) downloadCSV(importRows, 'contatos-limpos.csv'); });
+$('csv-download-rejected').addEventListener('click', () => { if (rejectedRows) downloadCSV(rejectedRows, 'contatos-para-revisar.csv'); });
 
 // Follow-up reminders persisted in browser storage.
 function renderFollowups() {
-  const entries = readStore('followups').filter((x) => typeof x.name === 'string' && typeof x.action === 'string' && validISODate(x.date)).sort((a, b) => a.date.localeCompare(b.date));
-  if (!entries.length) return say('f-list', 'Nenhum lembrete cadastrado.');
-  $('f-list').innerHTML = entries.map((x) => `<div class="saved-row"><span><b>${esc(x.name)}</b> · ${esc(x.action)}<small>${esc(x.date)} · ${x.date < todayISO() ? 'atrasado' : x.date === todayISO() ? 'hoje' : 'agendado'}</small></span><button data-delete-followup="${esc(x.id)}" aria-label="Excluir">×</button></div>`).join('');
+  const entries = readStore('followups').filter((x) => typeof x.name === 'string' && typeof x.action === 'string' && typeof x.id === 'string' && validISODate(x.date) && ['normal', 'alta', 'baixa'].includes(x.priority || 'normal'));
+  const filter = $('f-filter').value, today = todayISO();
+  const visible = entries.filter((x) => filter === 'all' || (filter === 'done' ? x.done : filter === 'today' ? !x.done && x.date <= today : !x.done)).sort((a, b) => Number(Boolean(a.done)) - Number(Boolean(b.done)) || a.date.localeCompare(b.date) || (a.priority === 'alta' ? -1 : b.priority === 'alta' ? 1 : 0));
+  if (!visible.length) return say('f-list', entries.length ? 'Nenhuma tarefa nesta visualização.' : 'Sua agenda está vazia. Adicione aqui um retorno combinado ou uma ação com data definida.');
+  $('f-list').innerHTML = visible.map((x) => {
+    const status = x.done ? 'concluída' : x.date < today ? 'atrasada' : x.date === today ? 'hoje' : 'agendada';
+    return `<div class="saved-row task-row ${x.done ? 'is-done' : x.date < today ? 'is-overdue' : ''}"><span><b>${esc(x.name)}</b> · ${esc(x.action)}<small>${esc(x.date)} · ${status} · prioridade ${esc(x.priority || 'normal')}</small></span><span class="row-actions">${x.done ? '' : `<button class="text-button" data-complete-followup="${esc(x.id)}">Concluir</button>`}<button class="text-button" data-delete-followup="${esc(x.id)}" aria-label="Excluir tarefa">Excluir</button></span></div>`;
+  }).join('');
 }
 $('f-date').value = todayISO();
+$('f-filter').addEventListener('change', renderFollowups);
 $('f-add').addEventListener('click', () => {
   const name = $('f-name').value.trim(), action = $('f-action').value.trim(), date = $('f-date').value;
   if (!name || !action || !date) return say('f-list', 'Preencha cliente, ação e data.');
   if (name.length > 120 || action.length > 500 || !validISODate(date)) return say('f-list', 'Confira os limites de texto e informe uma data válida.');
-  const entries = readStore('followups'); if (entries.length >= 1000) return say('f-list', 'Limite de 1.000 lembretes atingido. Exclua alguns para continuar.'); entries.push({ id: crypto.randomUUID(), name, action, date }); writeStore('followups', entries);
-  $('f-name').value = ''; $('f-action').value = ''; renderFollowups();
+  const entries = readStore('followups'); if (entries.length >= 1000) return say('f-list', 'Limite de 1.000 tarefas atingido. Exporte ou remova algumas para continuar.'); entries.push({ id: crypto.randomUUID(), name, action, date, priority: $('f-priority').value, done: false, createdAt: new Date().toISOString() }); writeStore('followups', entries);
+  $('f-name').value = ''; $('f-action').value = ''; $('f-filter').value = 'open'; renderFollowups();
 });
-$('f-list').addEventListener('click', (e) => { const id = e.target.dataset.deleteFollowup; if (id) { writeStore('followups', readStore('followups').filter((x) => x.id !== id)); renderFollowups(); } }); renderFollowups();
+$('f-list').addEventListener('click', (e) => {
+  const id = e.target.dataset.deleteFollowup;
+  if (id) { writeStore('followups', readStore('followups').filter((x) => x.id !== id)); renderFollowups(); return; }
+  const doneId = e.target.dataset.completeFollowup;
+  if (doneId) { writeStore('followups', readStore('followups').map((x) => x.id === doneId ? { ...x, done: true, completedAt: new Date().toISOString() } : x)); renderFollowups(); }
+});
+renderFollowups();
 
-// Meeting notes to action/decision/risk sections without sending notes away.
-let meetingSummary = '';
+// Meeting notes become structured decisions and due-dated follow-up tasks locally.
+let meetingSummary = '', meetingTasks = [];
 $('m-summarize').addEventListener('click', () => {
-  if ($('m-notes').value.length > 20000) return say('m-result', 'As notas podem ter no máximo 20.000 caracteres.');
-  const lines = $('m-notes').value.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+  const notes = $('m-notes').value;
+  if (notes.length > 20000) return say('m-result', 'As notas podem ter no máximo 20.000 caracteres.');
+  const lines = notes.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
   if (!lines.length) return say('m-result', 'Cole as notas da reunião primeiro.');
-  const groups = { 'Ações': [], 'Decisões': [], 'Riscos': [], 'Outras notas': [] };
-  for (const line of lines) { const match = line.match(/^(a[cç][aã]o|decis[aã]o|risco)\s*:\s*(.*)$/i); if (!match) groups['Outras notas'].push(line); else groups[match[1].toLowerCase().startsWith('a') ? 'Ações' : match[1].toLowerCase().startsWith('d') ? 'Decisões' : 'Riscos'].push(match[2]); }
+  const groups = { 'Ações': [], 'Decisões': [], 'Riscos': [], 'Outras notas': [] }; meetingTasks = [];
+  for (const line of lines) {
+    const match = line.match(/^(a[cç][aã]o|decis[aã]o|risco)\s*:\s*(.*)$/i);
+    if (!match) { groups['Outras notas'].push(line); continue; }
+    const kind = match[1].toLocaleLowerCase('pt-BR').startsWith('a') ? 'Ações' : match[1].toLocaleLowerCase('pt-BR').startsWith('d') ? 'Decisões' : 'Riscos';
+    let text = match[2].trim(), owner = '', due = '';
+    const ownerMatch = text.match(/(?:\||;|—)\s*(?:respons[aá]vel|dono)\s*:\s*([^|;—]+)/i);
+    const dueMatch = text.match(/(?:\||;|—)\s*prazo\s*:\s*([^|;—]+)/i);
+    if (ownerMatch) owner = ownerMatch[1].trim().slice(0, 120);
+    if (dueMatch) due = normalizeCRMDate(dueMatch[1].trim());
+    text = text.replace(/\s*(?:\||;|—)\s*(?:respons[aá]vel|dono)\s*:\s*[^|;—]+/ig, '').replace(/\s*(?:\||;|—)\s*prazo\s*:\s*[^|;—]+/ig, '').trim();
+    if (kind === 'Ações') { groups[kind].push(`${text}${owner ? ` · responsável: ${owner}` : ''}${due ? ` · prazo: ${due}` : ''}`); meetingTasks.push({ action: text, owner, date: due && due >= todayISO() ? due : addDaysISO(todayISO(), 1), originalDue: due }); }
+    else groups[kind].push(text);
+  }
   meetingSummary = Object.entries(groups).filter(([, items]) => items.length).map(([heading, items]) => `${heading}\n${items.map((x) => `• ${x}`).join('\n')}`).join('\n\n');
-  say('m-result', meetingSummary); $('m-copy').hidden = false;
+  say('m-result', meetingSummary);
+  $('m-create-tasks').hidden = meetingTasks.length === 0; $('m-copy').hidden = false;
+});
+$('m-create-tasks').addEventListener('click', () => {
+  const meeting = $('m-client').value.trim() || 'Reunião comercial';
+  if (!meetingTasks.length) return;
+  const followups = readStore('followups');
+  if (followups.length + meetingTasks.length > 1000) return say('m-result', 'Limite de tarefas atingido. Exclua algumas antes de criar as ações da reunião.');
+  for (const task of meetingTasks) followups.push({ id: crypto.randomUUID(), name: meeting, action: `${task.action}${task.owner ? ` (responsável: ${task.owner})` : ''}${task.originalDue && task.originalDue < todayISO() ? ` — prazo original vencido em ${task.originalDue}` : ''}`, date: task.date, priority: task.originalDue && task.originalDue < todayISO() ? 'alta' : 'normal', done: false, createdAt: new Date().toISOString() });
+  writeStore('followups', followups); $('f-filter').value = 'open'; renderFollowups();
+  say('m-result', `${meetingTasks.length} tarefa(s) adicionada(s) à agenda. ${meetingSummary}`);
+  window.kitNavigateToTool?.('tool-followup');
 });
 $('m-copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(meetingSummary); say('m-copy', 'Copiado ✓'); } catch { say('m-result', 'Não foi possível acessar a área de transferência neste navegador.'); } });
 
-// Approved message patterns; user supplies the personalized details.
+// Contextual messages with a concrete CTA; WhatsApp opens only after the user asks.
 let generatedMessage = '';
 $('msg-generate').addEventListener('click', () => {
-  const channel = $('msg-channel').value, kind = $('msg-kind').value, name = $('msg-name').value.trim() || 'tudo bem', company = $('msg-company').value.trim() || 'nosso time', context = $('msg-context').value.trim() || 'o que conversamos';
-  if (name.length > 160 || company.length > 120 || context.length > 500) return say('msg-result', 'Limite: 160 caracteres para o contato, 120 para a empresa e 500 para o contexto.');
-  const first = name === 'tudo bem' ? 'Olá, tudo bem?' : `Olá, ${name}, tudo bem?`;
-  const body = kind === 'followup' ? `Retomando ${context}, queria saber se conseguiu avaliar os próximos passos. Posso ajudar com alguma informação?` : kind === 'proposal' ? `Como combinado, estou enviando a proposta sobre ${context}. Se fizer sentido, podemos revisar juntos e alinhar os próximos passos.` : `Gostaria de agendar uma demonstração para mostrar como ${company} pode ajudar com ${context}. Qual horário funciona melhor para você?`;
-  generatedMessage = channel === 'E-mail' ? `Assunto: ${kind === 'proposal' ? 'Proposta comercial' : kind === 'meeting' ? 'Demonstração' : 'Próximos passos'} — ${context}\n\n${first}\n\n${body}\n\nAbraços,\n${company}` : `${first}\n\n${body}\n\n${company}`;
-  say('msg-result', generatedMessage); $('msg-copy').hidden = false;
+  const channel = $('msg-channel').value, kind = $('msg-kind').value, name = $('msg-name').value.trim(), company = $('msg-company').value.trim(), context = $('msg-context').value.trim(), cta = $('msg-cta').value.trim();
+  if (!name || !company || !context) return say('msg-result', 'Informe contato, assinatura e o assunto concreto da conversa para evitar uma mensagem genérica.');
+  if (name.length > 120 || company.length > 120 || context.length > 300 || cta.length > 240) return say('msg-result', 'Confira os limites dos campos: 120 caracteres para nomes, 300 para contexto e 240 para o próximo passo.');
+  const first = `Olá, ${name}, tudo bem?`;
+  const bodies = {
+    followup: `Retomo nossa conversa sobre ${context}. Queria entender como isso avançou e se surgiu alguma dúvida que eu possa esclarecer.`,
+    proposal: `Como combinado, envio a proposta para ${context}. Deixei o escopo e as condições organizados para facilitar a revisão.`,
+    meeting: `Quero mostrar, em uma demonstração breve, como podemos tratar ${context}. Posso sugerir alguns horários para você?`,
+    postmeeting: `Obrigado pela conversa. Registrei os pontos sobre ${context} e quero confirmar se entendi corretamente o que é mais importante para vocês.`,
+    decision: `Estou acompanhando a decisão sobre ${context}. Existe alguma informação pendente ou pessoa que devemos incluir para conseguir avançar?`,
+    nurture: `Encontrei um material relacionado a ${context} e achei que poderia ajudar na avaliação. Se for útil, posso destacar os trechos mais relevantes para o seu cenário.`,
+  };
+  const next = cta || 'Se fizer sentido, me diga qual próximo passo funciona melhor para você.';
+  const subjects = { followup: 'Próximos passos', proposal: 'Proposta comercial', meeting: 'Demonstração', postmeeting: 'Resumo da nossa conversa', decision: 'Decisão e próximos passos', nurture: 'Material sobre o tema' };
+  generatedMessage = channel === 'E-mail' ? `Assunto: ${subjects[kind]} — ${context}\n\n${first}\n\n${bodies[kind]}\n\n${next}\n\nAbraços,\n${company}` : `${first}\n\n${bodies[kind]}\n\n${next}\n\n${company}`;
+  say('msg-result', generatedMessage); $('msg-count').textContent = `${generatedMessage.length} caracteres · Revise o tom, as informações e o próximo passo antes de enviar.`;
+  $('msg-copy').hidden = false; $('msg-open').hidden = channel !== 'WhatsApp';
 });
 $('msg-copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(generatedMessage); say('msg-copy', 'Copiado ✓'); } catch { say('msg-result', 'Não foi possível acessar a área de transferência neste navegador.'); } });
+$('msg-open').addEventListener('click', () => { if (generatedMessage) window.open(`https://wa.me/?text=${encodeURIComponent(generatedMessage)}`, '_blank', 'noopener,noreferrer'); });
 
-// Targets and pipeline dashboard.
-$('g-calc').addEventListener('click', () => {
+// Goal dashboard shows pace, gap, and pipeline coverage, then stores named snapshots.
+function renderGoalScenarios() {
+  const scenarios = readStore('goal-scenarios').filter((x) => typeof x.id === 'string' && typeof x.name === 'string' && Number.isFinite(x.goal) && Number.isFinite(x.percent) && Number.isFinite(x.sold));
+  $('g-scenarios').innerHTML = scenarios.length ? scenarios.map((x) => `<div class="saved-row"><span><b>${esc(x.name)}</b><small>${esc(x.period)} · ${x.percent.toFixed(1)}% da meta · ${brl(x.sold)} vendidos</small></span><span class="row-actions"><button class="text-button" data-goal-load="${esc(x.id)}">Abrir</button><button class="text-button" data-goal-delete="${esc(x.id)}">Excluir</button></span></div>`).join('') : 'Salve um cenário para comparar o progresso do período.';
+}
+const monthStart = `${todayISO().slice(0, 7)}-01`;
+const monthEndDate = new Date(`${monthStart}T00:00:00Z`); monthEndDate.setUTCMonth(monthEndDate.getUTCMonth() + 1, 0);
+$('g-start').value = monthStart; $('g-end').value = monthEndDate.toISOString().slice(0, 10);
+function calculateGoal() {
   const [goal, sold, pipeline, conversion] = readNumbers(['g-goal', 'g-sold', 'g-pipe', 'g-conversion']) || [];
-  if (![goal, sold, pipeline, conversion].every(Number.isFinite) || goal <= 0 || [goal, sold, pipeline].some((v) => v < 0 || v > 1e12) || conversion < 0 || conversion > 100) return say('g-result', 'Informe valores entre 0 e 1 trilhão, meta maior que zero e conversão entre 0 e 100.');
-  const remaining = Math.max(0, goal - sold), weighted = pipeline * conversion / 100, coverage = remaining ? pipeline / remaining : 0;
-  say('g-result', `Atingimento: ${(sold / goal * 100).toFixed(1)}% (${brl(sold)} de ${brl(goal)})\nFalta: ${brl(remaining)} · Pipeline ponderado: ${brl(weighted)} · Cobertura: ${coverage.toFixed(2)}×`);
+  const start = $('g-start').value, end = $('g-end').value;
+  if (![goal, sold, pipeline, conversion].every(Number.isFinite) || goal <= 0 || [goal, sold, pipeline].some((v) => v < 0 || v > 1e12) || conversion < 0 || conversion > 100 || !validISODate(start) || !validISODate(end) || end < start) return say('g-result', 'Informe uma meta positiva, valores válidos, conversão de 0 a 100% e um período coerente.');
+  const percent = sold / goal * 100, remaining = Math.max(0, goal - sold), weighted = pipeline * conversion / 100;
+  const daysTotal = Math.max(1, Math.round((Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86400000) + 1);
+  const currentDate = todayISO(), daysElapsed = Math.min(daysTotal, Math.max(0, Math.round((Date.parse(`${currentDate}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86400000) + 1));
+  const expected = goal * daysElapsed / daysTotal, daysLeft = Math.max(0, daysTotal - daysElapsed);
+  const neededPerDay = daysLeft ? remaining / daysLeft : remaining;
+  const coverage = remaining ? weighted / remaining : Infinity;
+  const forecast = sold + weighted;
+  const status = percent >= 100 ? 'Meta atingida.' : weighted >= remaining ? 'O pipeline ponderado cobre o valor que falta, conforme a conversão informada.' : 'O pipeline ponderado ainda não cobre o gap; aumente cobertura ou revise a conversão usada.';
+  $('g-progress').querySelector('span').style.width = `${Math.min(100, Math.max(0, percent))}%`;
+  $('g-progress').setAttribute('aria-valuenow', String(Math.min(100, Math.max(0, percent))));
+  say('g-result', `Atingimento ${percent.toFixed(1)}% · ${brl(sold)} de ${brl(goal)}\nGap ${brl(remaining)} · Projeção simples ${brl(forecast)} (${forecast >= goal ? 'acima' : 'abaixo'} da meta)\nPipeline ponderado ${brl(weighted)} · Cobertura do gap ${Number.isFinite(coverage) ? `${coverage.toFixed(2)}×` : 'meta atingida'}\nRitmo esperado hoje ${brl(expected)} · Ritmo diário necessário daqui até o fim ${brl(neededPerDay)}\n\n${status}`);
+  return { goal, sold, pipeline, conversion, percent, remaining, weighted, coverage: Number.isFinite(coverage) ? coverage : 0, forecast, start, end, daysLeft };
+}
+$('g-calc').addEventListener('click', calculateGoal);
+$('g-save').addEventListener('click', () => {
+  const result = calculateGoal(); if (!result) return;
+  const label = $('g-name').value.trim().slice(0, 100);
+  if (!label) return say('g-result', 'Informe o nome do time ou da pessoa antes de salvar o cenário.');
+  const scenarios = readStore('goal-scenarios');
+  if (scenarios.length >= 100) return say('g-result', 'Limite de 100 cenários atingido. Exclua algum antes de salvar.');
+  scenarios.unshift({ ...result, id: crypto.randomUUID(), name: label, period: `${result.start} a ${result.end}`, createdAt: new Date().toISOString() });
+  writeStore('goal-scenarios', scenarios); renderGoalScenarios();
 });
+$('g-scenarios').addEventListener('click', (event) => {
+  const id = event.target.dataset.goalDelete;
+  if (id) { writeStore('goal-scenarios', readStore('goal-scenarios').filter((x) => x.id !== id)); renderGoalScenarios(); return; }
+  const loadId = event.target.dataset.goalLoad;
+  if (loadId) { const x = readStore('goal-scenarios').find((item) => item.id === loadId); if (x) { $('g-name').value = x.name; $('g-goal').value = x.goal; $('g-sold').value = x.sold; $('g-pipe').value = x.pipeline; $('g-conversion').value = x.conversion; $('g-start').value = x.start; $('g-end').value = x.end; calculateGoal(); } }
+});
+$('g-export').addEventListener('click', () => {
+  const rows = readStore('goal-scenarios');
+  if (!rows.length) return say('g-result', 'Salve ao menos um cenário antes de exportar.');
+  downloadCSV([['cenario', 'periodo', 'meta', 'vendido', 'pipeline_aberto', 'conversao_pct', 'atingimento_pct', 'pipeline_ponderado', 'projecao'], ...rows.map((x) => [x.name, x.period, x.goal, x.sold, x.pipeline, x.conversion, x.percent.toFixed(1), x.weighted, x.forecast])], 'cenarios-de-metas.csv');
+});
+renderGoalScenarios();
 
 // Stale proposals are tracked and flagged by elapsed days.
 function renderStale() {
   const items = readStore('stale').filter((x) => typeof x.name === 'string' && x.name.length <= 120 && typeof x.id === 'string' && validISODate(x.date) && Number.isFinite(x.value) && x.value >= 0 && x.value <= 1e12 && Number.isInteger(x.threshold) && x.threshold >= 1 && x.threshold <= 3650).sort((a, b) => a.date.localeCompare(b.date));
-  if (!items.length) return say('s-list', 'Nenhuma proposta acompanhada.');
-  $('s-list').innerHTML = items.map((x) => { const days = Math.floor((Date.now() - new Date(`${x.date}T00:00:00`).getTime()) / 86400000); return `<div class="saved-row"><span><b>${esc(x.name)}</b> · ${brl(x.value)}<small>${days >= x.threshold ? `⚠ ${days} dias sem contato` : `${days} dias · alerta em ${esc(x.threshold)} dias`}</small></span><button data-delete-stale="${esc(x.id)}" aria-label="Excluir">×</button></div>`; }).join('');
+  const openItems = items.filter((x) => (x.status || 'open') === 'open'), staleItems = openItems.filter((x) => Math.floor((Date.parse(`${todayISO()}T00:00:00Z`) - Date.parse(`${x.date}T00:00:00Z`)) / 86400000) >= x.threshold);
+  const openValue = openItems.reduce((sum, x) => sum + x.value, 0);
+  $('s-summary').innerHTML = `<div><small>Em aberto</small><b>${openItems.length}</b></div><div><small>Sem retorno</small><b>${staleItems.length}</b></div><div><small>Pipeline aberto</small><b>${brl(openValue)}</b></div>`;
+  if (!items.length) return say('s-list', 'Cadastre propostas ativas para receber alertas e organizar o próximo passo.');
+  $('s-list').innerHTML = items.map((x) => {
+    const days = Math.floor((Date.parse(`${todayISO()}T00:00:00Z`) - Date.parse(`${x.date}T00:00:00Z`)) / 86400000);
+    const status = x.status || 'open', overdue = days >= x.threshold && status === 'open';
+    const suggestion = x.action || (x.stage === 'Negociação' ? 'Confirmar a objeção restante e combinar data de decisão.' : x.stage === 'Proposta enviada' ? 'Perguntar se escopo e investimento estão claros.' : x.stage === 'Decisão' ? 'Confirmar participantes e prazo para decisão.' : 'Retomar o problema prioritário e validar o próximo passo.');
+    const statusLabel = status === 'won' ? 'Ganha' : status === 'lost' ? 'Perdida' : 'Em aberto';
+    return `<div class="saved-row opportunity-row ${overdue ? 'is-overdue' : ''}"><span><b>${esc(x.name)}</b> · ${brl(x.value)}<small>${esc(x.stage || 'Descoberta')} · último contato ${esc(x.date)} · ${overdue ? `${days} dias sem retorno` : `alerta em ${Math.max(0, x.threshold - days)} dias`} · ${statusLabel}</small><small>Próxima ação: ${esc(suggestion)}</small></span><span class="row-actions">${status === 'open' ? `<button class="text-button" data-stale-followup="${esc(x.id)}">Criar tarefa</button><button class="text-button" data-stale-status="won" data-stale-id="${esc(x.id)}">Marcar ganha</button><button class="text-button" data-stale-status="lost" data-stale-id="${esc(x.id)}">Marcar perdida</button>` : `<button class="text-button" data-stale-status="open" data-stale-id="${esc(x.id)}">Reabrir</button>`}<button class="text-button" data-delete-stale="${esc(x.id)}" aria-label="Remover oportunidade">Remover</button></span></div>`;
+  }).join('');
 }
 $('s-date').value = todayISO();
-$('s-add').addEventListener('click', () => { const name = $('s-name').value.trim(), date = $('s-date').value, value = Number($('s-value').value), threshold = Number($('s-days').value); if (!name || name.length > 120 || !validISODate(date) || !Number.isFinite(value) || value < 0 || value > 1e12 || !Number.isInteger(threshold) || threshold < 1 || threshold > 3650) return say('s-list', 'Confira cliente, valor, data e limite de dias.'); const items = readStore('stale').filter((x) => typeof x.name === 'string' && x.name.length <= 120 && typeof x.id === 'string' && validISODate(x.date) && Number.isFinite(x.value) && x.value >= 0 && x.value <= 1e12 && Number.isInteger(x.threshold) && x.threshold >= 1 && x.threshold <= 3650); if (items.length >= 1000) return say('s-list', 'Limite de 1.000 propostas atingido. Exclua algumas para continuar.'); items.push({ id: crypto.randomUUID(), name, date, value, threshold }); writeStore('stale', items); renderStale(); });
-$('s-list').addEventListener('click', (e) => { const id = e.target.dataset.deleteStale; if (id) { writeStore('stale', readStore('stale').filter((x) => x.id !== id)); renderStale(); } }); renderStale();
+$('s-add').addEventListener('click', () => {
+  const name = $('s-name').value.trim(), date = $('s-date').value, valueText = $('s-value').value.trim(), value = Number(valueText), threshold = Number($('s-days').value), stage = $('s-stage').value, action = $('s-action').value.trim();
+  if (!name || name.length > 120 || !valueText || !validISODate(date) || !Number.isFinite(value) || value < 0 || value > 1e12 || !Number.isInteger(threshold) || threshold < 1 || threshold > 3650 || action.length > 300) return say('s-list', 'Informe cliente e valor e confira data, próximo passo e limite de dias.');
+  const items = readStore('stale');
+  if (items.length >= 1000) return say('s-list', 'Limite de 1.000 oportunidades atingido. Exporte ou remova algumas para continuar.');
+  items.unshift({ id: crypto.randomUUID(), name, date, value, threshold, stage, action, status: 'open', createdAt: new Date().toISOString() });
+  writeStore('stale', items); $('s-name').value = ''; $('s-action').value = ''; renderStale();
+});
+$('s-list').addEventListener('click', (e) => {
+  const id = e.target.dataset.deleteStale;
+  if (id) { writeStore('stale', readStore('stale').filter((x) => x.id !== id)); renderStale(); return; }
+  const status = e.target.dataset.staleStatus, statusId = e.target.dataset.staleId;
+  if (status && statusId) { writeStore('stale', readStore('stale').map((x) => x.id === statusId ? { ...x, status, closedAt: status === 'open' ? null : new Date().toISOString() } : x)); renderStale(); return; }
+  const followupId = e.target.dataset.staleFollowup;
+  if (!followupId) return;
+  const item = readStore('stale').find((x) => x.id === followupId);
+  if (!item) return;
+  $('f-name').value = item.name; $('f-action').value = item.action || 'Retomar ' + (item.stage || 'oportunidade').toLocaleLowerCase('pt-BR') + ' e combinar próximo passo.'; $('f-date').value = addDaysISO(todayISO(), 1); $('f-priority').value = 'alta';
+  window.kitNavigateToTool?.('tool-followup');
+});
+$('s-export').addEventListener('click', () => {
+  const rows = readStore('stale'); if (!rows.length) return say('s-list', 'Cadastre uma oportunidade antes de exportar.');
+  downloadCSV([['cliente', 'valor', 'etapa', 'ultimo_contato', 'alerta_dias', 'proxima_acao', 'status'], ...rows.map((x) => [x.name, x.value, x.stage, x.date, x.threshold, x.action, x.status])], 'oportunidades-em-acompanhamento.csv');
+});
+renderStale();
 
 // In-browser text index for selected sales materials.
 let materials = [];
-$('materials-files').addEventListener('change', async (e) => { const files = [...e.target.files]; if (files.length > 100 || files.some((f) => f.size > 5 * 1024 * 1024) || files.reduce((n, f) => n + f.size, 0) > 25 * 1024 * 1024) { materials = []; $('materials-query').disabled = true; $('materials-search').disabled = true; return say('materials-result', 'Selecione até 100 arquivos, com no máximo 5 MB cada e 25 MB no total.'); } materials = await Promise.all(files.map(async (file) => ({ name: file.name.slice(0, 255), text: await file.text() }))); $('materials-query').disabled = !files.length; $('materials-search').disabled = !files.length; say('materials-result', `${materials.length} arquivos indexados temporariamente nesta sessão.`); });
-$('materials-search').addEventListener('click', () => { const q = $('materials-query').value.trim().toLowerCase(); if (!q) return say('materials-result', 'Digite um termo para buscar.'); const hits = materials.map((f) => ({ ...f, index: f.text.toLowerCase().indexOf(q) })).filter((f) => f.index >= 0).map((f) => `${f.name}: …${f.text.slice(Math.max(0, f.index - 70), f.index + q.length + 110).replace(/\s+/g, ' ')}…`); say('materials-result', hits.join('\n\n') || 'Nenhuma ocorrência encontrada.'); });
+$('materials-files').addEventListener('change', async (e) => {
+  const files = [...e.target.files];
+  if (files.length > 100 || files.some((f) => f.size > 5 * 1024 * 1024) || files.reduce((n, f) => n + f.size, 0) > 25 * 1024 * 1024) { materials = []; $('materials-query').disabled = true; $('materials-mode').disabled = true; $('materials-search').disabled = true; return say('materials-result', 'Selecione até 100 arquivos, com no máximo 5 MB cada e 25 MB no total.'); }
+  try { materials = await Promise.all(files.map(async (file) => ({ name: file.name.slice(0, 255), text: await file.text() }))); }
+  catch { materials = []; return say('materials-result', 'Não foi possível ler um dos arquivos. Confira se ele está acessível e em UTF-8.'); }
+  $('materials-query').disabled = !files.length; $('materials-mode').disabled = !files.length; $('materials-search').disabled = !files.length;
+  say('materials-result', `${materials.length} arquivos carregados em memória nesta sessão. Digite termos para encontrar materiais e trechos correspondentes.`);
+});
+function normalizeSearch(value) { return String(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-BR'); }
+function searchMaterials() {
+  const raw = $('materials-query').value.trim().replace(/^"|"$/g, '');
+  if (!raw) return say('materials-result', 'Digite uma palavra ou uma frase para buscar.');
+  const terms = [...new Set(raw.split(/\s+/).map(normalizeSearch).filter(Boolean))];
+  const mode = $('materials-mode').value;
+  const hits = materials.map((file) => {
+    const content = normalizeSearch(file.text), filename = normalizeSearch(file.name);
+    const found = terms.filter((term) => content.includes(term));
+    const fileMatch = terms.some((term) => filename.includes(term));
+    return { ...file, content, filename, found, fileMatch, score: found.reduce((sum, term) => sum + (content.match(new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g')) || []).length, 0) };
+  }).filter((file) => mode === 'all' ? terms.every((term) => file.content.includes(term) || file.filename.includes(term)) : file.found.length || file.fileMatch).sort((a, b) => b.score - a.score || a.name.localeCompare(b.name, 'pt-BR'));
+  const result = $('materials-result'); result.replaceChildren();
+  if (!hits.length) { result.textContent = 'Nenhum arquivo contém os termos consultados.'; return; }
+  const summary = document.createElement('p'); summary.className = 'tool-help'; summary.textContent = `${hits.length} arquivo(s) encontrado(s). ${mode === 'all' ? 'Todos os termos precisam aparecer no arquivo.' : 'Basta um dos termos aparecer.'}`; result.append(summary);
+  for (const file of hits.slice(0, 100)) {
+    const row = document.createElement('article'); row.className = 'material-hit';
+    const title = document.createElement('h4'); title.textContent = file.name;
+    const count = document.createElement('small'); count.textContent = file.score ? `${file.score} ocorrência(s) · ${file.found.length}/${terms.length} termos` : 'Correspondência no nome do arquivo';
+    row.append(title, count);
+    let cursor = 0, snippets = 0;
+    for (const term of terms) {
+      const index = file.content.indexOf(term, cursor);
+      if (index < 0 || snippets >= 3) continue;
+      const from = Math.max(0, index - 90), to = Math.min(file.text.length, index + term.length + 140);
+      const snippet = document.createElement('p'); snippet.textContent = `${from ? '…' : ''}${file.text.slice(from, to).replace(/\s+/g, ' ')}${to < file.text.length ? '…' : ''}`;
+      row.append(snippet); cursor = index + term.length; snippets++;
+    }
+    result.append(row);
+  }
+  if (hits.length > 100) { const note = document.createElement('p'); note.textContent = `Exibindo 100 de ${hits.length} arquivos.`; result.append(note); }
+}
+$('materials-search').addEventListener('click', searchMaterials);
+$('materials-query').addEventListener('keydown', (e) => { if (e.key === 'Enter') searchMaterials(); });
 
-// Short link creation and live click counts (server memory).
-async function refreshLinks() { try { const r = await fetch('/api/links', { cache: 'no-store' }); if (!r.ok) return; const items = await r.json(); $('short-result').innerHTML = items.length ? items.map((x) => `<div class="saved-row"><span><a href="/r/${esc(x.code)}" target="_blank" rel="noopener">${location.origin}/r/${esc(x.code)}</a><small>${esc(x.url)} · ${Number(x.clicks) || 0} cliques</small></span><button data-copy-link="${esc(x.code)}" aria-label="Copiar link">⧉</button></div>`).join('') : 'Nenhum link criado neste navegador.'; } catch { /* local service may be restarting */ } }
-$('short-create').addEventListener('click', async () => { try { const response = await fetch('/api/links', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: $('short-url').value.trim() }) }); if (!response.ok) return say('short-result', await response.text()); $('short-url').value = ''; await refreshLinks(); } catch { say('short-result', 'Não foi possível criar o link.'); } });
-$('short-result').addEventListener('click', async (e) => { const code = e.target.dataset.copyLink; if (code) { try { await navigator.clipboard.writeText(`${location.origin}/r/${code}`); } catch { say('short-result', 'Não foi possível acessar a área de transferência neste navegador.'); } } }); refreshLinks(); window.setInterval(refreshLinks, 30000);
+// UTM-aware short links, with D1-backed per-owner click counters on Cloudflare.
+async function refreshLinks() {
+  try {
+    const response = await fetch('/api/links', { cache: 'no-store' });
+    if (!response.ok) { say('short-result', 'Os links não puderam ser carregados. Tente novamente.'); return; }
+    const items = await response.json();
+    const clicks = items.reduce((sum, item) => sum + (Number(item.clicks) || 0), 0);
+    say('short-stats', `${items.length} links desta sessão · ${clicks} cliques registrados`);
+    $('short-result').innerHTML = items.length ? items.map((x) => `<div class="saved-row"><span><a href="/r/${encodeURIComponent(x.code)}" target="_blank" rel="noopener noreferrer">${location.origin}/r/${esc(x.code)}</a><small>${esc(x.url)} · ${Number(x.clicks) || 0} cliques</small></span><button class="text-button" data-copy-link="${esc(x.code)}">Copiar</button></div>`).join('') : 'Os links criados aparecem aqui e são privados para este navegador.';
+  } catch { say('short-result', 'Não foi possível carregar os links agora.'); }
+}
+$('short-create').addEventListener('click', async () => {
+  let destination;
+  try { destination = new URL($('short-url').value.trim()); } catch { return say('short-result', 'Informe uma URL completa começando com https://.'); }
+  if (destination.protocol !== 'https:' || destination.username || destination.password || destination.hostname.length > 253) return say('short-result', 'Use uma URL HTTPS pública sem credenciais embutidas.');
+  const params = [['utm_source', 'short-source'], ['utm_medium', 'short-medium'], ['utm_campaign', 'short-campaign']];
+  for (const [key, id] of params) {
+    const value = $(id).value.trim();
+    if (value.length > Number($(id).maxLength) || /[\u0000-\u001f]/.test(value)) return say('short-result', 'Remova caracteres de controle e confira os limites dos campos de campanha.');
+    if (value) destination.searchParams.set(key, value);
+  }
+  try {
+    const response = await fetch('/api/links', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: destination.toString() }) });
+    if (!response.ok) return say('short-result', await response.text());
+    $('short-url').value = ''; $('short-source').value = ''; $('short-medium').value = ''; $('short-campaign').value = '';
+    await refreshLinks(); say('short-stats', 'Link criado com os parâmetros informados. Envie-o ao cliente e acompanhe os cliques abaixo.');
+  } catch { say('short-result', 'Não foi possível criar o link. Tente novamente.'); }
+});
+$('short-result').addEventListener('click', async (e) => { const code = e.target.dataset.copyLink; if (code) { try { await navigator.clipboard.writeText(`${location.origin}/r/${code}`); e.target.textContent = 'Copiado'; } catch { say('short-stats', 'Não foi possível acessar a área de transferência neste navegador.'); } } });
+refreshLinks(); window.setInterval(refreshLinks, 30000);
 
-// Commission estimate. Bonus applies when sold amount reaches quota.
-$('c-calc').addEventListener('click', () => { const [sales, goal, base, bonus] = readNumbers(['c-sales', 'c-goal', 'c-base', 'c-bonus']) || []; if (![sales, goal, base, bonus].every(Number.isFinite) || [sales, goal].some((x) => x < 0 || x > 1e12) || base < 0 || bonus < 0 || base > 100 || bonus > 100 || base + bonus > 100) return say('c-result', 'Confira valores entre 0 e 1 trilhão e percentuais cuja soma não passe de 100%.'); const hit = goal > 0 && sales >= goal, rate = base + (hit ? bonus : 0); say('c-result', `Atingimento: ${goal ? (sales / goal * 100).toFixed(1) : '—'}% · Faixa aplicada: ${rate}% · Comissão estimada: ${brl(sales * rate / 100)}${hit ? ' (inclui bônus por meta)' : ''}`); });
+// Estimated payout, with base rate and accelerator shown separately.
+$('c-calc').addEventListener('click', () => {
+  const [sales, cancelled, goal, base, accelerator] = readNumbers(['c-sales', 'c-cancelled', 'c-goal', 'c-base', 'c-bonus']) || [];
+  if (![sales, cancelled, goal, base, accelerator].every(Number.isFinite) || [sales, cancelled, goal].some((x) => x < 0 || x > 1e12) || cancelled > sales || base < 0 || accelerator < 0 || base > 100 || accelerator > 100) return say('c-result', 'Confira vendas, cancelamentos (que não podem exceder as vendas), meta e percentuais.');
+  const eligible = sales - cancelled, excess = goal ? Math.max(0, eligible - goal) : eligible, attainment = goal ? eligible / goal * 100 : null;
+  const basePay = eligible * base / 100, acceleratorPay = excess * accelerator / 100, total = basePay + acceleratorPay, effective = eligible ? total / eligible * 100 : 0;
+  say('c-result', `Vendas líquidas elegíveis: ${brl(eligible)}\nAtingimento: ${attainment === null ? 'meta não informada' : `${attainment.toFixed(1)}%`} · Parcela acima da meta: ${brl(excess)}\nComissão base (${base}%): ${brl(basePay)}\nAcelerador (${accelerator}% somente no excedente): ${brl(acceleratorPay)}\nEstimativa total: ${brl(total)} · taxa efetiva: ${effective.toFixed(2)}%\n\nEstimativa baseada nas regras preenchidas; valide a base de cálculo e as condições do plano de comissão da empresa.`);
+});
 
 // Calendar invite download; event is created locally.
 function icsEscape(value) { return String(value).replaceAll('\\', '\\\\').replaceAll('\n', '\\n').replaceAll(',', '\\,').replaceAll(';', '\\;'); }
-$('cal-create').addEventListener('click', () => { const client = $('cal-client').value.trim(), owner = $('cal-owner').value.trim(), description = $('cal-description').value.trim(), start = $('cal-date').value, duration = Number($('cal-duration').value), begin = new Date(start); if (!client || client.length > 160 || owner.length > 120 || description.length > 500 || !start || Number.isNaN(begin.getTime()) || !Number.isFinite(duration) || duration < 15 || duration > 1440) return say('cal-result', 'Confira cliente, responsável, data e duração entre 15 minutos e 24 horas.'); const end = new Date(begin.getTime() + duration * 60000), stamp = (d) => d.toISOString().replaceAll('-', '').replaceAll(':', '').replace(/\.\d{3}Z$/, 'Z'); const lines = ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Volup AI//Kit Comercial//PT-BR','BEGIN:VEVENT',`UID:${crypto.randomUUID()}@volupai.com`,`DTSTAMP:${stamp(new Date())}`,`DTSTART:${stamp(begin)}`,`DTEND:${stamp(end)}`,`SUMMARY:${icsEscape(`Demonstração · ${client}`)}`,`DESCRIPTION:${icsEscape(`${description}\nResponsável: ${owner}`)}`,'END:VEVENT','END:VCALENDAR']; const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([lines.join('\r\n')], { type: 'text/calendar;charset=utf-8' })); a.download = 'demonstracao.ics'; a.click(); window.setTimeout(() => URL.revokeObjectURL(a.href), 1000); say('cal-result', 'Convite .ics baixado. Abra o arquivo para adicionar ao calendário.'); });
+const defaultDemoDate = new Date(); defaultDemoDate.setDate(defaultDemoDate.getDate() + 1); defaultDemoDate.setHours(10, 0, 0, 0);
+$('cal-date').value = new Date(defaultDemoDate.getTime() - defaultDemoDate.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+$('cal-create').addEventListener('click', () => {
+  const client = $('cal-client').value.trim(), contact = $('cal-contact').value.trim(), owner = $('cal-owner').value.trim(), email = $('cal-email').value.trim(), description = $('cal-description').value.trim(), start = $('cal-date').value, duration = Number($('cal-duration').value), begin = new Date(start);
+  if (!client || !owner || !start || Number.isNaN(begin.getTime()) || !Number.isFinite(duration) || duration < 15 || duration > 1440 || (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) return say('cal-result', 'Informe cliente, responsável, data válida, duração entre 15 minutos e 24 horas e um e-mail válido se houver convidado.');
+  const end = new Date(begin.getTime() + duration * 60000), stamp = (d) => d.toISOString().replaceAll('-', '').replaceAll(':', '').replace(/\.\d{3}Z$/, 'Z');
+  const summary = `Demonstração · ${client}${contact ? ` · ${contact}` : ''}`;
+  const details = `${description || 'Demonstração comercial'}\nResponsável: ${owner}${contact ? `\nContato: ${contact}` : ''}`;
+  const lines = ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Volup AI//Kit Comercial//PT-BR','CALSCALE:GREGORIAN','METHOD:PUBLISH','BEGIN:VEVENT',`UID:${crypto.randomUUID()}@volupai.com`,`DTSTAMP:${stamp(new Date())}`,`DTSTART:${stamp(begin)}`,`DTEND:${stamp(end)}`,`SUMMARY:${icsEscape(summary)}`,`DESCRIPTION:${icsEscape(details)}`];
+  if (email) lines.push(`ATTENDEE;CN=${icsEscape(contact || email)};RSVP=TRUE:mailto:${email}`);
+  lines.push('END:VEVENT','END:VCALENDAR');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([lines.join('\r\n')], { type: 'text/calendar;charset=utf-8' })); a.download = 'demonstracao.ics'; a.click(); window.setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  const googleDates = `${stamp(begin).replace(/Z$/, '')}/${stamp(end).replace(/Z$/, '')}`;
+  $('cal-google').dataset.url = `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(summary)}&dates=${encodeURIComponent(googleDates)}&details=${encodeURIComponent(details)}${email ? `&add=${encodeURIComponent(email)}` : ''}`;
+  $('cal-google').hidden = false;
+  say('cal-result', `Convite criado para ${begin.toLocaleString('pt-BR')} até ${end.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}. O arquivo .ics pode ser anexado a um e-mail ou aberto no calendário. ${email ? `Convidado: ${email}.` : 'Adicione o e-mail do cliente se quiser incluí-lo como convidado.'}`);
+});
+$('cal-google').addEventListener('click', () => { const url = $('cal-google').dataset.url; if (url) window.open(url, '_blank', 'noopener,noreferrer'); });
 
 // CRM CSV mini-assistant. Deterministic lookups, not generative AI.
-$('crm-file').addEventListener('change', async (e) => { const file = e.target.files[0]; if (!file) return; if (file.size > 10 * 1024 * 1024) return say('crm-loaded', 'O arquivo excede o limite de 10 MB.'); let rows; try { rows = parseCSV(await file.text()); } catch (error) { return say('crm-loaded', error.message); } if (rows.length < 2) return say('crm-loaded', 'CSV sem registros.'); const headers = rows[0].slice(0, 200).map((x) => x.trim().slice(0, 200).toLowerCase()); crmRows = rows.slice(1).filter((r) => r.some((v) => v.trim())).map((values) => Object.fromEntries(headers.map((h, i) => [h, (values[i] || '').slice(0, 2000).trim()]))); say('crm-loaded', `${crmRows.length} registros carregados. Colunas: ${headers.map(esc).join(', ')}`); });
-$('crm-ask').addEventListener('click', () => {
-  const question = $('crm-question').value.trim().toLowerCase(); if (!crmRows.length) return say('crm-result', 'Carregue uma exportação CSV primeiro.'); if (!question) return say('crm-result', 'Digite uma pergunta.');
-  const dueQuery = /hoje|atrasad|follow.?up/.test(question);
-  const statusWord = dueQuery ? null : ['negociação','negociacao','ganho','perdido','proposta','lead'].find((x) => question.includes(x));
-  const ownerWord = question.match(/(?:respons[aá]vel|vendedor|dono)\s+(?:é\s+)?([\p{L}\p{N} .'-]+)/u)?.[1]?.trim();
-  let result = crmRows.filter((row) => { const status = Object.entries(row).find(([k]) => /status|etapa|fase/.test(k))?.[1]?.toLowerCase() || ''; const owner = Object.entries(row).find(([k]) => /respons[aá]vel|vendedor|owner/.test(k))?.[1]?.toLowerCase() || ''; const rawNext = Object.entries(row).find(([k]) => /pr[oó]ximo.?contato|follow.?up|data.?retorno/.test(k))?.[1] || ''; const next = normalizeCRMDate(rawNext); return (!statusWord || status.includes(statusWord)) && (!ownerWord || owner.includes(ownerWord.toLowerCase())) && (!dueQuery || (next && next <= todayISO())); });
-  if (!statusWord && !ownerWord && !dueQuery) { const terms = question.split(/\s+/).filter((x) => x.length > 2); result = crmRows.filter((row) => terms.some((term) => Object.values(row).join(' ').toLowerCase().includes(term))); }
-  const display = result.slice(0, 30).map((row) => Object.entries(row).map(([k,v]) => `${k}: ${v}`).join(' · ').slice(0, 1500));
-  say('crm-result', `${result.length} registro(s) encontrado(s)${result.length > 30 ? ' · exibindo os primeiros 30' : ''}${display.length ? `\n${display.join('\n')}` : ''}`);
+let crmHeaders = [], crmViewRows = [];
+const crmKey = (value) => String(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+function crmValue(value) {
+  const raw = String(value ?? '').trim().replace(/[^\d,.-]/g, '');
+  if (!raw) return 0;
+  let number = raw;
+  if (raw.includes(',') && raw.includes('.')) number = raw.lastIndexOf(',') > raw.lastIndexOf('.') ? raw.replace(/\./g, '').replace(',', '.') : raw.replace(/,/g, '');
+  else if (raw.includes(',')) number = /,\d{1,2}$/.test(raw) ? raw.replace(',', '.') : raw.replace(/,/g, '');
+  const parsed = Number(number); return Number.isFinite(parsed) ? parsed : 0;
+}
+function buildCRMRows(rows) {
+  crmHeaders = rows[0].slice(0, 200).map((value) => value.trim().slice(0, 200));
+  const keys = crmHeaders.map(crmKey);
+  const locate = (patterns) => keys.findIndex((key) => patterns.some((pattern) => pattern.test(key)));
+  const columns = {
+    name: locate([/^(nome|contato|contact|lead|leadname|contactname)$/]),
+    company: locate([/^(empresa|company|account|organizacao|organization|razaosocial)$/]),
+    status: locate([/^(status|etapa|fase|stage|dealstage|situacao)$/]),
+    owner: locate([/^(responsavel|vendedor|owner|salesrep|consultor)$/]),
+    value: locate([/^(valor|value|amount|montante|dealvalue|receita|revenue)$/]),
+    next: locate([/^(proximocontato|proximaatividade|followup|dataretorno|nextactivity|nextstepdate|nextcontact)$/]),
+  };
+  return rows.slice(1).filter((row) => row.some((value) => value.trim())).map((source, index) => {
+    const raw = crmHeaders.map((_, column) => (source[column] || '').slice(0, 2000).trim());
+    const record = { id: index, raw, fields: Object.fromEntries(crmHeaders.map((header, column) => [header, raw[column]])) };
+    for (const [name, column] of Object.entries(columns)) record[name] = column < 0 ? '' : raw[column];
+    record.date = normalizeCRMDate(record.next);
+    record.amount = crmValue(record.value);
+    return record;
+  });
+}
+function fillCRMFilters() {
+  const owners = [...new Set(crmRows.map((row) => row.owner).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  const stages = [...new Set(crmRows.map((row) => row.status).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  for (const [id, values, firstLabel] of [['crm-owner', owners, 'Todos'], ['crm-stage', stages, 'Todas as etapas']]) {
+    const select = $(id); select.replaceChildren(new Option(firstLabel, ''));
+    for (const value of values) select.add(new Option(value, value));
+  }
+}
+function filterCRM() {
+  if (!crmRows.length) return say('crm-result', 'Carregue uma exportação CSV primeiro.');
+  const view = $('crm-view').value, owner = normalizeSearch($('crm-owner').value), stage = normalizeSearch($('crm-stage').value), terms = normalizeSearch($('crm-question').value).split(/\s+/).filter(Boolean), today = todayISO(), staleDate = addDaysISO(today, -7);
+  const won = (row) => /ganh|won|fechado positivo|conclu[ií]do/i.test(row.status), lost = (row) => /perdid|lost|fechado negativo/i.test(row.status), open = (row) => !won(row) && !lost(row);
+  crmViewRows = crmRows.filter((row) => {
+    if (owner && normalizeSearch(row.owner) !== owner) return false;
+    if (stage && normalizeSearch(row.status) !== stage) return false;
+    if (view === 'due' && !(row.date && row.date <= today && open(row))) return false;
+    if (view === 'stale' && !(row.date && row.date <= staleDate && open(row))) return false;
+    if (view === 'open' && !open(row)) return false;
+    if (view === 'won' && !won(row)) return false;
+    if (view === 'lost' && !lost(row)) return false;
+    return terms.every((term) => normalizeSearch([row.name, row.company, row.status, row.owner, row.value, row.next, ...Object.values(row.fields)].join(' ')).includes(term));
+  }).sort((a, b) => {
+    if (view === 'due' || view === 'stale') return (a.date || '9999-99-99').localeCompare(b.date || '9999-99-99');
+    return b.amount - a.amount;
+  });
+
+  const total = crmViewRows.reduce((sum, row) => sum + row.amount, 0), overdue = crmViewRows.filter((row) => row.date && row.date < today && open(row)).length;
+  $('crm-summary').innerHTML = `<div><small>Oportunidades</small><b>${crmViewRows.length}</b></div><div><small>Valor encontrado</small><b>${brl(total)}</b></div><div><small>Em atraso</small><b>${overdue}</b></div>`;
+  const columns = [['company', 'Empresa'], ['name', 'Contato'], ['status', 'Etapa'], ['owner', 'Responsável'], ['value', 'Valor'], ['next', 'Próximo contato']].filter(([key]) => crmHeaders.some((header) => ({ company: /empresa|company|account|organization/i, name: /nome|contato|contact|lead/i, status: /status|etapa|fase|stage/i, owner: /responsável|responsavel|vendedor|owner|salesrep/i, value: /valor|value|amount|receita|revenue/i, next: /próximo|proximo|follow.?up|retorno|next.?activity/i })[key].test(header)));
+  const selectedColumns = columns.length ? columns : crmHeaders.slice(0, 6).map((header) => [header, header]);
+  const head = selectedColumns.map(([, label]) => `<th>${esc(label)}</th>`).join('');
+  const body = crmViewRows.slice(0, 200).map((row) => {
+    const cells = selectedColumns.map(([key]) => {
+      const value = key === 'company' ? row.company : key === 'name' ? row.name : key === 'status' ? row.status : key === 'owner' ? row.owner : key === 'value' ? (row.value ? brl(row.amount) : '') : key === 'next' ? row.next : row.fields[key] || '';
+      return `<td>${esc(value)}</td>`;
+    }).join('');
+    return `<tr>${cells}<td><button class="text-button" data-crm-followup="${row.id}">Agendar retorno</button></td></tr>`;
+  }).join('');
+  $('crm-result').innerHTML = crmViewRows.length ? `<div class="table-scroll"><table class="data-preview"><thead><tr>${head}<th>Ação</th></tr></thead><tbody>${body}</tbody></table></div>${crmViewRows.length > 200 ? `<p class="tool-help">Exibindo 200 de ${crmViewRows.length}. A exportação contém todos os resultados.</p>` : ''}` : 'Nenhuma oportunidade corresponde a esses filtros.';
+  $('crm-export').hidden = crmViewRows.length === 0;
+}
+$('crm-file').addEventListener('change', async (e) => {
+  const file = e.target.files[0]; if (!file) return;
+  crmRows = []; crmViewRows = []; $('crm-owner').replaceChildren(new Option('Todos', '')); $('crm-stage').replaceChildren(new Option('Todas as etapas', '')); $('crm-export').hidden = true; $('crm-summary').replaceChildren(); $('crm-result').replaceChildren(); say('crm-loaded', 'Lendo a exportação localmente…');
+  if (file.size > 10 * 1024 * 1024) return say('crm-loaded', 'O arquivo excede o limite de 10 MB.');
+  let rows; try { rows = parseCSV(await file.text()); } catch (error) { return say('crm-loaded', error.message); }
+  if (rows.length < 2) return say('crm-loaded', 'CSV sem registros.');
+  if (rows[0].length > 200) return say('crm-loaded', 'O arquivo tem mais de 200 colunas; remova colunas que não serão analisadas e tente novamente.');
+  const headerKeys = rows[0].map(crmKey);
+  if (rows[0].some((value) => !value.trim()) || new Set(headerKeys).size !== headerKeys.length) return say('crm-loaded', 'O cabeçalho tem nomes vazios ou repetidos. Corrija o CSV e tente novamente.');
+  if (rows.slice(1).some((row) => row.some((value) => value.trim()) && row.length !== rows[0].length)) return say('crm-loaded', 'Há linhas com quantidade de colunas diferente do cabeçalho. Corrija ou use o importador para separar essas linhas antes de consultar.');
+  crmRows = buildCRMRows(rows); fillCRMFilters();
+  const known = [['empresa', /empresa|company|account|organization/i], ['contato', /nome|contato|contact|lead/i], ['etapa', /status|etapa|fase|stage/i], ['responsável', /responsável|responsavel|vendedor|owner/i], ['valor', /valor|value|amount|receita|revenue/i], ['próximo contato', /próximo|proximo|follow.?up|retorno|next.?activity/i]].filter(([, pattern]) => crmHeaders.some((header) => pattern.test(header))).map(([name]) => name);
+  say('crm-loaded', `${file.name} · ${crmRows.length} registros lidos. Campos reconhecidos: ${known.length ? known.join(', ') : 'nenhum campo padrão; a busca ainda consulta todas as colunas.'}`);
+  filterCRM();
+});
+$('crm-ask').addEventListener('click', filterCRM);
+$('crm-view').addEventListener('change', filterCRM);
+$('crm-owner').addEventListener('change', filterCRM);
+$('crm-stage').addEventListener('change', filterCRM);
+$('crm-question').addEventListener('keydown', (event) => { if (event.key === 'Enter') filterCRM(); });
+$('crm-export').addEventListener('click', () => { if (crmViewRows.length) downloadCSV([crmHeaders, ...crmViewRows.map((row) => row.raw)], 'oportunidades-filtradas.csv'); });
+$('crm-result').addEventListener('click', (event) => {
+  const button = event.target.closest('[data-crm-followup]'); if (!button) return;
+  const row = crmRows.find((item) => item.id === Number(button.dataset.crmFollowup)); if (!row) return;
+  $('f-name').value = row.company || row.name || 'Oportunidade do CRM';
+  $('f-action').value = row.status ? `Retomar ${row.status.toLocaleLowerCase('pt-BR')} e confirmar o próximo passo.` : 'Retomar contato e confirmar o próximo passo.';
+  $('f-date').value = row.date && row.date < todayISO() ? todayISO() : row.date || todayISO();
+  $('f-priority').value = row.date && row.date < todayISO() ? 'alta' : 'normal';
+  window.kitNavigateToTool?.('tool-followup');
 });
 
 function normalizeCRMDate(value) {
   const raw = String(value ?? '').trim();
   if (validISODate(raw.slice(0, 10))) return raw.slice(0, 10);
-  const br = raw.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  const serial = Number(raw);
+  if (/^\d{5}(?:\.0+)?$/.test(raw) && serial >= 20000 && serial <= 80000) return new Date(Date.UTC(1899, 11, 30) + serial * 86400000).toISOString().slice(0, 10);
+  const br = raw.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/);
   if (!br) return '';
-  const iso = `${br[3]}-${br[2]}-${br[1]}`;
+  const year = br[3].length === 2 ? `20${br[3]}` : br[3];
+  const iso = `${year}-${br[2].padStart(2, '0')}-${br[1].padStart(2, '0')}`;
   return validISODate(iso) ? iso : '';
 }
 
 function esc(value) { return String(value ?? '').replace(/[&<>"']/g, (ch) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[ch])); }
+
+// Portable local backup: import merges by record id and rejects malformed datasets.
+const backupKeys = ['leads', 'companies', 'followups', 'stale', 'goal-scenarios'];
+const backupFields = {
+  leads: ['id','name','role','email','company','value','need','source','score','nextStep','createdAt','updatedAt'],
+  companies: ['cnpj','legalName','tradeName','status','cnae','address','email','phone','checkedAt'],
+  followups: ['id','name','action','date','priority','done','createdAt','completedAt'],
+  stale: ['id','name','date','value','threshold','stage','action','status','createdAt'],
+  'goal-scenarios': ['id','name','period','start','end','goal','sold','pipeline','conversion','percent','remaining','weighted','coverage','forecast','daysLeft','createdAt'],
+};
+function validBackupRecord(key, item) {
+  if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
+  const text = (value, max) => typeof value === 'string' && value.length <= max;
+  const id = text(item.id, 80) && /^[A-Za-z0-9_-]+$/.test(item.id);
+  const number = (value, min = 0, max = 1e12) => Number.isFinite(value) && value >= min && value <= max;
+  if (key === 'leads') return id && text(item.name, 120) && text(item.company, 160) && text(item.role || '', 120) && text(item.email || '', 254) && text(item.need || '', 400) && number(item.value) && number(item.score, 0, 100) && text(item.nextStep, 800);
+  if (key === 'companies') return text(item.cnpj, 14) && /^[A-Za-z0-9]{14}$/.test(item.cnpj) && text(item.legalName, 300) && text(item.tradeName || '', 300) && text(item.address || '', 500) && text(item.email || '', 254);
+  if (key === 'followups') return id && text(item.name, 120) && text(item.action, 500) && validISODate(item.date) && ['normal','alta','baixa'].includes(item.priority || 'normal') && (item.done === undefined || typeof item.done === 'boolean');
+  if (key === 'stale') return id && text(item.name, 120) && validISODate(item.date) && number(item.value) && Number.isInteger(item.threshold) && item.threshold >= 1 && item.threshold <= 3650 && text(item.stage || '', 100) && text(item.action || '', 300);
+  if (key === 'goal-scenarios') return id && text(item.name, 100) && validISODate(item.start) && validISODate(item.end) && number(item.goal, 0.01) && number(item.sold) && number(item.pipeline) && number(item.conversion, 0, 100) && number(item.percent, 0, 1e6);
+  return false;
+}
+$('backup-export').addEventListener('click', () => {
+  const data = Object.fromEntries(backupKeys.map((key) => [key, readStore(key)]));
+  const blob = new Blob([JSON.stringify({ format: 'kitvolupai-backup', version: 1, exportedAt: new Date().toISOString(), data }, null, 2)], { type: 'application/json' });
+  const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = `kit-volupai-backup-${todayISO()}.json`; link.click(); window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  say('backup-status', 'Backup baixado. Guarde o arquivo em um local protegido; ele pode conter dados de clientes.');
+});
+$('backup-file').addEventListener('change', async (event) => {
+  const file = event.target.files[0]; event.target.value = ''; if (!file) return;
+  if (file.size > 5 * 1024 * 1024) return say('backup-status', 'O arquivo de backup excede o limite de 5 MB.');
+  let backup;
+  try { backup = JSON.parse(await file.text()); } catch { return say('backup-status', 'O arquivo não contém JSON válido.'); }
+  if (backup?.format !== 'kitvolupai-backup' || backup?.version !== 1 || !backup.data || !backupKeys.every((key) => Array.isArray(backup.data[key]) && backup.data[key].length <= 1000)) return say('backup-status', 'Formato de backup incompatível ou dados incompletos.');
+  for (const key of backupKeys) if (!backup.data[key].every((item) => validBackupRecord(key, item))) return say('backup-status', `O backup contém um registro inválido em “${key}”; nenhum dado foi alterado.`);
+  if (!confirm('Os registros do arquivo serão mesclados com os deste navegador. Registros com o mesmo ID serão atualizados. Continuar?')) return;
+  const previous = Object.fromEntries(backupKeys.map((key) => [key, localStorage.getItem(`kit:${key}`)]));
+  try {
+    for (const key of backupKeys) {
+      const merged = new Map(readStore(key).map((item) => [item.id || item.cnpj, item]));
+      for (const item of backup.data[key]) merged.set(item.id || item.cnpj, Object.fromEntries(backupFields[key].filter((field) => Object.hasOwn(item, field)).map((field) => [field, item[field]])));
+      writeStore(key, [...merged.values()].slice(0, 1000));
+    }
+    renderLeads(); renderFollowups(); renderStale(); renderGoalScenarios();
+    say('backup-status', 'Backup importado e mesclado. Seus registros continuam armazenados neste navegador.');
+  } catch {
+    for (const key of backupKeys) { try { const value = previous[key]; if (value === null) localStorage.removeItem(`kit:${key}`); else localStorage.setItem(`kit:${key}`, value); } catch { /* preserve other data when rollback itself cannot finish */ } }
+    say('backup-status', 'Não foi possível salvar o backup; a tentativa foi revertida. O armazenamento deste navegador pode estar cheio.');
+  }
+});
