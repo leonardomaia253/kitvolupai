@@ -1,6 +1,57 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { addCycle, subscriptionStatusForEvent } from "./billing.mjs";
+import { abacateWebhook, addCycle, subscriptionStatusForEvent } from "./billing.mjs";
+
+test("a signed sandbox webhook reaches the D1 update path", async () => {
+  const event = {
+    apiVersion: 2,
+    id: "evt_unit_signed",
+    event: "subscription.completed",
+    devMode: true,
+    data: {
+      checkout: { id: "bill_test", externalId: "kit_test" },
+      subscription: { id: "sub_test", frequency: "MONTHLY" },
+      customer: { id: "customer_test" },
+      payment: { updatedAt: "2026-12-12T10:00:00.000Z", method: "CARD" },
+    },
+    createdAt: "2026-12-12T10:00:00.000Z",
+  };
+  const raw = JSON.stringify(event);
+  const signingKey = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode("t9dXRhHHo3yDEj5pVDYz0frf7q6bMKyMRmxxCPIPp3RCplBfXRxqlC6ZpiWmOqj4L63qEaeUOtrCI8P0VMUgo6iIga2ri9ogaHFs0WIIywSMg0q7RmBfybe1E5XJcfC4IW3alNqym0tXoAKkzvfEjZxV6bE0oG2zJrNNYmUCKZyV0KZ3JS8Votf9EAWWYdiDkMkpbMdPggfh1EqHlVkMiTady6jOR3hyzGEHrIz2Ret0xHKMbiqkr9HS1JhNHDX9"),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const signature = Buffer.from(await crypto.subtle.sign("HMAC", signingKey, new TextEncoder().encode(raw))).toString("base64");
+  let batchCalled = false;
+  const env = {
+    ABACATEPAY_API_KEY: "abc_dev_test",
+    ABACATEPAY_WEBHOOK_SECRET: "local-secret",
+    APP: {
+      prepare(sql) {
+        return {
+          bind(...values) {
+            return {
+              first: async () => sql.startsWith("SELECT") ? { id: "subscription_test", status: "pending", provider_updated_at: null, cycle: null, period_end: null } : null,
+              run: async () => ({ success: true, meta: { changes: 1 }, values }),
+            };
+          },
+        };
+      },
+      batch: async (statements) => { batchCalled = statements.length === 2; return []; },
+    },
+  };
+  const request = new Request("https://example.test/api/webhooks/abacatepay", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Webhook-Secret": "local-secret", "X-Webhook-Signature": signature },
+    body: raw,
+  });
+  const response = await abacateWebhook(request, env, new URL(request.url));
+  assert.equal(response.status, 200);
+  assert.equal(batchCalled, true);
+});
 
 test("a failed recurring payment pauses Pro access", () => {
   assert.equal(subscriptionStatusForEvent("subscription.payment_failed", "active"), "past_due");
