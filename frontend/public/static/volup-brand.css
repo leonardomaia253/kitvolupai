@@ -1,13 +1,24 @@
 :root{--ink:#09090B;--muted:#64748B;--green:#0B62DA;--green-dark:#084FB3;--line:#D7DFEA;--canvas:#F9FAFB;--accent:#D7DFEA}
+body,button,input,select,textarea{font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+h1,h2,h3,.brand,.board-brand,.form-heading h2,.section-title h3,.tool-card summary b,.doc-header h1,.doc-section h2,.grand-total strong{font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+.intro h1,.tools-intro h1,.form-heading h2,.doc-header h1,.doc-section h2{font-weight:600;letter-spacing:-.035em}
+*,*::before,*::after{box-shadow:none!important}
+.form-card,.tool-card,.proposal-document{border-radius:0;box-shadow:none}
+.form-card{border:0;border-top:1px solid var(--line)}
+.tool-card{border:0;border-top:1px solid var(--line)}
+.proposal-document{border:0}
+.fields input,.fields textarea,.fields select,.item-row input,.tool-content input,.tool-content select,.tool-content textarea{border-radius:2px;box-shadow:none!important}
+.fields input:focus,.fields textarea:focus,.fields select:focus,.item-row input:focus,.tool-content input:focus,.tool-content select:focus,.tool-content textarea:focus{border-color:var(--green);outline:1px solid var(--green);outline-offset:1px}
+.submit-button,.tool-button,.print-button{border-radius:2px}
 .brand-logo{width:154px;height:44px;display:block;flex:none}
 .logo-window{display:block;width:154px;height:44px}
 .logo-window img{display:block;width:154px;height:44px;object-fit:contain}
 .doc-brand{display:block;width:104px;height:30px;flex:none}
 .doc-brand img{display:block;width:104px;height:30px;object-fit:contain}
-.tool-icon{background:#EEF4FC;color:#0B62DA}
+.tool-icon{background:transparent;color:#52667D;border-radius:0}
 .tool-content input:focus,.tool-content select:focus,.tool-content textarea:focus{border-color:#0B62DA;box-shadow:0 0 0 3px #0B62DA1A}
 .tool-button.secondary{background:#EEF4FC;color:#0B62DA}
-.tool-card{border-color:#D7DFEA}
+.tool-card{border-top-color:#D7DFEA}
 .fields input:focus,.fields textarea:focus,.fields select:focus,.item-row input:focus{border-color:#0B62DA;box-shadow:0 0 0 3px #0B62DA1A}
 .steps b{color:#0B62DA}.privacy-dot{background:#0B62DA}
 .brand-logo:hover,.doc-brand:hover{opacity:.86}
