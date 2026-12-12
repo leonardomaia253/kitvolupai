@@ -8,6 +8,7 @@
 - Convites de organização exigem e-mail verificado para serem aceitos. Como ainda não há remetente, a entrada de novos membros por convite permanece desativada com segurança.
 - Os limites de login usam operações atômicas em D1, sem contador local em memória.
 - A sincronização multi-organização está ativa para empresas, follow-ups, cenários de metas, leads e propostas paradas. O usuário escolhe explicitamente entre carregar o workspace ou mesclar seus dados locais. Leituras são paginadas para propagar todos os registros e marcadores de exclusão; o D1 limita cada coleção a 1.000 registros ativos por organização.
+- A conta permite exportar os dados da organização e excluí-la. O fluxo exige a senha e confirmação textual; transfere a propriedade em espaços compartilhados e preserva seus registros sem atribuição pessoal. Espaços individuais sem assinatura ativa são apagados somente depois que a exclusão da conta é confirmada pelo Better Auth. Uma assinatura ativa bloqueia a exclusão até ser cancelada.
 - Links rastreáveis e cliques também são compartilhados com o workspace ativo. Visitantes sem sessão autenticada continuam com uma lista separada pelo cookie do navegador.
 - Limites de requisição de CNPJ e criação de links são persistidos em D1 com atualização atômica; a cota da API de fallback de CNPJ também fica centralizada em D1.
 - A API confere a sessão e a associação ao workspace no servidor. Um teste de produção com duas contas descartáveis confirmou gravação, leitura e rejeição de acesso entre organizações; os dados de teste foram removidos.
@@ -51,7 +52,7 @@
 - Configurar e validar um remetente de e-mail transacional para confirmação, recuperação de senha e convites. O domínio genérico de Worker não fornece esse remetente.
 - Ativar e validar Stripe em modo de teste e produção, com produtos, preço, webhooks, entitlements e regras para falha de pagamento.
 - Migrar as demais ferramentas para armazenamento por organização, com exportação/importação explícita e auditoria.
-- Definir retenção, exclusão de conta, exportação, textos de privacidade/termos e suporte ao titular.
+- Definir e publicar os textos finais de privacidade/termos, os prazos de retenção e o canal de suporte ao titular com os dados legais de contato da empresa. A política de privacidade ainda não está pronta para lançamento comercial.
 - Revalidar fluxo mobile, recuperação de backup e limites de conta antes de anunciar disponibilidade geral.
 
 ## Referências técnicas

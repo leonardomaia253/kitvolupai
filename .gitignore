@@ -3,6 +3,7 @@
 /node_modules/
 /frontend/dist/
 /.astro/
+/.wrangler-dryrun/
 /.worker-assets.mjs
 .DS_Store
 Thumbs.db

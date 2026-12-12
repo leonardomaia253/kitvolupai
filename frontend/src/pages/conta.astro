@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#f7f6f2">
   <meta name="description" content="Entre no Kit Comercial Volup AI para compartilhar e sincronizar seu espaço de trabalho."><link rel="canonical" href="https://kitvolupai.volup-gerencia.workers.dev/conta/"><title>Sua conta — Kit Comercial Volup AI</title>
-  <link rel="stylesheet" href="/static/style.css?v=2"><link rel="stylesheet" href="/static/volup-brand.css?v=2"><link rel="stylesheet" href="/static/account.css?v=1">
+  <link rel="stylesheet" href="/static/style.css?v=2"><link rel="stylesheet" href="/static/volup-brand.css?v=2"><link rel="stylesheet" href="/static/account.css?v=1"><link rel="stylesheet" href="/static/account-danger.css?v=1">
 </head>
 <body class="account-page">
   <header class="account-nav"><a class="account-brand" href="/">v <span>VOLUP AI · KIT COMERCIAL</span></a><a href="/ferramentas/">Voltar às ferramentas</a></header>
@@ -36,6 +36,16 @@
         <div class="account-action-list"><button id="add-passkey" class="account-secondary" type="button">Adicionar chave de acesso</button><button id="account-export" class="account-secondary" type="button">Baixar dados da organização</button><button id="billing-upgrade" class="account-secondary" type="button" hidden>Assinar plano Pro</button><button id="billing-portal" class="account-secondary" type="button" hidden>Gerenciar assinatura</button><button id="account-logout" class="account-logout" type="button">Sair da conta</button></div>
         <p id="subscription-status" class="account-muted"></p>
         <p class="account-muted">A exportação inclui registros ativos e excluídos desta organização. Guarde o arquivo em local protegido: ele pode conter informações de clientes.</p>
+        <section class="account-danger-zone" aria-labelledby="delete-account-title">
+          <h3 id="delete-account-title">Excluir conta</h3>
+          <p>O acesso e as chaves de acesso serão removidos. Espaços sem outros membros e seus dados serão apagados. Em espaços compartilhados, os dados permanecem e a propriedade é transferida se necessário. Assinaturas ativas em espaços individuais precisam ser canceladas antes.</p>
+          <p>Esta ação limpa o cache da organização neste navegador. Cópias offline em outros dispositivos não podem ser apagadas remotamente; desconecte-os e limpe esses dados antes de descartar os dispositivos.</p>
+          <form id="account-delete-form">
+            <label>Senha atual<input name="password" type="password" autocomplete="current-password" minlength="12" maxlength="128" required></label>
+            <label>Digite EXCLUIR para confirmar<input name="confirmation" autocomplete="off" maxlength="7" required></label>
+            <button id="account-delete" class="account-danger" type="submit">Excluir permanentemente</button>
+          </form>
+        </section>
       </section>
       <p class="account-footnote">Use duas chaves de acesso em dispositivos diferentes. O login por e-mail não está confirmado por remetente nesta implantação; se perder a senha e todas as chaves, não há recuperação automática.</p>
     </section>
@@ -153,6 +163,29 @@
         message("Exportação baixada. Guarde o arquivo em local protegido; ele pode conter informações de clientes.");
       } catch (error) { message(error.message || "Não foi possível exportar os dados.", true); }
       finally { button.disabled = false; }
+    });
+    $("account-delete-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const form = event.currentTarget, values = new FormData(form), button = $("account-delete");
+      if (values.get("confirmation") !== "EXCLUIR") return message("Digite EXCLUIR exatamente para confirmar.", true);
+      if (!confirm("Esta ação é permanente. Exporte os dados de que precisa antes de continuar.")) return;
+      button.disabled = true; message("Excluindo a conta e os espaços individuais…");
+      try {
+        const result = await auth.deleteUser({ password: values.get("password") });
+        if (result.error) throw new Error(result.error.message || "Não foi possível excluir a conta.");
+        const organizationIds = new Set(workspace.organizations.map((org) => org.id));
+        const activeOrganization = sessionStorage.getItem("kit:active-organization");
+        if (activeOrganization) organizationIds.add(activeOrganization);
+        for (const id of organizationIds) {
+          const prefix = `kit:org:${id}:`;
+          for (let index = localStorage.length - 1; index >= 0; index--) {
+            const key = localStorage.key(index); if (key?.startsWith(prefix)) localStorage.removeItem(key);
+          }
+          sessionStorage.removeItem(`kit:sync:v2:${id}`); sessionStorage.removeItem(`kit:cache-ready:v2:${id}`);
+        }
+        sessionStorage.removeItem("kit:active-organization");
+        location.assign("/");
+      } catch (error) { message(error.message || "Não foi possível excluir a conta.", true); button.disabled = false; }
     });
     $("passkey-login").addEventListener("click", async () => { message("Aguardando a chave de acesso…"); const result = await auth.signIn.passkey(); if (result.error) return message(result.error.message || "A chave de acesso não foi reconhecida.", true); try { await loadWorkspace(); message("Você entrou com sua chave de acesso."); } catch (error) { message(error.message, true); } });
     $("account-logout").addEventListener("click", async () => { await auth.signOut(); sessionStorage.removeItem("kit:active-organization"); location.reload(); });
