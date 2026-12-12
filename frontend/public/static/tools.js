@@ -159,27 +159,71 @@ function initToolWorkspace() {
 }
 initToolWorkspace();
 
-// Calculadora de desconto e margem
+// Calculadora de preço, aprovação e margem.
 let discountApproval = '';
+function discountMetric(label, value, detail, state = '') {
+  const card = document.createElement('section'); card.className = `discount-metric${state ? ` ${state}` : ''}`;
+  const title = document.createElement('span'); title.className = 'discount-metric-label'; title.textContent = label;
+  const result = document.createElement('strong'); result.className = 'discount-metric-value'; result.textContent = value;
+  const note = document.createElement('p'); note.className = 'discount-metric-detail'; note.textContent = detail;
+  card.append(title, result, note); return card;
+}
 $('d-calc').addEventListener('click', () => {
-  const [price, rate, limit, floor] = readNumbers(['d-price', 'd-rate', 'd-limit', 'd-margin-floor']) || [];
-  const costText = $('d-cost').value.trim(), cost = costText === '' ? null : Number(costText), context = $('d-context').value.trim() || 'oportunidade comercial';
-  if (![price, rate, limit, floor].every(Number.isFinite) || price <= 0 || price > 1e12 || rate < 0 || rate > 100 || limit < 0 || limit > 100 || floor < 0 || floor > 99.9 || (cost !== null && (!Number.isFinite(cost) || cost < 0 || cost > 1e12))) return say('d-result', 'Informe preço positivo, custo opcional e percentuais dentro dos limites indicados.');
+  const priceText = $('d-price').value.trim(), rateText = $('d-rate').value.trim(), limitText = $('d-limit').value.trim();
+  if (!priceText) return say('d-result', 'Informe o preço de referência antes de calcular.');
+  if (!rateText) return say('d-result', 'Informe o percentual de desconto que pretende oferecer.');
+  if (!limitText) return say('d-result', 'Informe o limite sem aprovação da política comercial da sua empresa.');
+  const price = Number(priceText), rate = Number(rateText), limit = Number(limitText);
+  const costText = $('d-cost').value.trim(), floorText = $('d-margin-floor').value.trim();
+  const cost = costText === '' ? null : Number(costText), floor = floorText === '' ? null : Number(floorText);
+  const context = $('d-context').value.trim() || 'Oportunidade não identificada';
+  if (!Number.isFinite(price) || price <= 0 || price > 1e12) return say('d-result', 'Informe um preço de referência maior que zero.');
+  if (!Number.isFinite(rate) || rate < 0 || rate > 100) return say('d-result', 'O desconto deve ficar entre 0% e 100%.');
+  if (!Number.isFinite(limit) || limit < 0 || limit > 100) return say('d-result', 'Informe o limite sem aprovação definido pela sua política comercial.');
+  if (cost !== null && (!Number.isFinite(cost) || cost < 0 || cost > 1e12)) return say('d-result', 'O custo deve ser zero ou maior, na mesma base de quantidade e período do preço.');
+  if (floor !== null && (!Number.isFinite(floor) || floor < 0 || floor > 99.9)) return say('d-result', 'A margem mínima deve ficar entre 0% e 99,9%.');
   const reason = $('d-reason').value.trim();
-  if (reason.length > 500) return say('d-result', 'A justificativa pode ter no máximo 500 caracteres.');
-  const finalPrice = price * (1 - rate / 100), savings = price - finalPrice, needsApproval = rate > limit;
-  const hasCost = cost !== null, margin = hasCost && finalPrice > 0 ? (finalPrice - cost) / finalPrice * 100 : null;
-  const minimumPrice = hasCost ? cost / (1 - floor / 100) : null;
-  const minAllowedDiscount = hasCost && price > minimumPrice ? (price - minimumPrice) / price * 100 : null;
-  const belowMargin = hasCost && finalPrice < minimumPrice;
-  const recommendation = belowMargin ? 'O preço fica abaixo do piso configurado para a margem mínima; reveja custo, escopo ou condição antes de enviar.' : needsApproval ? 'Peça aprovação antes de apresentar esta condição.' : 'O desconto está no limite informado.';
-  say('d-result', `${context}\nPreço de tabela ${brl(price)} · desconto ${rate.toFixed(1)}% · preço proposto ${brl(finalPrice)} · economia do cliente ${brl(savings)}\n${hasCost ? `Custo ${brl(cost)} · margem bruta estimada ${margin.toFixed(1)}% · preço mínimo para margem de ${floor.toFixed(1)}%: ${brl(minimumPrice)}${minAllowedDiscount === null ? '' : ` · desconto máximo nesse piso: ${Math.max(0, minAllowedDiscount).toFixed(1)}%`}` : 'Informe o custo total para verificar margem e preço mínimo.'}\n\n${recommendation}`);
-  discountApproval = `Pedido de aprovação de condição comercial\nOportunidade: ${context}\nPreço de tabela: ${brl(price)}\nDesconto solicitado: ${rate.toFixed(1)}% (limite automático ${limit.toFixed(1)}%)\nPreço proposto: ${brl(finalPrice)}\nEconomia para o cliente: ${brl(savings)}${hasCost ? `\nCusto: ${brl(cost)} · margem estimada: ${margin.toFixed(1)}% (piso ${floor.toFixed(1)}%)` : ''}\nMotivo comercial: ${reason || 'A preencher'}`;
-  $('d-copy-approval').hidden = !needsApproval && !belowMargin;
+  const finalPrice = price * (1 - rate / 100), savings = price - finalPrice;
+  const needsApproval = rate > limit;
+  const margin = cost !== null && finalPrice > 0 ? (finalPrice - cost) / finalPrice * 100 : null;
+  const minimumPrice = cost !== null && floor !== null ? cost / (1 - floor / 100) : null;
+  const belowMargin = minimumPrice !== null && finalPrice < minimumPrice;
+  const overLimitDetail = needsApproval
+    ? `O desconto de ${rate.toFixed(1)}% excede o limite informado de ${limit.toFixed(1)}%. Peça aprovação antes de oferecer esta condição.`
+    : `O desconto de ${rate.toFixed(1)}% está dentro do limite informado de ${limit.toFixed(1)}%.`;
+  const marginTitle = margin === null ? 'Margem não calculada' : `${margin.toFixed(1)}%`;
+  let marginDetail = cost === null
+    ? 'Preencha o custo total para calcular a margem bruta sobre o preço final.'
+    : finalPrice === 0
+      ? 'Com 100% de desconto, o preço final é zero e a margem não pode ser calculada.'
+      : 'Cálculo: (preço final − custo total) ÷ preço final. Não inclui impostos, comissão ou despesas financeiras.';
+  if (margin !== null && floor !== null) marginDetail += belowMargin
+    ? ` Está ${Math.abs(margin - floor).toFixed(1)} p.p. abaixo do piso de ${floor.toFixed(1)}%; preço para atingir o piso: ${brl(minimumPrice)}.`
+    : ` Está no piso de ${floor.toFixed(1)}% ou acima; preço mínimo para esse piso: ${brl(minimumPrice)}.`;
+  else if (margin !== null) marginDetail += ' Informe uma margem mínima se quiser comparar com um piso.';
+  const approvalMetric = discountMetric('Regra de aprovação', needsApproval ? 'Aprovação necessária' : 'Dentro do limite informado', overLimitDetail, needsApproval ? 'needs-attention' : 'is-clear');
+  const marginMetric = discountMetric('Margem bruta estimada', marginTitle, marginDetail, belowMargin ? 'needs-attention' : (margin !== null ? 'is-clear' : 'is-neutral'));
+  const root = $('d-result'); root.replaceChildren(); root.className = `tool-result discount-result${needsApproval || belowMargin ? ' has-attention' : ''}`;
+  const summary = document.createElement('div'); summary.className = 'discount-summary';
+  summary.append(discountMetric('Preço final para o cliente', brl(finalPrice), `Preço de referência ${brl(price)} menos ${rate.toFixed(1)}% de desconto.`));
+  summary.append(discountMetric('Desconto em valor', brl(savings), 'Valor abatido do preço de referência.'));
+  root.append(summary);
+  const decisions = document.createElement('div'); decisions.className = 'discount-decisions'; decisions.append(approvalMetric, marginMetric); root.append(decisions);
+  const note = document.createElement('p'); note.className = 'discount-policy-note'; note.textContent = 'A regra de aprovação e a meta de margem são verificações separadas. Confirme seus limites com a política comercial da empresa.'; root.append(note);
+  discountApproval = [
+    'Resumo da condição comercial', `Oportunidade: ${context}`, `Preço de referência: ${brl(price)}`,
+    `Desconto: ${rate.toFixed(1)}% (${brl(savings)})`, `Preço final: ${brl(finalPrice)}`,
+    `Aprovação: ${needsApproval ? 'necessária' : 'dentro do limite informado'}`,
+    `Margem bruta estimada: ${margin === null ? 'não calculada (custo não informado)' : `${margin.toFixed(1)}%`}`,
+    ...(floor !== null && minimumPrice !== null ? [`Margem mínima: ${floor.toFixed(1)}%`, `Preço para alcançar a margem mínima: ${brl(minimumPrice)}`] : []),
+    `Motivo comercial: ${reason || 'não informado'}`,
+  ].join('\n');
+  $('d-copy-approval').hidden = false;
+  $('d-copy-approval').textContent = 'Copiar resumo da condição';
 });
 $('d-copy-approval').addEventListener('click', async () => {
   if (!discountApproval) return;
-  try { await navigator.clipboard.writeText(discountApproval); say('d-copy-approval', 'Pedido copiado'); }
+  try { await navigator.clipboard.writeText(discountApproval); $('d-copy-approval').textContent = 'Resumo copiado'; }
   catch { say('d-result', `${$('d-result').textContent}\n\nNão foi possível copiar neste navegador.`); }
 });
 
