@@ -1,5 +1,9 @@
 import { assets as bundledAssets } from "./.worker-assets.mjs";
 import { createAuth } from "./auth.mjs";
+import { abacateWebhook, billingConfigured, cancelSubscription, createCheckout } from "./billing.mjs";
+import { aiFeature } from "./ai.mjs";
+import { acceptCurrentLegal, hasCurrentLegalAcceptance, PRIVACY_VERSION, TERMS_VERSION } from "./legal.mjs";
+import { readBoundedBytes, readBoundedText } from "./request-body.mjs";
 
 const encoder = new TextEncoder();
 const memory = new Map();
@@ -139,12 +143,16 @@ async function workspaceApi(request, env, url) {
     const organizations = [];
     for (const org of results) {
       const subscriptions = await env.APP.prepare(
-        "SELECT plan, status, periodEnd, cancelAtPeriodEnd FROM subscription WHERE referenceId = ? ORDER BY periodStart DESC LIMIT 1",
+        "SELECT plan, status, current_period_start AS currentPeriodStart, period_end AS periodEnd, cancel_at_period_end AS cancelAtPeriodEnd FROM abacate_subscription WHERE organization_id = ? ORDER BY created_at DESC LIMIT 1",
       ).bind(org.id).first();
-      organizations.push({ ...org, subscription: subscriptions || { plan: "free", status: "free" } });
+      const aiUsed = subscriptions?.status === "active" && subscriptions?.currentPeriodStart
+        ? await env.APP.prepare("SELECT COUNT(*) AS used FROM usage_ledger WHERE organization_id = ? AND feature = 'ai' AND created_at >= ?").bind(org.id, subscriptions.currentPeriodStart).first()
+        : null;
+      organizations.push({ ...org, subscription: subscriptions || { plan: "free", status: "free" }, aiUsage: { used: Number(aiUsed?.used || 0), limit: 100, remaining: Math.max(0, 100 - Number(aiUsed?.used || 0)) } });
     }
-    const billingEnabled = Boolean(env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET && env.STRIPE_PRO_MONTHLY_PRICE_ID);
-    return noStoreJson({ user: { id: current.user.id, name: current.user.name, email: current.user.email }, organizations, billingEnabled });
+    const billingEnabled = billingConfigured(env);
+    const legalAccepted = await hasCurrentLegalAcceptance(env, current.user.id);
+    return noStoreJson({ user: { id: current.user.id, name: current.user.name, email: current.user.email }, organizations, billingEnabled, legalAccepted, termsVersion: TERMS_VERSION, privacyVersion: PRIVACY_VERSION });
   }
 
   if (url.pathname !== "/api/workspace/data" || !["GET", "PUT"].includes(request.method)) return error("Método não permitido.", 405);
@@ -153,12 +161,14 @@ async function workspaceApi(request, env, url) {
   let organizationId = url.searchParams.get("organizationId"), payload;
   if (request.method === "PUT") {
     try {
-      const raw = await request.text();
-      if (raw.length > 1_000_000) return error("Os dados excedem o limite de sincronização.", 413);
+      const raw = await readBoundedText(request, 1_000_000);
       payload = JSON.parse(raw);
       if (!payload || Array.isArray(payload) || typeof payload !== "object" || Object.keys(payload).some(key => !["organizationId", "stores"].includes(key)) || !payload.stores || Array.isArray(payload.stores) || typeof payload.stores !== "object") throw new Error();
       organizationId = payload.organizationId;
-    } catch { return error("Envie uma lista válida de dados comerciais.", 400); }
+    } catch (cause) {
+      if (cause?.code === "body_too_large") return error("Os dados excedem o limite de sincronização.", 413);
+      return error("Envie uma lista válida de dados comerciais.", 400);
+    }
   }
   const member = await organizationMembership(env, organizationId, current.user.id);
   if (!member) return noStoreJson({ error: "Você não tem acesso a esta organização." }, 403);
@@ -301,11 +311,13 @@ async function createLink(request, env, url) {
   if (request.headers.get("Content-Type") !== "application/json") return error("Envie JSON com Content-Type application/json.", 415);
   let payload;
   try {
-    const body = await request.text();
-    if (body.length > 4096) return error("Corpo da requisição muito grande.", 413);
+    const body = await readBoundedText(request, 4096);
     payload = JSON.parse(body);
     if (!payload || typeof payload !== "object" || Array.isArray(payload) || Object.keys(payload).some(k => k !== "url") || typeof payload.url !== "string") throw new Error();
-  } catch { return error("Envie uma URL válida.", 400); }
+  } catch (cause) {
+    if (cause?.code === "body_too_large") return error("Corpo da requisição muito grande.", 413);
+    return error("Envie uma URL válida.", 400);
+  }
   let target;
   try { target = new URL(payload.url.trim()); } catch { return error("Use uma URL http ou https válida, sem credenciais embutidas.", 400); }
   if (payload.url.length > 2048 || !["http:", "https:"].includes(target.protocol) || !target.hostname || target.username || target.password) return error("Use uma URL http ou https válida, sem credenciais embutidas.", 400);
@@ -357,6 +369,12 @@ export default {
         if (!env.APP || !env.AUTH_SECRET) return error("Autenticação ainda não configurada.", 503);
         return createAuth(env).handler(request);
       }
+      if (url.pathname === "/api/legal/accept") return await acceptCurrentLegal(request, env, url);
+      if (url.pathname === "/api/webhooks/abacatepay") return await abacateWebhook(request, env, url);
+      if (url.pathname === "/api/billing/checkout" && request.method === "POST") return await createCheckout(request, env, url);
+      if (url.pathname === "/api/billing/cancel" && request.method === "POST") return await cancelSubscription(request, env, url);
+      if (url.pathname === "/api/ai/meeting-summary") return await aiFeature(request, env, url, "meeting-summary");
+      if (url.pathname === "/api/ai/message-draft") return await aiFeature(request, env, url, "message-draft");
       if (url.pathname === "/api/workspace" || url.pathname === "/api/workspace/data") {
         return await workspaceApi(request, env, url);
       }
@@ -387,16 +405,21 @@ export default {
         if (!safeSameOrigin(request, url)) return error("Origem da requisição inválida.", 403);
         const type = request.headers.get("Content-Type") || "";
         if (!type.startsWith("application/x-www-form-urlencoded") && !type.startsWith("multipart/form-data;")) return error("Formato de formulário inválido.", 415);
-        const formRequest = type.startsWith("multipart/form-data;") ? request.clone() : null;
-        const raw = await request.text();
-        if (raw.length > 1048576) return error("Formulário muito grande.", 413);
         try {
+          const bytes = await readBoundedBytes(request, 1048576);
+          const raw = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
           let form;
-          if (formRequest) form = await formRequest.formData();
+          if (type.startsWith("multipart/form-data;")) {
+            const headers = new Headers(request.headers);
+            headers.delete("content-length");
+            const formRequest = new Request(request.url, { method: "POST", headers, body: bytes });
+            form = await formRequest.formData();
+          }
           else form = new URLSearchParams(raw);
           const p = proposalData(form);
           return new Response(proposalHtml(p), { headers: { ...headersFor(request, "text/html; charset=utf-8"), "Content-Disposition": `inline; filename=proposta-${p.number}.html` } });
         } catch (e) {
+          if (e?.code === "body_too_large") return error("Formulário muito grande.", 413);
           const escaped = enc(e.message || "Confira os dados da proposta.");
           const formUrl = new URL("/proposta/", url);
           const asset = env.ASSETS ? await env.ASSETS.fetch(new Request(formUrl)) : bundledAssetResponse(new Request(formUrl));

@@ -4,6 +4,8 @@
 /frontend/dist/
 /.astro/
 /.wrangler-dryrun/
+/.wrangler-abacatepay/
+/.wrangler-observability-check/
 /.worker-assets.mjs
 .DS_Store
 Thumbs.db

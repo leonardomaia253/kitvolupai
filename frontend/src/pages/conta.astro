@@ -2,8 +2,8 @@
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#f7f6f2">
-  <meta name="description" content="Entre no Kit Comercial Volup AI para compartilhar e sincronizar seu espaço de trabalho."><link rel="canonical" href="https://kitvolupai.volup-gerencia.workers.dev/conta/"><title>Sua conta — Kit Comercial Volup AI</title>
-  <link rel="stylesheet" href="/static/style.css?v=2"><link rel="stylesheet" href="/static/volup-brand.css?v=2"><link rel="stylesheet" href="/static/account.css?v=1"><link rel="stylesheet" href="/static/account-danger.css?v=1">
+  <meta name="description" content="Entre no Kit Comercial Volup AI para compartilhar e sincronizar seu espaço de trabalho."><meta name="robots" content="noindex,nofollow"><link rel="canonical" href="https://kitvolupai.volup-gerencia.workers.dev/conta/"><title>Sua conta — Kit Comercial Volup AI</title>
+  <link rel="stylesheet" href="/static/style.css?v=2"><link rel="stylesheet" href="/static/volup-brand.css?v=2"><link rel="stylesheet" href="/static/account.css?v=1"><link rel="stylesheet" href="/static/account-danger.css?v=1"><link rel="stylesheet" href="/static/account-legal.css?v=1">
 </head>
 <body class="account-page">
   <header class="account-nav"><a class="account-brand" href="/">v <span>VOLUP AI · KIT COMERCIAL</span></a><a href="/ferramentas/">Voltar às ferramentas</a></header>
@@ -26,6 +26,7 @@
           <label>Nome da empresa ou time<input name="organization" autocomplete="organization" maxlength="120" required></label>
           <label>E-mail de acesso<input name="email" type="email" autocomplete="email" maxlength="254" required></label>
           <label>Crie uma senha<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required><small>Use pelo menos 12 caracteres.</small></label>
+          <label class="account-legal-check"><input name="legalAcceptance" type="checkbox" required><span>Li e aceito os <a href="/termos/" target="_blank" rel="noopener noreferrer">Termos de Uso</a> e a <a href="/privacidade/" target="_blank" rel="noopener noreferrer">Política de Privacidade</a>.</span></label>
           <button class="account-primary" type="submit">Criar espaço de trabalho</button>
         </form>
       </section>
@@ -33,7 +34,8 @@
         <h2>Seu espaço de trabalho</h2><p id="account-identity" class="account-muted"></p>
         <label>Organização<select id="organization-select"></select></label>
         <form id="organization-form" class="inline-form"><label>Adicionar organização<input name="organization" maxlength="120" placeholder="Empresa ou time" required></label><button class="account-secondary" type="submit">Criar</button></form>
-        <div class="account-action-list"><button id="add-passkey" class="account-secondary" type="button">Adicionar chave de acesso</button><button id="account-export" class="account-secondary" type="button">Baixar dados da organização</button><button id="billing-upgrade" class="account-secondary" type="button" hidden>Assinar plano Pro</button><button id="billing-portal" class="account-secondary" type="button" hidden>Gerenciar assinatura</button><button id="account-logout" class="account-logout" type="button">Sair da conta</button></div>
+        <div class="account-action-list"><button id="add-passkey" class="account-secondary" type="button">Adicionar chave de acesso</button><button id="account-export" class="account-secondary" type="button">Baixar dados da organização</button><button id="billing-upgrade" class="account-secondary" type="button" hidden>Assinar Pro · R$ 99,90/mês</button><button id="billing-cancel" class="account-secondary" type="button" hidden>Cancelar assinatura</button><button id="account-logout" class="account-logout" type="button">Sair da conta</button></div>
+        <label id="billing-legal" class="account-legal-check" hidden><input id="billing-legal-checkbox" type="checkbox"><span>Para assinar, li e aceito os <a href="/termos/" target="_blank" rel="noopener noreferrer">Termos de Uso</a> e a <a href="/privacidade/" target="_blank" rel="noopener noreferrer">Política de Privacidade</a>.</span></label>
         <p id="subscription-status" class="account-muted"></p>
         <p class="account-muted">A exportação inclui registros ativos e excluídos desta organização. Guarde o arquivo em local protegido: ele pode conter informações de clientes.</p>
         <section class="account-danger-zone" aria-labelledby="delete-account-title">
@@ -50,14 +52,12 @@
       <p class="account-footnote">Use duas chaves de acesso em dispositivos diferentes. O login por e-mail não está confirmado por remetente nesta implantação; se perder a senha e todas as chaves, não há recuperação automática.</p>
     </section>
   </main>
-  <footer class="account-footer"><span>Seus dados comerciais só são compartilhados com membros da organização.</span><a href="https://github.com/leonardomaia253/kitvolupai">Código aberto</a></footer>
+  <footer class="account-footer"><span>Seus dados comerciais só são compartilhados com membros da organização.</span><a href="/privacidade/">Privacidade</a><a href="/termos/">Termos</a><a href="mailto:contato@volupai.com">Suporte</a><a href="https://github.com/leonardomaia253/kitvolupai">Código aberto</a></footer>
   <script>
     import { createAuthClient } from "better-auth/client";
     import { organizationClient } from "better-auth/client/plugins";
     import { passkeyClient } from "@better-auth/passkey/client";
-    import { stripeClient } from "@better-auth/stripe/client";
-
-    const auth = createAuthClient({ baseURL: window.location.origin, plugins: [organizationClient(), passkeyClient(), stripeClient({ subscription: true })] });
+    const auth = createAuthClient({ baseURL: window.location.origin, plugins: [organizationClient(), passkeyClient()] });
     const $ = (id) => document.getElementById(id);
     const alertBox = $("account-alert");
     let workspace = null;
@@ -70,18 +70,21 @@
       workspace = await response.json();
       $("account-forms").hidden = true;
       $("account-home").hidden = false;
+      $("billing-legal").hidden = Boolean(workspace.legalAccepted) || !workspace.billingEnabled;
+      $("billing-legal-checkbox").checked = false;
       $("account-identity").textContent = `${workspace.user.name} · ${workspace.user.email}`;
       const select = $("organization-select");
       select.replaceChildren(...workspace.organizations.map((org) => { const option = document.createElement("option"); option.value = org.id; option.textContent = org.name; option.selected = org.id === sessionStorage.getItem("kit:active-organization"); return option; }));
       if (!workspace.organizations.length) {
         $("organization-form").hidden = false;
         $("account-export").hidden = true;
+        $("billing-upgrade").hidden = true;
         $("subscription-status").textContent = "Crie uma organização para começar a sincronizar seus dados.";
       } else {
         $("account-export").hidden = false;
         await chooseOrganization(select.value || workspace.organizations[0].id);
       }
-      if (!workspace.billingEnabled) $("subscription-status").textContent = "Assinaturas aguardam configuração segura do Stripe.";
+      if (!workspace.billingEnabled) $("subscription-status").textContent = "Assinaturas ainda não estão configuradas.";
       $("billing-upgrade").hidden = !workspace.billingEnabled;
     }
 
@@ -92,9 +95,15 @@
       sessionStorage.setItem("kit:active-organization", id);
       const org = workspace.organizations.find((item) => item.id === id);
       const subscription = org?.subscription;
-      $("billing-portal").hidden = !workspace.billingEnabled || !subscription || !["active", "trialing", "past_due"].includes(subscription.status);
-      $("billing-upgrade").hidden = !workspace.billingEnabled || (subscription && ["active", "trialing"].includes(subscription.status));
-      if (subscription && subscription.status !== "free") $("subscription-status").textContent = `Plano ${subscription.plan} · status ${subscription.status}`;
+      const canManageBilling = ["owner", "admin"].includes(org?.role);
+      $("billing-cancel").hidden = !workspace.billingEnabled || !canManageBilling || !subscription || !["active", "past_due"].includes(subscription.status);
+      $("billing-upgrade").hidden = !workspace.billingEnabled || !canManageBilling || Boolean(subscription && ["active", "past_due"].includes(subscription.status));
+      if (subscription && subscription.status !== "free") {
+        const usage = org?.aiUsage;
+        const statusLabels = { creating: "iniciando", pending: "aguardando pagamento", active: "ativa", past_due: "pagamento pendente", cancelled: "cancelada", failed: "falhou" };
+        const paymentNotice = subscription.status === "past_due" ? " · recursos Pro suspensos até a regularização" : "";
+        $("subscription-status").textContent = `Plano ${subscription.plan} · ${statusLabels[subscription.status] || subscription.status}${paymentNotice}${subscription.status === "active" && usage ? ` · ${usage.remaining}/${usage.limit} gerações de IA restantes neste ciclo` : ""}`;
+      }
       window.dispatchEvent(new CustomEvent("kit:organization-changed", { detail: { id } }));
     }
 
@@ -118,6 +127,8 @@
       const result = await auth.signUp.email({ name: values.get("name"), email: values.get("email"), password: values.get("password") });
       if (result.error) return message(result.error.message || "Não foi possível criar a conta.", true);
       try {
+        const legalResponse = await fetch("/api/legal/accept", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ accept: true }) });
+        if (!legalResponse.ok) throw new Error((await legalResponse.json().catch(() => ({}))).error || "A conta foi criada, mas não foi possível registrar o aceite dos documentos.");
         const created = await auth.organization.create({ name: values.get("organization"), slug: slugify(values.get("organization")) });
         if (created.error) throw new Error(created.error.message || "A conta foi criada, mas faltou criar a organização.");
         await auth.organization.setActive({ organizationId: created.data.id });
@@ -189,8 +200,19 @@
     });
     $("passkey-login").addEventListener("click", async () => { message("Aguardando a chave de acesso…"); const result = await auth.signIn.passkey(); if (result.error) return message(result.error.message || "A chave de acesso não foi reconhecida.", true); try { await loadWorkspace(); message("Você entrou com sua chave de acesso."); } catch (error) { message(error.message, true); } });
     $("account-logout").addEventListener("click", async () => { await auth.signOut(); sessionStorage.removeItem("kit:active-organization"); location.reload(); });
-    $("billing-upgrade").addEventListener("click", async () => { const organizationId = $("organization-select").value; const result = await auth.subscription.upgrade({ plan: "pro", referenceId: organizationId, customerType: "organization", successUrl: `${location.origin}/conta/?billing=success`, cancelUrl: `${location.origin}/conta/?billing=cancelled` }); if (result.error) return message(result.error.message || "Não foi possível abrir o checkout.", true); if (result.data?.url) location.assign(result.data.url); });
-    $("billing-portal").addEventListener("click", async () => { const result = await auth.subscription.billingPortal({ referenceId: $("organization-select").value, customerType: "organization", returnUrl: `${location.origin}/conta/` }); if (result.error) return message(result.error.message || "Não foi possível abrir o portal de cobrança.", true); if (result.data?.url) location.assign(result.data.url); });
+    async function billingRequest(path) {
+      const payload = { organizationId: $("organization-select").value };
+      if (path === "/api/billing/checkout" && !workspace.legalAccepted) {
+        if (!$("billing-legal-checkbox").checked) throw new Error("Leia e aceite os Termos de Uso e a Política de Privacidade para continuar.");
+        payload.acceptLegal = true;
+      }
+      const response = await fetch(path, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "Não foi possível concluir a operação de cobrança.");
+      return data;
+    }
+    $("billing-upgrade").addEventListener("click", async () => { try { const result = await billingRequest("/api/billing/checkout"); if (result.checkoutUrl) location.assign(result.checkoutUrl); } catch (error) { message(error.message, true); } });
+    $("billing-cancel").addEventListener("click", async () => { if (!confirm("O cancelamento da AbacatePay é imediato e interrompe o acesso ao plano Pro. Deseja continuar?")) return; try { await billingRequest("/api/billing/cancel"); message("Assinatura cancelada."); await loadWorkspace(); } catch (error) { message(error.message, true); } });
     try { await loadWorkspace(); } catch { /* Signed-out state remains visible. */ }
   </script>
 </body>

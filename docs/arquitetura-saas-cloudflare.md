@@ -14,7 +14,7 @@
 - Limites de requisição de CNPJ e criação de links são persistidos em D1 com atualização atômica; a cota da API de fallback de CNPJ também fica centralizada em D1.
 - A API confere a sessão e a associação ao workspace no servidor. Um teste de produção com duas contas descartáveis confirmou gravação, leitura e rejeição de acesso entre organizações; os dados de teste foram removidos.
 - As ferramentas que ainda usam `localStorage` permanecem locais até serem incluídas na sincronização. O cadastro não converte nem envia seus dados existentes automaticamente.
-- A integração de checkout Stripe está no código, mas fica inativa sem credenciais e um preço. Não há cobrança ou limites pagos ativos nesta implantação.
+- O checkout AbacatePay fica oculto até a API key, o segredo de webhook e o produto recorrente estarem configurados. O retorno do checkout não concede acesso; somente webhooks autenticados atualizam a assinatura.
 
 ## Componentes
 
@@ -35,9 +35,15 @@
 
 ### Cobranças
 
-- O plugin Stripe cria checkout hospedado, portal do cliente e webhooks assinados quando as variáveis `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` e `STRIPE_PRO_MONTHLY_PRICE_ID` forem configuradas como secrets/variáveis do Worker.
-- Sem as credenciais, a interface oculta as ações de cobrança. Ainda é necessário cadastrar produto e preço na conta Stripe, validar eventos e testar cancelamento, inadimplência, idempotência e direitos de acesso antes de cobrar.
-- Não há recursos de IA pagos nem consumo variável habilitados. O ledger de uso existe no schema, mas não é usado para cobrar operações.
+- A integração usa a API REST da AbacatePay. `ABACATEPAY_API_KEY` e `ABACATEPAY_WEBHOOK_SECRET` são secrets; `ABACATEPAY_PRO_PRODUCT_ID` é a variável do produto recorrente. O produto de produção do Kit Comercial Pro custa R$ 99,90 por mês.
+- O endpoint de webhook é `https://kitvolupai.volup-gerencia.workers.dev/api/webhooks/abacatepay`; registre nele os eventos de assinatura (`subscription.completed`, `subscription.trial_started`, `subscription.renewed`, `subscription.payment_failed`, `subscription.plan_changed`, `subscription.cancelled`) e use o mesmo segredo do Worker. O handler valida `X-Webhook-Secret`, HMAC-SHA256 do corpo bruto, modo teste/produção, limites de tamanho e idempotência. O script `pnpm run billing:webhook:register` registra o webhook com as variáveis locais `ABACATEPAY_API_KEY` e `ABACATEPAY_WEBHOOK_SECRET` sem imprimir esses valores.
+- Checkout hospedado usa cartão, uma URL HTTPS validada do domínio AbacatePay e identificadores opacos. O cancelamento está configurado para ser imediato; não há portal do cliente.
+- Uma tentativa de renovação recusada muda o plano para `past_due` e suspende as gerações Pro; uma renovação paga posterior restaura `active`. O cancelamento do provedor também revoga o acesso.
+- O plano Pro inclui 100 gerações de IA por ciclo mensal, compartilhadas por organização. Cada chamada reserva um crédito em D1 antes da inferência e o devolve se o modelo falhar; o limite é aplicado em uma gravação atômica. O Worker confere assinatura ativa, validade do período, sessão, associação à organização e limite por IP antes de chamar o modelo.
+- O binding `AI` usa `@cf/google/gemma-4-26b-a4b-it` para resumir notas de reuniões e adaptar rascunhos de mensagens. O texto enviado é processado pelo Cloudflare Workers AI e não é persistido pelo Kit; a interface informa isso antes do uso. Os resultados são validados e continuam editáveis; a IA não envia mensagens nem cria tarefas sem confirmação.
+- O produto Pro e o webhook de produção foram cadastrados na AbacatePay. O Worker de produção publica as rotas de IA e só habilita o checkout quando a chave, o segredo de webhook e o identificador do produto estão presentes.
+- As páginas `/privacidade/` e `/termos/` documentam o controlador, categorias de dados, fornecedores, retenção, direitos e condições do plano. O contato indicado para suporte e privacidade é `contato@volupai.com`; o site e os links continuam no domínio genérico do Worker.
+- O D1 guarda o aceite versionado dos Termos e da Política. O cadastro exige confirmação no formulário; o Worker de cobrança confere o aceite atual e só cria checkout depois dele.
 
 ## Implantar em outra conta Cloudflare
 
@@ -46,20 +52,31 @@
 3. Aplique as migrações de cada binding: `pnpm exec wrangler d1 migrations apply kitvolupai-links --remote` e `pnpm exec wrangler d1 migrations apply kitvolupai-app --remote`.
 4. Configure um `AUTH_SECRET` aleatório com `pnpm exec wrangler secret put AUTH_SECRET`.
 5. Execute `pnpm run deploy`.
-6. Para cobranças, configure as três variáveis Stripe listadas acima e publique novamente.
+6. Para cobranças, configure os dois secrets e a variável do produto AbacatePay descritos acima, registre o webhook e publique novamente.
+
+## Publicação contínua no repositório oficial
+
+- O workflow `.github/workflows/production.yml` executa testes e build em pull requests para `main`. Pushes e execução manual em `main` publicam o Worker depois da validação.
+- Configure o secret de repositório `CLOUDFLARE_API_TOKEN` no GitHub usando o modelo **Edit Cloudflare Workers**, restrito à conta deste Worker. O workflow define `CLOUDFLARE_ACCOUNT_ID`; nunca grave o token no repositório.
+- Pull requests não recebem o secret nem publicam em produção. Depois que o secret estiver cadastrado e a branch aprovada, um push em `main` executará o deploy.
 
 ## Pendências para lançamento SaaS completo
 
 - Configurar e validar um remetente de e-mail transacional para confirmação, recuperação de senha e convites. O domínio genérico de Worker não fornece esse remetente.
-- Ativar e validar Stripe em modo de teste e produção, com produtos, preço, webhooks, entitlements e regras para falha de pagamento.
+- Validar o ciclo de cobrança AbacatePay com chave de desenvolvimento e checkout de teste, incluindo pagamento simulado, renovação, falha, cancelamento e direitos de acesso. O Worker de produção hoje está ligado à chave de produção.
+- Verificar consumo e limites da conta Cloudflare Workers AI no volume real de uso antes de ampliar os 100 créditos mensais.
 - Migrar as demais ferramentas para armazenamento por organização, com exportação/importação explícita e auditoria.
-- Definir e publicar os textos finais de privacidade/termos, os prazos de retenção e o canal de suporte ao titular com os dados legais de contato da empresa. A política de privacidade ainda não está pronta para lançamento comercial.
+- Revisar os textos de privacidade e termos com assessoria jurídica e confirmar as regras tributárias, comerciais e de retenção aplicáveis à empresa.
 - Revalidar fluxo mobile, recuperação de backup e limites de conta antes de anunciar disponibilidade geral.
 
 ## Referências técnicas
 
 - [Better Auth para Cloudflare](https://better-auth.com/docs/guides/cloudflare)
 - [Suporte nativo a D1 no Better Auth](https://better-auth.com/blog/1-5)
-- [Plugin Stripe do Better Auth](https://better-auth.com/docs/plugins/stripe)
+- [Criar checkout de assinatura AbacatePay](https://docs.abacatepay.com/pages/subscriptions/create)
+- [Eventos de assinatura AbacatePay](https://docs.abacatepay.com/pages/webhooks/events/subscriptions)
+- [Segurança de webhooks AbacatePay](https://docs.abacatepay.com/pages/notificacoes/seguranca)
+- [Modelos e preços do Workers AI](https://developers.cloudflare.com/workers-ai/models/gemma-4-26b-a4b-it/)
+- [Preços do Workers AI](https://developers.cloudflare.com/workers-ai/platform/pricing/)
 - [Cloudflare Email Sending](https://developers.cloudflare.com/email-service/api/send-emails/workers-api/)
 - [Bindings de envio de e-mail](https://developers.cloudflare.com/email-service/configuration/send-bindings/)

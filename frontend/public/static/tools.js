@@ -500,6 +500,24 @@ renderFollowups();
 
 // Meeting notes become structured decisions and due-dated follow-up tasks locally.
 let meetingSummary = '', meetingTasks = [];
+async function requestProAI(path, payload, statusId) {
+  const organizationId = sessionStorage.getItem('kit:active-organization');
+  if (!organizationId) { say(statusId, 'Entre na sua conta e selecione uma organização para usar o Pro.'); return null; }
+  const button = $(path.includes('meeting') ? 'm-ai-summarize' : 'msg-ai-generate');
+  button.disabled = true; say(statusId, 'Processando no Cloudflare Workers AI…');
+  try {
+    const response = await fetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...payload, organizationId }) });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const message = response.status === 401 ? 'Entre na sua conta para usar este recurso.' : response.status === 402 ? 'Este recurso exige o plano Pro ativo. Acesse /conta para assinar.' : data.error || 'A geração não foi concluída. Tente novamente.';
+      say(statusId, message); return null;
+    }
+    say(statusId, `${data.remaining} de ${data.limit} gerações de IA restantes neste ciclo.`);
+    return data.result;
+  } catch { say(statusId, 'Não foi possível conectar ao serviço de IA. Tente novamente.'); return null; }
+  finally { button.disabled = false; }
+}
+
 $('m-summarize').addEventListener('click', () => {
   const notes = $('m-notes').value;
   if (notes.length > 20000) return say('m-result', 'As notas podem ter no máximo 20.000 caracteres.');
@@ -528,12 +546,24 @@ $('m-create-tasks').addEventListener('click', () => {
   if (!meetingTasks.length) return;
   const followups = readStore('followups');
   if (followups.length + meetingTasks.length > 1000) return say('m-result', 'Limite de tarefas atingido. Exclua algumas antes de criar as ações da reunião.');
-  for (const task of meetingTasks) followups.push({ id: crypto.randomUUID(), name: meeting, action: `${task.action}${task.owner ? ` (responsável: ${task.owner})` : ''}${task.originalDue && task.originalDue < todayISO() ? ` — prazo original vencido em ${task.originalDue}` : ''}`, date: task.date, priority: task.originalDue && task.originalDue < todayISO() ? 'alta' : 'normal', done: false, createdAt: new Date().toISOString() });
+  for (const task of meetingTasks) followups.push({ id: crypto.randomUUID(), name: meeting, action: `${task.action}${task.owner ? ` (responsável: ${task.owner})` : ''}${task.suggestedDue ? ' (prazo sugerido para amanhã; confirme)' : ''}${task.originalDue && task.originalDue < todayISO() ? ` — prazo original vencido em ${task.originalDue}` : ''}`, date: task.date, priority: task.originalDue && task.originalDue < todayISO() ? 'alta' : 'normal', done: false, createdAt: new Date().toISOString() });
   writeStore('followups', followups); $('f-filter').value = 'open'; renderFollowups();
   say('m-result', `${meetingTasks.length} tarefa(s) adicionada(s) à agenda. ${meetingSummary}`);
   window.kitNavigateToTool?.('tool-followup');
 });
 $('m-copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(meetingSummary); say('m-copy', 'Copiado ✓'); } catch { say('m-result', 'Não foi possível acessar a área de transferência neste navegador.'); } });
+$('m-ai-summarize').addEventListener('click', async () => {
+  const notes = $('m-notes').value, client = $('m-client').value.trim();
+  if (!notes.trim()) return say('m-ai-status', 'Cole as notas da reunião primeiro.');
+  if (new TextEncoder().encode(notes).length > 14000 || client.length > 120) return say('m-ai-status', 'As notas podem ter até 14 KB e o nome da reunião até 120 caracteres.');
+  const result = await requestProAI('/api/ai/meeting-summary', { notes, client }, 'm-ai-status');
+  if (!result) return;
+  const groups = [['Resumo', result.summary ? [result.summary] : []], ['Ações', (result.actions || []).map(item => `${item.task}${item.owner ? ` · responsável: ${item.owner}` : ''}${item.due ? ` · prazo informado: ${item.due}` : ' · prazo não informado'}`)], ['Decisões', result.decisions || []], ['Riscos', result.risks || []], ['Perguntas em aberto', result.openQuestions || []]].filter(([, items]) => items.length);
+  meetingSummary = groups.map(([heading, items]) => `${heading}\n${items.map(item => `• ${item}`).join('\n')}`).join('\n\n');
+  const today = todayISO();
+  meetingTasks = (result.actions || []).map(item => { const due = item.due ? normalizeCRMDate(item.due) : ''; const usableDue = due && due >= today ? due : ''; return { action: item.task, owner: item.owner || '', date: usableDue || addDaysISO(today, 1), originalDue: due, suggestedDue: !due }; });
+  say('m-result', meetingSummary || 'Não há tópicos para mostrar.'); $('m-create-tasks').hidden = meetingTasks.length === 0; $('m-copy').hidden = false;
+});
 
 // Contextual messages with a concrete CTA; WhatsApp opens only after the user asks.
 let generatedMessage = '';
@@ -558,6 +588,15 @@ $('msg-generate').addEventListener('click', () => {
 });
 $('msg-copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(generatedMessage); say('msg-copy', 'Copiado ✓'); } catch { say('msg-result', 'Não foi possível acessar a área de transferência neste navegador.'); } });
 $('msg-open').addEventListener('click', () => { if (generatedMessage) window.open(`https://wa.me/?text=${encodeURIComponent(generatedMessage)}`, '_blank', 'noopener,noreferrer'); });
+$('msg-ai-generate').addEventListener('click', async () => {
+  const payload = { channel: $('msg-channel').value, purpose: $('msg-kind').value, recipient: $('msg-name').value.trim(), signature: $('msg-company').value.trim(), context: $('msg-context').value.trim(), nextStep: $('msg-cta').value.trim() };
+  if (!payload.recipient || !payload.signature || !payload.context) return say('msg-ai-status', 'Informe destinatário, assinatura e contexto antes de gerar.');
+  const result = await requestProAI('/api/ai/message-draft', payload, 'msg-ai-status');
+  if (!result) return;
+  generatedMessage = payload.channel === 'E-mail' ? `Assunto: ${result.subject}\n\n${result.body}\n\n${payload.signature}` : `${result.body}\n\n${payload.signature}`;
+  say('msg-result', generatedMessage); $('msg-count').textContent = `${generatedMessage.length} caracteres · Revise nomes, fatos e próximo passo antes de enviar.`;
+  $('msg-copy').hidden = false; $('msg-open').hidden = payload.channel !== 'WhatsApp';
+});
 
 // Goal dashboard shows pace, gap, and pipeline coverage, then stores named snapshots.
 function renderGoalScenarios() {
