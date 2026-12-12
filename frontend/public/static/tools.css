@@ -16,7 +16,6 @@
 .tools-page .top-nav a{color:#536357}
 .tool-launcher{padding-bottom:28px}
 .launcher-heading{max-width:590px;margin:0 0 29px}
-.launcher-heading .section-label{color:#728873;font-size:8px;letter-spacing:.13em}
 .launcher-heading h2{margin:12px 0 10px;color:#1e2d24;font-size:clamp(30px,4vw,43px);line-height:1.05;font-weight:540;letter-spacing:-.065em}
 .launcher-heading>p{max-width:540px;color:#738077;font-size:12px;line-height:1.75;margin:0}
 .launcher-search{max-width:470px;height:43px;display:flex;align-items:center;gap:10px;padding:0 12px;border:1px solid #dfe4dd;background:#fff;color:#718073}
@@ -26,13 +25,10 @@
 .launcher-group-title h3{margin:0;color:#54715a;font-size:9px;letter-spacing:.1em;font-weight:650}
 .launcher-group-title span{color:#8b968d;font-size:8px;letter-spacing:.08em}
 .launcher-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:30px}
-.launcher-item{min-height:66px;display:grid;grid-template-columns:27px 1fr 17px;gap:10px;align-items:center;border-top:1px solid #dfe4dc;color:#27362d;text-decoration:none}
+.launcher-item{min-height:66px;display:grid;grid-template-columns:1fr;gap:10px;align-items:center;border-top:1px solid #dfe4dc;color:#27362d;text-decoration:none}
 .launcher-item:hover{color:#28553c}
 .launcher-item[hidden]{display:none}
-.launcher-index{color:#8c9c8e;font-size:8px}
 .launcher-copy{display:grid;gap:4px}.launcher-copy b{font-size:11px;font-weight:620}.launcher-copy small{color:#77837a;font-size:9px}
-.launcher-arrow{align-self:center;color:#69806b;font-size:13px;transition:transform .16s}
-.launcher-item:hover .launcher-arrow{transform:translate(2px,-2px)}
 .focused-tool-page .tools-intro,.focused-tool-page .tools-bottom,.focused-tool-page .topbar .top-nav{display:none}
 .focused-tool-page .topbar{height:58px;border-bottom-color:#e3e7df}
 .focused-tool-page .tool-app{width:min(900px,88vw);min-height:calc(100svh - 58px);margin:0 auto}

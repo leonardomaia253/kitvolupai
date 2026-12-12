@@ -17,7 +17,7 @@
   const app=document.createElement('section'); app.className='tool-app';
   const directory=document.createElement('div'); directory.className='tool-launcher';
   const intro=document.createElement('header'); intro.className='launcher-heading';
-  intro.innerHTML='<span class="section-label">VOLUP AI · KIT COMERCIAL ABERTO</span><h2>Qual é o próximo<br>passo de hoje?</h2><p>Escolha um fluxo. Você vai trabalhar em uma ferramenta por vez, com as próximas etapas sempre à mão.</p>';
+  intro.innerHTML='<h2>O que você precisa resolver?</h2><p>Escolha uma tarefa para abrir o fluxo correspondente.</p>';
   const search=document.createElement('label'); search.className='launcher-search';
   search.innerHTML='<span aria-hidden="true">⌕</span><input type="search" placeholder="Encontre uma ferramenta" aria-label="Encontre uma ferramenta">';
   directory.append(intro,search);
@@ -28,13 +28,13 @@
     const list=document.createElement('div'); list.className='launcher-list'; section.append(heading,list); directory.append(section);
     sections.set(group,{section,count:heading.querySelector('span'),list});
   }
-  entries.forEach((entry,index)=>{
+  entries.forEach((entry)=>{
     const link=document.createElement('a'); link.className='launcher-item'; link.href='/ferramentas/'+entry.slug+'/';
     link.dataset.search=(entry.title+' '+entry.description+' '+entry.group).toLocaleLowerCase('pt-BR');
-    link.innerHTML='<span class="launcher-index">'+String(index+1).padStart(2,'0')+'</span><span class="launcher-copy"><b>'+entry.title+'</b><small>'+entry.description+'</small></span><span class="launcher-arrow" aria-hidden="true">↗</span>';
+    link.innerHTML='<span class="launcher-copy"><b>'+entry.title+'</b><small>'+entry.description+'</small></span>';
     entry.link=link; sections.get(entry.group)?.list.append(link);
   });
-  for(const item of sections.values()) item.count.textContent=String(item.list.children.length).padStart(2,'0')+' FLUXOS';
+  for(const item of sections.values()) item.count.textContent=item.list.children.length+' ferramentas';
   search.querySelector('input').addEventListener('input',(event)=>{
     const query=event.currentTarget.value.trim().toLocaleLowerCase('pt-BR');
     for(const entry of entries) entry.link.hidden=query&&!entry.link.dataset.search.includes(query);
@@ -110,7 +110,7 @@
     let active=0;
     const render=()=>{
       steps.forEach((step,index)=>{step.hidden=active!==index;tracks.children[index].classList.toggle('is-complete',index<=active);});
-      counter.textContent='ETAPA '+String(active+1).padStart(2,'0')+' DE '+String(steps.length).padStart(2,'0');
+      counter.textContent='Etapa '+(active+1)+' de '+steps.length;
       prev.hidden=active===0;next.hidden=active===steps.length-1;
       next.textContent=active===steps.length-2?'Revisar informações →':'Próxima etapa →';
       content.classList.toggle('flow-not-ready',active!==steps.length-1);
