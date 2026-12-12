@@ -5,6 +5,7 @@ import { platformBillingMode } from "./platform-admin.mjs";
 import { aiFeature } from "./ai.mjs";
 import { acceptCurrentLegal, hasCurrentLegalAcceptance, PRIVACY_VERSION, TERMS_VERSION } from "./legal.mjs";
 import { readBoundedBytes, readBoundedText } from "./request-body.mjs";
+import { integrationApi, materialsApi } from "./integrations.mjs";
 
 const encoder = new TextEncoder();
 const memory = new Map();
@@ -156,7 +157,7 @@ async function workspaceApi(request, env, url) {
     const billingEnabled = billingConfigured(env, billingMode);
     const platformAdmin = String(current.user.email || "").toLowerCase() === String(env.PLATFORM_ADMIN_EMAIL || "").toLowerCase();
     const legalAccepted = await hasCurrentLegalAcceptance(env, current.user.id);
-    return noStoreJson({ user: { id: current.user.id, name: current.user.name, email: current.user.email }, organizations, billingEnabled, billingMode, platformAdmin, legalAccepted, termsVersion: TERMS_VERSION, privacyVersion: PRIVACY_VERSION });
+    return noStoreJson({ user: { id: current.user.id, name: current.user.name, email: current.user.email }, organizations, billingEnabled, billingMode, platformAdmin, accountEmailEnabled: Boolean(env.RESEND_API_KEY && env.AUTH_EMAIL_FROM), legalAccepted, termsVersion: TERMS_VERSION, privacyVersion: PRIVACY_VERSION });
   }
 
   if (url.pathname !== "/api/workspace/data" || !["GET", "PUT"].includes(request.method)) return error("Método não permitido.", 405);
@@ -386,6 +387,8 @@ export default {
         if (!env.APP || !env.AUTH_SECRET) return error("Autenticação ainda não configurada.", 503);
         return createAuth(env).handler(request);
       }
+      if (url.pathname === "/api/integrations" || url.pathname.startsWith("/api/integrations/")) return await integrationApi(request, env, url);
+      if (url.pathname === "/api/materials" || url.pathname.startsWith("/api/materials/")) return await materialsApi(request, env, url);
       if (url.pathname === "/api/legal/accept") return await acceptCurrentLegal(request, env, url);
       if (url.pathname === "/api/admin/billing-mode") return await platformBillingMode(request, env, url);
       if (url.pathname === "/api/webhooks/abacatepay") return await abacateWebhook(request, env, url);

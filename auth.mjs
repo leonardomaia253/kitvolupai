@@ -5,6 +5,15 @@ import { passkey } from "@better-auth/passkey";
 
 export const APP_ORIGIN = "https://kitvolupai.volup-gerencia.workers.dev";
 
+async function sendAccountEmail(env, { to, subject, text }) {
+  if (!env.RESEND_API_KEY || !env.AUTH_EMAIL_FROM) throw new Error("Account email is not configured.");
+  const response = await fetch("https://api.resend.com/emails", {
+    method: "POST", headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ from: env.AUTH_EMAIL_FROM, to: [to], subject, text }), signal: AbortSignal.timeout(10000), redirect: "error",
+  });
+  if (!response.ok) throw new Error("Account email delivery failed.");
+}
+
 export function createAuth(env) {
   const configuredOrigin = new URL(env.APP_ORIGIN || APP_ORIGIN);
   if ((configuredOrigin.protocol !== "https:" && !(configuredOrigin.protocol === "http:" && configuredOrigin.hostname === "localhost")) || configuredOrigin.username || configuredOrigin.password || configuredOrigin.pathname !== "/" || configuredOrigin.search || configuredOrigin.hash) {
@@ -12,6 +21,7 @@ export function createAuth(env) {
   }
   const appOrigin = configuredOrigin.origin;
   const relyingPartyId = configuredOrigin.hostname;
+  const accountEmailConfigured = Boolean(env.RESEND_API_KEY && env.AUTH_EMAIL_FROM);
   const plugins = [
     organization({ allowUserToCreateOrganization: true, requireEmailVerificationOnInvitation: true }),
     passkey({
@@ -88,11 +98,17 @@ export function createAuth(env) {
     },
     emailAndPassword: {
       enabled: true,
-      requireEmailVerification: false,
+      requireEmailVerification: accountEmailConfigured,
       minPasswordLength: 12,
       maxPasswordLength: 128,
       autoSignIn: true,
+      ...(accountEmailConfigured ? { sendResetPassword: async ({ user, url }) => sendAccountEmail(env, { to: user.email, subject: "Recuperar acesso ao Kit Comercial", text: `Olá, ${user.name || ""}.\n\nUse este link para definir uma nova senha. Ele expira conforme as regras de segurança da sua conta:\n${url}\n\nSe você não solicitou a recuperação, ignore esta mensagem.` }) } : {}),
     },
+    emailVerification: accountEmailConfigured ? {
+      sendOnSignUp: true,
+      autoSignInAfterVerification: true,
+      sendVerificationEmail: async ({ user, url }) => sendAccountEmail(env, { to: user.email, subject: "Confirme seu e-mail do Kit Comercial", text: `Olá, ${user.name || ""}.\n\nConfirme seu endereço de e-mail para concluir o cadastro:\n${url}\n\nSe você não criou esta conta, ignore esta mensagem.` }),
+    } : { sendOnSignUp: false },
     rateLimit: {
       enabled: true,
       window: 60,

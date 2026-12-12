@@ -1,0 +1,286 @@
+import { createAuth } from "./auth.mjs";
+import { readBoundedBytes, readBoundedText } from "./request-body.mjs";
+
+const PROVIDERS = {
+  hubspot: { label: "HubSpot", id: "HUBSPOT_CLIENT_ID", secret: "HUBSPOT_CLIENT_SECRET", authorize: "https://app.hubspot.com/oauth/authorize", token: "https://api.hubapi.com/oauth/v1/token", scopes: ["crm.objects.deals.read", "crm.objects.contacts.read", "crm.objects.companies.read"] },
+  pipedrive: { label: "Pipedrive", id: "PIPEDRIVE_CLIENT_ID", secret: "PIPEDRIVE_CLIENT_SECRET", authorize: "https://oauth.pipedrive.com/oauth/authorize", token: "https://oauth.pipedrive.com/oauth/token", scopes: ["deals:read", "contacts:read"] },
+  google: { label: "Google Calendar", id: "GOOGLE_CLIENT_ID", secret: "GOOGLE_CLIENT_SECRET", authorize: "https://accounts.google.com/o/oauth2/v2/auth", token: "https://oauth2.googleapis.com/token", scopes: ["openid", "email", "https://www.googleapis.com/auth/calendar.events.owned", "https://www.googleapis.com/auth/calendar.events.freebusy"] },
+  microsoft: { label: "Outlook Calendar", id: "MICROSOFT_CLIENT_ID", secret: "MICROSOFT_CLIENT_SECRET", authorize: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize", token: "https://login.microsoftonline.com/common/oauth2/v2.0/token", scopes: ["openid", "profile", "email", "offline_access", "User.Read", "Calendars.ReadWrite"] },
+};
+const enc = new TextEncoder();
+const b64url = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+const fromB64url = (value) => Uint8Array.from(atob(value.replaceAll("-", "+").replaceAll("_", "/") + "=".repeat((4 - value.length % 4) % 4)), (c) => c.charCodeAt(0));
+const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
+const fail = (message, status = 400) => json({ error: message }, status);
+const originOK = (request, url) => {
+  if (request.headers.get("Sec-Fetch-Site")?.toLowerCase() === "cross-site") return false;
+  const origin = request.headers.get("Origin");
+  if (!origin) return true;
+  try { const parsed = new URL(origin); return parsed.host === url.host && ["http:", "https:"].includes(parsed.protocol); } catch { return false; }
+};
+
+async function session(request, env) {
+  if (!env.APP || !env.AUTH_SECRET) return null;
+  try { return await createAuth(env).api.getSession({ headers: request.headers }); } catch { return null; }
+}
+async function membership(env, organizationId, userId, admin = false) {
+  const row = await env.APP.prepare("SELECT role FROM member WHERE organizationId = ? AND userId = ? LIMIT 1").bind(organizationId, userId).first();
+  return row && (!admin || ["owner", "admin"].includes(row.role)) ? row : null;
+}
+function callbackUrl(url, provider) { return `${url.origin}/api/integrations/${provider}/callback`; }
+function hasConfig(env, provider) { const p = PROVIDERS[provider]; return Boolean(p && env[p.id] && env[p.secret] && env.INTEGRATION_ENCRYPTION_KEY); }
+async function signState(payload, secret) {
+  const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const body = b64url(enc.encode(JSON.stringify(payload)));
+  return `${body}.${b64url(await crypto.subtle.sign("HMAC", key, enc.encode(body)))}`;
+}
+async function verifyState(value, secret) {
+  const [body, signature, extra] = String(value || "").split(".");
+  if (!body || !signature || extra) return null;
+  const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+  if (!await crypto.subtle.verify("HMAC", key, fromB64url(signature), enc.encode(body))) return null;
+  try { const data = JSON.parse(new TextDecoder().decode(fromB64url(body))); return Date.now() - data.at < 600000 ? data : null; } catch { return null; }
+}
+async function cryptoKey(env) {
+  let raw;
+  try { raw = Uint8Array.from(atob(env.INTEGRATION_ENCRYPTION_KEY), (c) => c.charCodeAt(0)); } catch { throw new Error("integration_encryption_not_configured"); }
+  if (raw.length !== 32) throw new Error("integration_encryption_not_configured");
+  return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
+}
+async function encrypt(env, value) {
+  const iv = crypto.getRandomValues(new Uint8Array(12)), key = await cryptoKey(env);
+  const cipher = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, enc.encode(JSON.stringify(value)));
+  return `${b64url(iv)}.${b64url(cipher)}`;
+}
+async function decrypt(env, value) {
+  const [iv, cipher] = String(value || "").split(".");
+  const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromB64url(iv), tagLength: 128 }, await cryptoKey(env), fromB64url(cipher));
+  return JSON.parse(new TextDecoder().decode(plain));
+}
+async function tokenRequest(provider, env, body) {
+  const config = PROVIDERS[provider], form = new URLSearchParams(body);
+  const headers = { "Content-Type": "application/x-www-form-urlencoded" };
+  if (provider === "pipedrive") headers.Authorization = `Basic ${btoa(`${env[config.id]}:${env[config.secret]}`)}`;
+  else { form.set("client_id", env[config.id]); form.set("client_secret", env[config.secret]); }
+  const response = await fetch(config.token, { method: "POST", headers, body: form, signal: AbortSignal.timeout(12000), redirect: "error" });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data.access_token) throw new Error("oauth_token_exchange_failed");
+  return data;
+}
+async function saveConnection(env, organizationId, provider, token, metadata, userId) {
+  const value = { accessToken: token.access_token, refreshToken: token.refresh_token || "", expiresAt: Date.now() + Math.max(60, Number(token.expires_in || 3600) - 60) * 1000, apiDomain: token.api_domain || "" };
+  await env.APP.prepare("INSERT INTO external_integration (organization_id, provider, credentials, metadata, connected_by, connected_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(organization_id, provider) DO UPDATE SET credentials=excluded.credentials, metadata=excluded.metadata, connected_by=excluded.connected_by, connected_at=excluded.connected_at, updated_at=excluded.updated_at")
+    .bind(organizationId, provider, await encrypt(env, value), JSON.stringify(metadata || {}), userId, new Date().toISOString(), new Date().toISOString()).run();
+}
+async function currentConnection(env, organizationId, provider) {
+  const row = await env.APP.prepare("SELECT credentials, metadata, connected_at AS connectedAt FROM external_integration WHERE organization_id=? AND provider=?").bind(organizationId, provider).first();
+  if (!row) return null;
+  return { row, tokens: await decrypt(env, row.credentials), metadata: JSON.parse(row.metadata || "{}") };
+}
+async function refreshConnection(env, organizationId, provider, connection) {
+  const { tokens, row, metadata } = connection;
+  if (tokens.expiresAt > Date.now() || !tokens.refreshToken) return connection;
+  const updated = await tokenRequest(provider, env, { grant_type: "refresh_token", refresh_token: tokens.refreshToken });
+  await saveConnection(env, organizationId, provider, updated, metadata, row.connected_by);
+  return currentConnection(env, organizationId, provider);
+}
+async function apiFetch(env, organizationId, provider, url, init = {}) {
+  let connection = await currentConnection(env, organizationId, provider);
+  if (!connection) return null;
+  connection = await refreshConnection(env, organizationId, provider, connection);
+  const target = provider === "pipedrive" && connection.tokens.apiDomain ? new URL(url.pathname + url.search, connection.tokens.apiDomain).toString() : url;
+  const response = await fetch(target, { ...init, headers: { ...(init.headers || {}), Authorization: `Bearer ${connection.tokens.accessToken}` }, signal: AbortSignal.timeout(15000), redirect: "error" });
+  if (response.status === 401 && connection.tokens.refreshToken) {
+    const expired = { ...connection, tokens: { ...connection.tokens, expiresAt: 0 } };
+    connection = await refreshConnection(env, organizationId, provider, expired);
+    const retryTarget = provider === "pipedrive" && connection.tokens.apiDomain ? new URL(url.pathname + url.search, connection.tokens.apiDomain).toString() : url;
+    return fetch(retryTarget, { ...init, headers: { ...(init.headers || {}), Authorization: `Bearer ${connection.tokens.accessToken}` }, signal: AbortSignal.timeout(15000), redirect: "error" });
+  }
+  return response;
+}
+async function listConnections(request, env, url) {
+  const current = await session(request, env);
+  if (!current?.user?.id) return fail("Entre na sua conta para gerenciar integrações.", 401);
+  const orgId = url.searchParams.get("organizationId") || current.session?.activeOrganizationId;
+  if (!orgId || !await membership(env, orgId, current.user.id)) return fail("Selecione uma organização à qual você tenha acesso.", 403);
+  const { results = [] } = await env.APP.prepare("SELECT provider, metadata, connected_at AS connectedAt FROM external_integration WHERE organization_id=?").bind(orgId).all();
+  const connected = new Map(results.map((row) => [row.provider, row]));
+  return json({ providers: Object.entries(PROVIDERS).map(([id, p]) => { const row = connected.get(id); let metadata = {}; try { metadata = JSON.parse(row?.metadata || "{}"); } catch {} return { id, name: p.label, configured: hasConfig(env, id), connected: Boolean(row), connectedAt: row?.connectedAt || null, account: metadata.account || "" }; }) });
+}
+
+async function connect(request, env, url, provider) {
+  const current = await session(request, env);
+  if (!current?.user?.id) return fail("Entre na sua conta para conectar um serviço.", 401);
+  if (!originOK(request, url) || request.headers.get("Content-Type") !== "application/json") return fail("Origem ou formato inválido.", 403);
+  let body; try { body = JSON.parse(await readBoundedText(request, 4096)); } catch { return fail("Solicitação inválida."); }
+  const orgId = String(body.organizationId || current.session?.activeOrganizationId || "");
+  if (!await membership(env, orgId, current.user.id, true)) return fail("Somente administradores da organização podem conectar serviços.", 403);
+  if (!hasConfig(env, provider)) return fail(`Configure as credenciais OAuth e INTEGRATION_ENCRYPTION_KEY para ${PROVIDERS[provider].label}.`, 503);
+  const config = PROVIDERS[provider], state = await signState({ provider, orgId, userId: current.user.id, at: Date.now(), nonce: crypto.randomUUID() }, env.AUTH_SECRET);
+  const authUrl = new URL(config.authorize);
+  authUrl.searchParams.set("client_id", env[config.id]); authUrl.searchParams.set("redirect_uri", callbackUrl(url, provider)); authUrl.searchParams.set("response_type", "code"); authUrl.searchParams.set("scope", config.scopes.join(" ")); authUrl.searchParams.set("state", state);
+  if (provider === "google") { authUrl.searchParams.set("access_type", "offline"); authUrl.searchParams.set("prompt", "consent"); }
+  if (provider === "microsoft") authUrl.searchParams.set("prompt", "select_account");
+  return json({ url: authUrl.toString() });
+}
+
+async function callback(request, env, url, provider) {
+  const params = url.searchParams, state = await verifyState(params.get("state"), env.AUTH_SECRET || "");
+  if (params.has("error") || !state || state.provider !== provider || !params.get("code")) return Response.redirect(`${url.origin}/conta/?integration=error`, 303);
+  // OAuth providers return by top-level navigation; relying on the session cookie
+  // here breaks in browsers that suppress cross-site cookies. Signed state binds
+  // this short-lived callback to the initiating user and organization.
+  if (!await membership(env, state.orgId, state.userId, true)) return Response.redirect(`${url.origin}/conta/?integration=error`, 303);
+  try {
+    const token = await tokenRequest(provider, env, { grant_type: "authorization_code", code: params.get("code"), redirect_uri: callbackUrl(url, provider) });
+    let account = "";
+    if (provider === "google") { const info = await fetch("https://openidconnect.googleapis.com/v1/userinfo", { headers: { Authorization: `Bearer ${token.access_token}` }, signal: AbortSignal.timeout(8000) }); if (info.ok) account = (await info.json()).email || ""; }
+    if (provider === "microsoft") { const info = await fetch("https://graph.microsoft.com/v1.0/me?$select=displayName,mail,userPrincipalName", { headers: { Authorization: `Bearer ${token.access_token}` }, signal: AbortSignal.timeout(8000) }); if (info.ok) { const data = await info.json(); account = data.mail || data.userPrincipalName || ""; } }
+    if (provider === "pipedrive") account = token.api_domain || "";
+    if (provider === "hubspot") account = token.hub_domain || (token.hub_id ? `Hub ID ${token.hub_id}` : "");
+    await saveConnection(env, state.orgId, provider, token, { account }, state.userId);
+    return Response.redirect(`${url.origin}/conta/?integration=connected`, 303);
+  } catch { return Response.redirect(`${url.origin}/conta/?integration=error`, 303); }
+}
+
+async function disconnect(request, env, url, provider) {
+  const current = await session(request, env);
+  if (!current?.user?.id) return fail("Entre na sua conta.", 401);
+  if (!originOK(request, url)) return fail("Origem inválida.", 403);
+  const orgId = url.searchParams.get("organizationId") || current.session?.activeOrganizationId;
+  if (!await membership(env, orgId, current.user.id, true)) return fail("Somente administradores podem remover integrações.", 403);
+  await env.APP.prepare("DELETE FROM external_integration WHERE organization_id=? AND provider=?").bind(orgId, provider).run();
+  return json({ ok: true });
+}
+
+async function dealList(env, orgId, provider) {
+  let response, results;
+  if (provider === "hubspot") {
+    response = await apiFetch(env, orgId, provider, "https://api.hubapi.com/crm/v3/objects/deals?limit=100&properties=dealname,amount,dealstage,hubspot_owner_id,hs_lastmodifieddate,notes_last_contacted,closedate");
+    if (!response) return null;
+    const data = await response.json(); results = (data.results || []).map((x) => ({ id: x.id, company: "", name: x.properties?.dealname || "Negócio", status: x.properties?.dealstage || "", owner: x.properties?.hubspot_owner_id || "", value: x.properties?.amount || "", next: x.properties?.notes_last_contacted || "", url: "" }));
+  } else {
+    response = await apiFetch(env, orgId, provider, "https://api.pipedrive.com/api/v2/deals?limit=100&sort_by=update_time&sort_direction=desc");
+    if (!response) return null;
+    const data = await response.json(); results = (data.data || []).map((x) => ({ id: String(x.id), company: x.org_name || "", name: x.person_name || x.title || "Negócio", status: x.status || x.stage_id || "", owner: x.owner_name || "", value: String(x.value ?? ""), next: x.next_activity_date || "", url: "" }));
+  }
+  if (!response.ok) throw new Error("crm_provider_request_failed");
+  return results;
+}
+
+async function calendarAction(request, env, url, provider, action) {
+  const current = await session(request, env);
+  if (!current?.user?.id) return fail("Entre na sua conta para usar o calendário.", 401);
+  if (!originOK(request, url) || request.headers.get("Content-Type") !== "application/json") return fail("Origem ou formato inválido.", 403);
+  let body; try { body = JSON.parse(await readBoundedText(request, 12000)); } catch { return fail("Solicitação inválida."); }
+  const orgId = String(body.organizationId || current.session?.activeOrganizationId || "");
+  if (!await membership(env, orgId, current.user.id)) return fail("Você não tem acesso a esta organização.", 403);
+  const start = Date.parse(body.start || ""), end = Date.parse(body.end || ""), zone = String(body.timeZone || "UTC");
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start || end - start > 86400000) return fail("Informe um período válido, de até 24 horas.");
+  let response;
+  if (action === "availability" && provider === "google") {
+    response = await apiFetch(env, orgId, provider, "https://www.googleapis.com/calendar/v3/freeBusy", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ timeMin: new Date(start).toISOString(), timeMax: new Date(end).toISOString(), timeZone: zone, items: [{ id: "primary" }] }) });
+  } else if (action === "availability") {
+    const connection = await currentConnection(env, orgId, provider); if (!connection) return fail("Conecte este calendário antes de continuar.", 409);
+    response = await apiFetch(env, orgId, provider, "https://graph.microsoft.com/v1.0/me/calendar/getSchedule", { method: "POST", headers: { "Content-Type": "application/json", Prefer: `outlook.timezone=\"${zone.replaceAll('"','')}\"` }, body: JSON.stringify({ schedules: [connection.metadata.account].filter(Boolean), startTime: { dateTime: new Date(start).toISOString(), timeZone: "UTC" }, endTime: { dateTime: new Date(end).toISOString(), timeZone: "UTC" }, availabilityViewInterval: 30 }) });
+  } else if (provider === "google") {
+    response = await apiFetch(env, orgId, provider, "https://www.googleapis.com/calendar/v3/calendars/primary/events?sendUpdates=all", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ summary: String(body.subject || "Demonstração comercial").slice(0, 200), description: String(body.description || "").slice(0, 4000), start: { dateTime: new Date(start).toISOString(), timeZone: zone }, end: { dateTime: new Date(end).toISOString(), timeZone: zone }, attendees: body.sendInvite && body.email ? [{ email: String(body.email).slice(0, 254) }] : [] }) });
+  } else {
+    response = await apiFetch(env, orgId, provider, "https://graph.microsoft.com/v1.0/me/events", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ subject: String(body.subject || "Demonstração comercial").slice(0, 200), body: { contentType: "text", content: String(body.description || "").slice(0, 4000) }, start: { dateTime: new Date(start).toISOString(), timeZone: "UTC" }, end: { dateTime: new Date(end).toISOString(), timeZone: "UTC" }, attendees: body.sendInvite && body.email ? [{ emailAddress: { address: String(body.email).slice(0, 254) }, type: "required" }] : [] }) });
+  }
+  if (!response) return fail("Conecte este calendário antes de continuar.", 409);
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) return fail("O provedor de calendário recusou a solicitação. Confira conexão e permissões.", response.status === 401 ? 401 : 502);
+  if (action === "availability") return json({ result: data });
+  return json({ id: data.id, url: data.htmlLink || data.webLink || "", created: true });
+}
+
+const normalizeIndex = (value) => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
+function safeFileName(value) { return String(value || "material.txt").replace(/[\\/\r\n\0";]/g, "_").slice(0, 180) || "material.txt"; }
+async function materialAccess(request, env, url) {
+  const current = await session(request, env);
+  if (!current?.user?.id) return { response: fail("Entre na sua conta para acessar a biblioteca compartilhada.", 401) };
+  const organizationId = url.searchParams.get("organizationId") || current.session?.activeOrganizationId || "";
+  const role = await membership(env, organizationId, current.user.id);
+  if (!role) return { response: fail("Você não tem acesso a esta organização.", 403) };
+  if (!env.MATERIALS) return { response: fail("A biblioteca compartilhada ainda não está configurada.", 503) };
+  return { user: current.user, organizationId, role };
+}
+export async function materialsApi(request, env, url) {
+  const path = url.pathname.replace(/^\/api\/materials\/?/, "").split("/").filter(Boolean);
+  const access = await materialAccess(request, env, url); if (access.response) return access.response;
+  const { organizationId, user, role } = access;
+  if (!path.length && request.method === "GET") {
+    const query = normalizeIndex(url.searchParams.get("q") || "").slice(0, 160), terms = [...new Set(query.split(/\s+/).filter((term) => term.length > 1))].slice(0, 8);
+    if (query && !terms.length) return fail("A busca precisa ter ao menos dois caracteres.");
+    let sql = "SELECT id, filename, content_type AS contentType, uploaded_at AS uploadedAt, uploaded_by AS uploadedBy, substr(search_text, 1, 8000) AS searchText FROM shared_material WHERE organization_id = ?";
+    const binds = [organizationId];
+    for (const term of terms) {
+      const like = `%${term.replace(/[\\%_]/g, "\\$&")}%`;
+      sql += " AND (search_text LIKE ? ESCAPE '\\' OR normalized_name LIKE ? ESCAPE '\\')"; binds.push(like, like);
+    }
+    sql += " ORDER BY uploaded_at DESC LIMIT 100";
+    const { results = [] } = await env.APP.prepare(sql).bind(...binds).all();
+    const files = results.map((row) => {
+      const text = row.searchText || ""; let excerpt = "";
+      if (terms.length) { const index = Math.max(0, terms.map((term) => text.indexOf(term)).filter((n) => n >= 0).sort((a,b)=>a-b)[0] || 0); excerpt = text.slice(Math.max(0,index-100), Math.min(text.length,index+300)); }
+      return { id: row.id, filename: row.filename, contentType: row.contentType, uploadedAt: row.uploadedAt, canDelete: row.uploadedBy === user.id || ["owner","admin"].includes(role.role), excerpt };
+    });
+    return json({ files });
+  }
+  if (!path.length && request.method === "POST") {
+    if (!originOK(request, url)) return fail("Origem inválida.", 403);
+    const length = Number(request.headers.get("Content-Length") || 0);
+    if (length > 5_500_000) return fail("O envio deve ter no máximo 5 MB.", 413);
+    let bytes; try { bytes = await readBoundedBytes(request, 5_500_000); } catch { return fail("O envio deve ter no máximo 5 MB.", 413); }
+    let form; try { form = await new Response(bytes, { headers: { "Content-Type": request.headers.get("Content-Type") || "" } }).formData(); } catch { return fail("Envie um arquivo de texto válido."); }
+    const file = form.get("file");
+    if (!(file instanceof File) || file.size < 1 || file.size > 5 * 1024 * 1024) return fail("Selecione um arquivo de até 5 MB.", 413);
+    const filename = safeFileName(file.name), extension = filename.toLowerCase().split(".").pop();
+    if (!["txt","md","csv"].includes(extension)) return fail("A biblioteca aceita arquivos TXT, Markdown e CSV.");
+    let text; try { text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer()); } catch { return fail("O arquivo precisa estar codificado em UTF-8."); }
+    if (text.includes("\u0000")) return fail("O arquivo não parece ser texto UTF-8.");
+    const id = crypto.randomUUID(), objectKey = `${organizationId}/${id}/${filename}`, now = new Date().toISOString();
+    try {
+      await env.MATERIALS.put(objectKey, file.stream(), { httpMetadata: { contentType: "application/octet-stream" }, customMetadata: { organizationId, uploadedBy: user.id } });
+      await env.APP.prepare("INSERT INTO shared_material (id, organization_id, filename, normalized_name, object_key, content_type, search_text, uploaded_by, uploaded_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(id, organizationId, filename, normalizeIndex(filename), objectKey, file.type || "text/plain", normalizeIndex(text).slice(0, 200000), user.id, now).run();
+    } catch { await env.MATERIALS.delete(objectKey).catch(() => {}); return fail("Não foi possível guardar o arquivo compartilhado.", 503); }
+    return json({ id, filename, uploadedAt: now }, 201);
+  }
+  if (path.length === 1 && request.method === "GET") {
+    const row = await env.APP.prepare("SELECT filename, object_key AS objectKey, content_type AS contentType FROM shared_material WHERE organization_id=? AND id=?").bind(organizationId, path[0]).first();
+    if (!row) return fail("Arquivo não encontrado.", 404);
+    const object = await env.MATERIALS.get(row.objectKey); if (!object) return fail("O arquivo não está mais disponível no armazenamento.", 404);
+    return new Response(object.body, { headers: { "Content-Type": row.contentType || "application/octet-stream", "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(row.filename)}`, "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });
+  }
+  if (path.length === 1 && request.method === "DELETE") {
+    if (!originOK(request, url)) return fail("Origem inválida.", 403);
+    const row = await env.APP.prepare("SELECT uploaded_by AS uploadedBy, object_key AS objectKey FROM shared_material WHERE organization_id=? AND id=?").bind(organizationId, path[0]).first();
+    if (!row) return fail("Arquivo não encontrado.", 404);
+    if (row.uploadedBy !== user.id && !["owner","admin"].includes(role.role)) return fail("Somente quem enviou o arquivo ou um administrador pode removê-lo.", 403);
+    await env.MATERIALS.delete(row.objectKey);
+    await env.APP.prepare("DELETE FROM shared_material WHERE organization_id=? AND id=?").bind(organizationId, path[0]).run();
+    return json({ ok: true });
+  }
+  return fail("Método ou recurso não permitido.", 405);
+}
+
+export async function integrationApi(request, env, url) {
+  const path = url.pathname.replace(/^\/api\/integrations\/?/, "").split("/").filter(Boolean);
+  if (!path.length && request.method === "GET") return listConnections(request, env, url);
+  const [provider, resource, action] = path;
+  if (!PROVIDERS[provider]) return fail("Provedor não reconhecido.", 404);
+  if (resource === "callback" && request.method === "GET") return callback(request, env, url, provider);
+  if (resource === "connect" && request.method === "POST") return connect(request, env, url, provider);
+  if (!resource && request.method === "DELETE") return disconnect(request, env, url, provider);
+  if (resource === "deals" && request.method === "GET" && ["hubspot", "pipedrive"].includes(provider)) {
+    const current = await session(request, env); if (!current?.user?.id) return fail("Entre na sua conta.", 401);
+    const orgId = url.searchParams.get("organizationId") || current.session?.activeOrganizationId;
+    if (!await membership(env, orgId, current.user.id)) return fail("Você não tem acesso a esta organização.", 403);
+    try { const deals = await dealList(env, orgId, provider); return deals ? json({ deals }) : fail("Conecte o CRM antes de consultar os negócios.", 409); } catch { return fail("Não foi possível consultar o CRM. Verifique a conexão e as permissões concedidas.", 502); }
+  }
+  if (resource === "calendar" && ["google", "microsoft"].includes(provider) && request.method === "POST" && ["availability", "events"].includes(action)) {
+    try { return await calendarAction(request, env, url, provider, action); } catch { return fail("O calendário não concluiu a solicitação. Confira a conexão e tente novamente.", 502); }
+  }
+  return fail("Método ou recurso não permitido.", 405);
+}

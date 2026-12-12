@@ -741,14 +741,52 @@ renderStale();
 
 // In-browser text index for selected sales materials.
 let materials = [];
+function activeOrg() { return activeOrganizationForStorage(); }
+function renderSharedMaterials(files, query) {
+  const root = $('materials-shared-result'); root.replaceChildren();
+  if (!files.length) { root.textContent = query ? 'Nenhum arquivo compartilhado corresponde à busca.' : 'A biblioteca desta organização ainda não tem arquivos.'; return; }
+  for (const file of files) {
+    const row = document.createElement('article'); row.className = 'saved-row material-hit';
+    const copy = document.createElement('div'); const title = document.createElement('strong'); title.textContent = file.filename;
+    const meta = document.createElement('small'); meta.textContent = `Enviado em ${new Date(file.uploadedAt).toLocaleString('pt-BR')}`; copy.append(title, meta);
+    if (file.excerpt) { const excerpt = document.createElement('p'); excerpt.textContent = file.excerpt; copy.append(excerpt); }
+    const actions = document.createElement('span'); actions.className = 'row-actions';
+    const download = document.createElement('a'); download.className = 'text-button'; download.href = `/api/materials/${encodeURIComponent(file.id)}?organizationId=${encodeURIComponent(activeOrg())}`; download.textContent = 'Baixar'; actions.append(download);
+    if (file.canDelete) { const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'text-button'; remove.textContent = 'Remover'; remove.addEventListener('click', async () => { if (!confirm(`Remover ${file.filename} da biblioteca da equipe?`)) return; const response = await fetch(`/api/materials/${encodeURIComponent(file.id)}?organizationId=${encodeURIComponent(activeOrg())}`, { method: 'DELETE', credentials: 'same-origin' }); if (response.ok) loadSharedMaterials($('materials-query').value.trim()); else say('materials-share-status', 'Não foi possível remover o arquivo.'); }); actions.append(remove); }
+    row.append(copy, actions); root.append(row);
+  }
+}
+async function loadSharedMaterials(query = '') {
+  const organizationId = activeOrg(); if (!organizationId) { say('materials-share-status', 'Entre na sua conta e selecione uma organização para acessar a biblioteca compartilhada.'); return; }
+  say('materials-share-status', 'Carregando biblioteca da organização…');
+  try { const params = new URLSearchParams({ organizationId }); if (query) params.set('q', query); const response = await fetch(`/api/materials?${params}`, { credentials: 'same-origin', cache: 'no-store' }); const data = await response.json(); if (!response.ok) throw new Error(data.error || 'Biblioteca indisponível.'); renderSharedMaterials(data.files || [], query); say('materials-share-status', `${data.files?.length || 0} arquivo(s) na organização. TXT, Markdown e CSV; até 200 mil caracteres indexados por arquivo.`); }
+  catch (error) { say('materials-share-status', error.message || 'Não foi possível carregar a biblioteca.'); }
+}
 $('materials-files').addEventListener('change', async (e) => {
   const files = [...e.target.files];
-  if (files.length > 100 || files.some((f) => f.size > 5 * 1024 * 1024) || files.reduce((n, f) => n + f.size, 0) > 25 * 1024 * 1024) { materials = []; $('materials-query').disabled = true; $('materials-mode').disabled = true; $('materials-search').disabled = true; return say('materials-result', 'Selecione até 100 arquivos, com no máximo 5 MB cada e 25 MB no total.'); }
-  try { materials = await Promise.all(files.map(async (file) => ({ name: file.name.slice(0, 255), text: await file.text() }))); }
-  catch { materials = []; return say('materials-result', 'Não foi possível ler um dos arquivos. Confira se ele está acessível e em UTF-8.'); }
+  if (files.length > 100 || files.some((f) => f.size > 5 * 1024 * 1024) || files.reduce((n, f) => n + f.size, 0) > 25 * 1024 * 1024) { materials = []; $('materials-query').disabled = true; $('materials-mode').disabled = true; $('materials-search').disabled = true; $('materials-share').disabled = true; return say('materials-result', 'Selecione até 100 arquivos, com no máximo 5 MB cada e 25 MB no total.'); }
+  try { materials = await Promise.all(files.map(async (file) => ({ name: file.name.slice(0, 255), text: await file.text(), file }))); }
+  catch { materials = []; $('materials-share').disabled = true; return say('materials-result', 'Não foi possível ler um dos arquivos. Confira se ele está acessível e em UTF-8.'); }
   $('materials-query').disabled = !files.length; $('materials-mode').disabled = !files.length; $('materials-search').disabled = !files.length;
   say('materials-result', `${materials.length} arquivos carregados em memória nesta sessão. Digite termos para encontrar materiais e trechos correspondentes.`);
+  $('materials-share').disabled = !files.length || !activeOrg();
 });
+$('materials-share').addEventListener('click', async () => {
+  if (!activeOrg() || !materials.length) return say('materials-share-status', 'Entre na sua conta, selecione uma organização e escolha os arquivos primeiro.');
+  $('materials-share').disabled = true;
+  try {
+    for (let index = 0; index < materials.length; index++) {
+      const item = materials[index], body = new FormData(); body.append('file', item.file, item.name);
+      say('materials-share-status', `Enviando ${index + 1} de ${materials.length}: ${item.name}…`);
+      const response = await fetch(`/api/materials?organizationId=${encodeURIComponent(activeOrg())}`, { method: 'POST', credentials: 'same-origin', body }); const data = await response.json(); if (!response.ok) throw new Error(data.error || `Não foi possível enviar ${item.name}.`);
+    }
+    say('materials-share-status', `${materials.length} arquivo(s) enviados à biblioteca da organização.`); await loadSharedMaterials('');
+  } catch (error) { say('materials-share-status', error.message || 'O envio foi interrompido. Os arquivos já enviados continuam na biblioteca.'); await loadSharedMaterials(''); }
+  finally { $('materials-share').disabled = false; }
+});
+$('materials-library-refresh').addEventListener('click', () => loadSharedMaterials(''));
+window.addEventListener('kit:organization-changed', () => { $('materials-share').disabled = !materials.length || !activeOrg(); loadSharedMaterials(''); });
+$('materials-search-shared').addEventListener('click', () => { const query = $('materials-query').value.trim(); if (query.length < 2) return say('materials-share-status', 'Digite ao menos dois caracteres para buscar na biblioteca.'); loadSharedMaterials(query); });
 function normalizeSearch(value) { return String(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-BR'); }
 function searchMaterials() {
   const raw = $('materials-query').value.trim().replace(/^"|"$/g, '');
@@ -851,6 +889,36 @@ $('cal-create').addEventListener('click', () => {
 let lastCalendarRecord = null;
 const calendarHistoryAction = addHistoryAction('cal-result', 'calendar-invite', 'Convite de demonstração', () => lastCalendarRecord);
 $('cal-google').addEventListener('click', () => { const url = $('cal-google').dataset.url; if (url) window.open(url, '_blank', 'noopener,noreferrer'); });
+$('cal-provider').addEventListener('change', async () => {
+  const provider = $('cal-provider').value, org = activeOrganizationForStorage();
+  $('cal-check-availability').disabled = !provider || !org; $('cal-create-connected').disabled = !provider || !org;
+  if (!provider || !org) return;
+  try { const response = await fetch(`/api/integrations?organizationId=${encodeURIComponent(org)}`, { credentials: 'same-origin', cache: 'no-store' }); const data = await response.json(); const connected = data.providers?.some((item) => item.id === provider && item.connected); $('cal-check-availability').disabled = !connected; $('cal-create-connected').disabled = !connected; if (!connected) say('cal-result', `Conecte ${provider === 'google' ? 'Google Calendar' : 'Outlook Calendar'} em Minha conta antes de continuar.`); }
+  catch { $('cal-check-availability').disabled = true; $('cal-create-connected').disabled = true; say('cal-result', 'Não foi possível verificar a conexão do calendário.'); }
+});
+function calendarPayload() {
+  const start = new Date($('cal-date').value), duration = Number($('cal-duration').value), end = new Date(start.getTime() + duration * 60000);
+  if (!Number.isFinite(start.getTime()) || !Number.isInteger(duration) || duration < 15 || duration > 1440) { say('cal-result', 'Informe data e duração válida antes de consultar o calendário.'); return null; }
+  const email = $('cal-email').value.trim();
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { say('cal-result', 'Confira o e-mail do contato.'); return null; }
+  return { organizationId: activeOrganizationForStorage(), start: start.toISOString(), end: end.toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', subject: `Demonstração · ${$('cal-client').value.trim()}`, description: `${$('cal-description').value.trim()}\nResponsável: ${$('cal-owner').value.trim()}${$('cal-contact').value.trim() ? `\nContato: ${$('cal-contact').value.trim()}` : ''}`, email, sendInvite: $('cal-send-invite').checked };
+}
+$('cal-check-availability').addEventListener('click', async () => {
+  const payload = calendarPayload(); if (!payload) return;
+  const provider = $('cal-provider').value; $('cal-check-availability').disabled = true; say('cal-result', 'Consultando horários ocupados…');
+  try { const response = await fetch(`/api/integrations/${provider}/calendar/availability`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }); const data = await response.json(); if (!response.ok) throw new Error(data.error || 'Não foi possível consultar a disponibilidade.'); const busy = provider === 'google' ? Object.values(data.result.calendars || {}).flatMap((calendar) => calendar.busy || []) : (data.result.value || []).flatMap((schedule) => schedule.scheduleItems || []); say('cal-result', busy.length ? `Este intervalo tem ${busy.length} período(s) ocupado(s). Escolha outro horário e consulte novamente.` : 'Nenhum compromisso ocupado neste intervalo. Confira a data e o fuso antes de criar o evento.'); }
+  catch (error) { say('cal-result', error.message || 'Falha ao consultar o calendário.'); }
+  finally { $('cal-check-availability').disabled = false; }
+});
+$('cal-create-connected').addEventListener('click', async () => {
+  const payload = calendarPayload(); if (!payload) return;
+  if (!$('cal-client').value.trim() || !$('cal-owner').value.trim()) return say('cal-result', 'Informe cliente e responsável antes de criar o evento.');
+  if (payload.sendInvite && !payload.email) return say('cal-result', 'Informe o e-mail do contato para enviar o convite.');
+  const provider = $('cal-provider').value; $('cal-create-connected').disabled = true; say('cal-result', 'Criando evento no calendário…');
+  try { const response = await fetch(`/api/integrations/${provider}/calendar/events`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }); const data = await response.json(); if (!response.ok) throw new Error(data.error || 'Não foi possível criar o evento.'); const link = data.url ? ` ${data.url}` : ''; say('cal-result', `Evento criado no calendário conectado.${link}`); lastCalendarRecord = { ...payload, provider, eventId: data.id, eventUrl: data.url }; calendarHistoryAction.hidden = false; }
+  catch (error) { say('cal-result', error.message || 'Falha ao criar o evento.'); }
+  finally { $('cal-create-connected').disabled = false; }
+});
 
 // CRM CSV mini-assistant. Deterministic lookups, not generative AI.
 let crmHeaders = [], crmViewRows = [];
@@ -966,6 +1034,35 @@ $('crm-owner').addEventListener('change', filterCRM);
 $('crm-stage').addEventListener('change', filterCRM);
 $('crm-question').addEventListener('keydown', (event) => { if (event.key === 'Enter') filterCRM(); });
 $('crm-export').addEventListener('click', () => { if (crmViewRows.length) downloadCSV([crmHeaders, ...crmViewRows.map((row) => row.raw)], 'oportunidades-filtradas.csv'); });
+$('crm-load-provider').addEventListener('click', async () => {
+  const provider = $('crm-provider').value, organizationId = activeOrganizationForStorage();
+  if (!provider || !organizationId) return say('crm-loaded', 'Entre na sua conta, selecione uma organização e conecte HubSpot ou Pipedrive em Minha conta.');
+  $('crm-load-provider').disabled = true; crmRows = []; crmViewRows = []; $('crm-result').replaceChildren(); $('crm-summary').replaceChildren(); say('crm-loaded', 'Consultando negócios no CRM…');
+  try {
+    const response = await fetch(`/api/integrations/${provider}/deals?organizationId=${encodeURIComponent(organizationId)}`, { credentials: 'same-origin', cache: 'no-store' }), data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Não foi possível consultar o CRM.');
+    const deals = data.deals || [];
+    crmHeaders = ['Empresa','Contato','Etapa','Responsável','Valor','Próximo contato'];
+    crmRows = deals.map((deal,index) => { const raw=[deal.company || '',deal.name || '',deal.status || '',deal.owner || '',deal.value || '',deal.next || '']; return { id:index, raw, fields:Object.fromEntries(crmHeaders.map((header,i)=>[header,raw[i]])), company:raw[0],name:raw[1],status:raw[2],owner:raw[3],value:raw[4],next:raw[5],date:normalizeCRMDate(raw[5]),amount:crmValue(raw[4]) }; });
+    fillCRMFilters(); say('crm-loaded', `${deals.length} negócios recebidos do ${provider === 'hubspot' ? 'HubSpot' : 'Pipedrive'}. A consulta é somente leitura; o retorno é mantido nesta sessão.`); filterCRM();
+  } catch (error) { say('crm-loaded', error.message || 'Não foi possível consultar o CRM. Confira a conexão em Minha conta.'); }
+  finally { $('crm-load-provider').disabled = false; }
+});
+$('crm-provider').addEventListener('change', () => { $('crm-load-provider').disabled = $('crm-provider').selectedOptions[0]?.disabled || !activeOrganizationForStorage(); });
+async function refreshProviderChoices() {
+  const organizationId = activeOrganizationForStorage();
+  if (!organizationId) { $('crm-load-provider').disabled = true; $('crm-loaded').textContent = 'Conecte um CRM em Minha conta para consultar dados online.'; return; }
+  try {
+    const response = await fetch(`/api/integrations?organizationId=${encodeURIComponent(organizationId)}`, { credentials: 'same-origin', cache: 'no-store' }), data = await response.json();
+    if (!response.ok) return;
+    const connected = new Set((data.providers || []).filter((provider) => provider.connected).map((provider) => provider.id));
+    for (const option of $('crm-provider').options) if (option.value) option.disabled = !connected.has(option.value);
+    for (const option of $('cal-provider').options) if (option.value) option.disabled = !connected.has(option.value);
+    $('crm-load-provider').disabled = !connected.has($('crm-provider').value);
+    if (!connected.has($('crm-provider').value)) say('crm-loaded', 'Conecte HubSpot ou Pipedrive em Minha conta para consultar negócios.');
+  } catch { /* Local CSV tools remain available without account integrations. */ }
+}
+refreshProviderChoices();
 $('crm-result').addEventListener('click', (event) => {
   const button = event.target.closest('[data-crm-followup]'); if (!button) return;
   const row = crmRows.find((item) => item.id === Number(button.dataset.crmFollowup)); if (!row) return;
