@@ -90,6 +90,9 @@ function bundledAssetResponse(request) {
   let path = decodeURIComponent(url.pathname).replace(/\/+$/, "") || "/";
   if (path === "/") path = "/index.html";
   else if (!path.split("/").at(-1).includes(".")) path += "/index.html";
+  const directToolPages = new Set(["precos-e-descontos","consulta-cnpj","qualificar-leads","limpar-planilha","follow-ups","notas-de-reuniao","mensagens","metas","propostas-paradas","materiais","links-rastreaveis","comissoes","demonstracoes","pipeline-crm"]);
+  const parts = url.pathname.split("/").filter(Boolean);
+  if (parts.length === 2 && parts[0] === "ferramentas" && directToolPages.has(parts[1])) path = "/ferramentas/index.html";
   const asset = bundledAssets[path];
   if (!asset) return new Response("Not Found", { status: 404 });
   const bytes = Uint8Array.from(atob(asset.data), character => character.charCodeAt(0));

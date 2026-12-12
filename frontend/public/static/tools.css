@@ -7,3 +7,120 @@
 .tools-bottom{align-items:flex-start}.data-note{display:grid;gap:5px;max-width:640px}.data-note>b{color:#435248;font-size:11px}.data-note>span{line-height:1.6}.backup-import{position:relative;display:inline-block}.backup-import input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
 @media(max-width:760px){.tools-wrap{margin-top:35px}.tool-workspace{grid-template-columns:1fr;min-height:0}.tool-sidebar{padding:14px 0;border-right:0;border-bottom:1px solid #e6eae6}.tool-nav{display:flex;gap:20px;overflow-x:auto;padding-bottom:6px}.tool-nav-group{display:flex;gap:4px;align-items:stretch;flex:0 0 auto}.tool-nav-group>p{display:none}.tool-nav-item{width:auto;min-width:150px;grid-template-columns:22px minmax(0,1fr);border-left:0;border-bottom:2px solid transparent}.tool-nav-item.is-active{border-bottom-color:#55735b}.tool-stage{padding:24px 0 30px}.tools-bottom{flex-direction:column}.top-nav{gap:14px}.top-nav a{font-size:10px}}
 @media(max-width:420px){.tools-wrap{width:92vw}.tool-fields{grid-template-columns:1fr}.tool-fields .wide{grid-column:auto}.topbar{padding:0 4vw}.top-nav{gap:9px}.top-nav a{font-size:9px}}
+.tools-page .tool-app{width:min(1180px,88vw);margin:0 auto 55px}
+.tools-page .tools-intro{max-width:1280px;width:84vw;margin:53px auto 25px}
+.tools-page .tools-intro .eyebrow{color:#6d856e;font-size:8px;letter-spacing:.13em}
+.tools-page .tools-intro h1{font-size:clamp(36px,5vw,61px);line-height:1.02;letter-spacing:-.065em;font-weight:540}
+.tools-page .tools-intro>p:last-child{max-width:590px;color:#69766d;font-size:13px;line-height:1.8}
+.tools-page .topbar{background:#f5f5f0}
+.tools-page .top-nav a{color:#536357}
+.tool-launcher{padding-bottom:28px}
+.launcher-heading{max-width:590px;margin:0 0 29px}
+.launcher-heading .section-label{color:#728873;font-size:8px;letter-spacing:.13em}
+.launcher-heading h2{margin:12px 0 10px;color:#1e2d24;font-size:clamp(30px,4vw,43px);line-height:1.05;font-weight:540;letter-spacing:-.065em}
+.launcher-heading>p{max-width:540px;color:#738077;font-size:12px;line-height:1.75;margin:0}
+.launcher-search{max-width:470px;height:43px;display:flex;align-items:center;gap:10px;padding:0 12px;border:1px solid #dfe4dd;background:#fff;color:#718073}
+.launcher-search>span{font-size:20px}.launcher-search input{width:100%;border:0;outline:none;background:transparent;font:11px system-ui,sans-serif;color:#26362b}
+.launcher-group{margin-top:27px}
+.launcher-group-title{display:flex;align-items:center;gap:14px;margin-bottom:7px}
+.launcher-group-title h3{margin:0;color:#54715a;font-size:9px;letter-spacing:.1em;font-weight:650}
+.launcher-group-title span{color:#8b968d;font-size:8px;letter-spacing:.08em}
+.launcher-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:30px}
+.launcher-item{min-height:66px;display:grid;grid-template-columns:27px 1fr 17px;gap:10px;align-items:center;border-top:1px solid #dfe4dc;color:#27362d;text-decoration:none}
+.launcher-item:hover{color:#28553c}
+.launcher-item[hidden]{display:none}
+.launcher-index{color:#8c9c8e;font-size:8px}
+.launcher-copy{display:grid;gap:4px}.launcher-copy b{font-size:11px;font-weight:620}.launcher-copy small{color:#77837a;font-size:9px}
+.launcher-arrow{align-self:center;color:#69806b;font-size:13px;transition:transform .16s}
+.launcher-item:hover .launcher-arrow{transform:translate(2px,-2px)}
+.focused-tool-page .tools-intro,.focused-tool-page .tools-bottom,.focused-tool-page .topbar .top-nav{display:none}
+.focused-tool-page .topbar{height:58px;border-bottom-color:#e3e7df}
+.focused-tool-page .tool-app{width:min(900px,88vw);min-height:calc(100svh - 58px);margin:0 auto}
+.tool-focus{min-height:calc(100svh - 58px);display:flex;flex-direction:column;padding:0 0 60px}
+.flow-topbar{display:flex;align-items:center;justify-content:space-between;gap:15px;min-height:62px;border-bottom:1px solid #e3e7df}
+.flow-back{display:inline-flex;align-items:center;gap:9px;color:#516556;font-size:10px;text-decoration:none}
+.flow-back span{font-size:16px}
+.flow-brand{display:inline-flex;align-items:center;gap:7px;color:#849186;font-size:7px;font-weight:650;letter-spacing:.1em}
+.flow-brand i{width:17px;height:17px;display:grid;place-items:center;border-radius:50% 50% 50% 3px;background:#284c38;color:#d5ed99;font-size:10px;font-style:normal}
+.focus-heading{max-width:680px;padding:42px 0 22px}
+.focus-heading .section-label{color:#708873;font-size:8px}
+.focus-heading h1{margin:10px 0 7px;color:#1d2b23;font-size:clamp(32px,4.4vw,48px);font-weight:550;line-height:1.05;letter-spacing:-.065em}
+.focus-heading>p:last-child{margin:0;color:#748077;font-size:12px;line-height:1.65}
+.focus-stage{width:100%}.focus-stage .tool-panel{display:block!important}
+.focus-stage .tool-content{display:grid;gap:16px;padding:0;background:transparent}
+.focus-stage .tool-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:17px 20px;padding:26px 25px;background:#fff;border:1px solid #e2e6df}
+.focus-stage .tool-fields label,.focus-stage .tool-content>label,.focus-stage .flow-step>label{display:grid;gap:7px;color:#59675c;font-size:10px;font-weight:570}
+.focus-stage .tool-fields input,.focus-stage .tool-fields textarea,.focus-stage .tool-fields select,.focus-stage .tool-content>label input,.focus-stage .tool-content>label textarea,.focus-stage .flow-step>label input,.focus-stage .flow-step>label textarea{width:100%;min-width:0;border:1px solid #dce2da;border-radius:0;background:#fff;color:#26362c;padding:12px 12px;font:12px/1.45 system-ui,-apple-system,'Segoe UI',sans-serif;outline:none}
+.focus-stage .tool-fields input:focus,.focus-stage .tool-fields textarea:focus,.focus-stage .tool-fields select:focus,.focus-stage .tool-content>label input:focus,.focus-stage .tool-content>label textarea:focus{border-color:#64866a}
+.focus-stage .tool-fields textarea,.focus-stage .tool-content>label textarea{resize:vertical;min-height:110px}
+.focus-stage .tool-fields .wide{grid-column:span 2}
+.focus-stage .tool-help{margin:0;color:#78847a;font-size:10px;line-height:1.7}
+.focus-stage .flow-steps{scroll-margin-top:16px}
+.focus-stage .flow-step[hidden]{display:none}
+.focus-stage .flow-controls{display:flex;align-items:center;justify-content:space-between;gap:15px;padding:15px 0;border-top:1px solid #e0e5dd}
+.flow-progress{display:flex;align-items:center;gap:13px;min-width:0}
+.flow-step-text{white-space:nowrap;color:#718371;font-size:8px;font-weight:650;letter-spacing:.1em}
+.flow-progress-tracks{display:flex;gap:4px;width:min(190px,28vw)}
+.flow-progress-tracks i{height:2px;flex:1;background:#dfe4dc}
+.flow-progress-tracks i.is-complete{background:#617e5d}
+.flow-step-buttons{display:flex;align-items:center;gap:9px}
+.flow-prev,.flow-next{min-height:37px;padding:0 13px;border:1px solid #d9dfd7;background:transparent;color:#4f6254;font:550 10px system-ui,sans-serif;cursor:pointer}
+.flow-next{background:#234b37;border-color:#234b37;color:#f3f6ec}
+.flow-prev:hover{background:#e9eee7}
+.flow-next:hover{background:#173d2c}
+.flow-not-ready>.tool-button,.flow-not-ready>.row-actions,.flow-not-ready>.tool-result,.flow-not-ready>.tool-list-heading,.flow-not-ready>.csv-preview,.flow-not-ready>.crm-summary,.flow-not-ready>.progress-track{display:none!important}
+.focus-stage .tool-content>.tool-button{width:max-content;min-width:180px;min-height:43px;padding:0 19px;border:0;border-radius:0;background:#234b37;color:white;font-size:11px;cursor:pointer}
+.focus-stage .tool-content>.tool-button.secondary{background:transparent;border:1px solid #d7ded5;color:#405b48}
+.focus-stage .tool-result{padding:17px 0;border-top:1px solid #dfe5dc;border-bottom:1px solid #dfe5dc;color:#334439;font-size:12px;line-height:1.75;white-space:pre-line}
+.focus-stage .tool-list-heading{padding:17px 0 5px}
+.focus-stage .data-preview{min-width:620px}
+.focus-stage .file-drop{min-height:130px;display:flex;align-items:center;justify-content:center;padding:22px;border:1px dashed #bac8b9;background:#f4f6ef;color:#4a614f;text-align:center}
+.focus-stage .file-drop input{display:block;max-width:260px;font-size:10px}
+.focus-stage .material-search{display:grid;grid-template-columns:minmax(0,1fr) 145px auto;gap:9px}
+.focus-stage .material-search input,.focus-stage .material-search select{min-width:0;border:1px solid #dce2da;background:#fff;padding:10px;color:#26362c;font-size:11px}
+.focus-stage .material-search .tool-button{min-height:37px;padding:0 13px;border:0;background:#234b37;color:#fff;font-size:10px}
+.focus-stage .message-preview{white-space:pre-wrap}
+.focus-stage .saved-row,.focus-stage .task-row,.focus-stage .opportunity-row{padding:13px 0}
+.focus-stage .progress-track{margin-top:5px}
+@media(max-width:760px){
+ .tools-page .tools-intro{width:88vw;margin:34px auto 21px}
+ .tools-page .tool-app{width:88vw}
+ .launcher-list{grid-template-columns:1fr;column-gap:0}
+ .launcher-item{min-height:63px}
+ .launcher-heading{margin-bottom:23px}
+ .focus-heading{padding:30px 0 18px}
+ .focus-stage .tool-fields{gap:14px;padding:20px 17px}
+}
+@media(max-width:520px){
+ .tools-page .topbar{height:58px;padding:0 6vw}
+ .tools-page .brand-logo,.tools-page .brand-logo .logo-window,.tools-page .brand-logo .logo-window img{width:103px}
+ .tools-page .top-nav{gap:11px}.tools-page .top-nav a{font-size:9px}
+ .tools-page .tools-intro h1{font-size:39px}
+ .tools-page .tools-intro>p:last-child{font-size:11px}
+ .tools-page .tool-app{width:88vw;margin-bottom:34px}
+ .launcher-heading h2{font-size:34px}
+ .launcher-heading>p{font-size:10px}
+ .launcher-group{margin-top:23px}
+ .launcher-copy b{font-size:10px}.launcher-copy small{font-size:8px}
+ .focused-tool-page .topbar{height:48px;padding:0 6vw}
+ .focused-tool-page .tool-app,.tool-focus{min-height:calc(100svh - 48px)}
+ .tool-focus{padding-bottom:35px}
+ .flow-topbar{min-height:54px}
+ .flow-back{font-size:9px}.flow-brand{font-size:6px}
+ .focus-heading{padding:25px 0 16px}
+ .focus-heading h1{font-size:34px}
+ .focus-heading>p:last-child{font-size:10px}
+ .focus-stage .tool-fields{grid-template-columns:1fr;padding:17px 14px;gap:13px}
+ .focus-stage .tool-fields .wide{grid-column:auto}
+ .focus-stage .tool-fields label,.focus-stage .tool-content>label,.focus-stage .flow-step>label{font-size:9px}
+ .focus-stage .tool-fields input,.focus-stage .tool-fields textarea,.focus-stage .tool-fields select,.focus-stage .tool-content>label input{font-size:16px}
+ .focus-stage .flow-controls{align-items:flex-start;flex-direction:column;padding:12px 0}
+ .flow-progress{width:100%;justify-content:space-between}
+ .flow-progress-tracks{width:38vw}
+ .flow-step-buttons{width:100%;justify-content:space-between}
+ .flow-prev,.flow-next{min-height:42px;padding:0 14px}
+ .focus-stage .tool-content>.tool-button{width:100%}
+ .focus-stage .material-search{grid-template-columns:1fr 100px}
+ .focus-stage .material-search .tool-button{grid-column:span 2}
+ .focus-stage .data-preview{min-width:560px}
+}

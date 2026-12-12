@@ -34,6 +34,13 @@ function initToolWorkspace() {
     'tool-followup': 'Relacionamento', 'tool-meeting': 'Relacionamento', 'tool-messages': 'Relacionamento', 'tool-calendar': 'Relacionamento',
     'tool-csv': 'Operação', 'tool-search': 'Operação', 'tool-short': 'Operação',
   };
+  const slugs = {
+    'tool-discount':'precos-e-descontos','tool-cnpj':'consulta-cnpj','tool-lead':'qualificar-leads',
+    'tool-csv':'limpar-planilha','tool-followup':'follow-ups','tool-meeting':'notas-de-reuniao',
+    'tool-messages':'mensagens','tool-goals':'metas','tool-stale':'propostas-paradas',
+    'tool-search':'materiais','tool-short':'links-rastreaveis','tool-commission':'comissoes',
+    'tool-calendar':'demonstracoes','tool-crm':'pipeline-crm',
+  };
 
   const shell = document.createElement('section');
   shell.className = 'tool-workspace';
@@ -88,6 +95,8 @@ function initToolWorkspace() {
     const button = document.createElement('button');
     button.className = 'tool-nav-item';
     button.type = 'button';
+    button.dataset.toolId = card.id;
+    button.dataset.toolSlug = slugs[card.id] || '';
     button.innerHTML = `<span class="tool-nav-index">${String(index + 1).padStart(2, '0')}</span><span class="tool-nav-copy"><b>${esc(title)}</b><small>${esc(description)}</small></span>`;
     button.setAttribute('aria-pressed', 'false');
     const panel = document.createElement('section');
@@ -99,7 +108,7 @@ function initToolWorkspace() {
     groupSection.append(button);
     panels.append(panel);
     card.remove();
-    const entry = { id: card.id, title, description, group, button, panel };
+    const entry = { id: card.id, slug: slugs[card.id], title, description, group, button, panel };
     return entry;
   });
   grid.replaceWith(shell);
@@ -116,7 +125,7 @@ function initToolWorkspace() {
     stageLabel.textContent = entry.group;
     stageTitle.textContent = entry.title;
     stageDescription.textContent = entry.description;
-    if (history.replaceState) history.replaceState(null, '', `#${entry.id}`);
+    if (history.replaceState && location.pathname.replace(/\/$/, '') === '/ferramentas') history.replaceState(null, '', `#${entry.id}`);
   }
 
   search.addEventListener('input', () => {
@@ -134,8 +143,12 @@ function initToolWorkspace() {
     }
   });
 
+  const route = decodeURIComponent(location.pathname.split('/').filter(Boolean).at(-1) || '');
+  const routeEntry = entries.find((entry) => entry.slug === route);
   const hashEntry = entries.find((entry) => `#${entry.id}` === location.hash);
-  activate(hashEntry || entries[0]);
+  if (routeEntry) activate(routeEntry);
+  else if (hashEntry) activate(hashEntry);
+  else { panels.hidden = true; stage.hidden = true; }
   window.kitNavigateToTool = (id) => {
     search.value = '';
     for (const item of entries) item.button.hidden = false;
