@@ -78,6 +78,15 @@
 .focus-stage .message-preview{white-space:pre-wrap}
 .focus-stage .saved-row,.focus-stage .task-row,.focus-stage .opportunity-row{padding:13px 0}
 .focus-stage .progress-track{margin-top:5px}
+.history-panel{margin:24px 0 16px;border-top:1px solid #dfe4dc;border-bottom:1px solid #dfe4dc}
+.history-panel>summary{padding:16px 0;color:#314437;font-size:12px;font-weight:600;cursor:pointer}
+.history-panel>summary span{margin-left:8px;color:#78847a;font-weight:400}
+.history-panel .tool-result{display:grid;gap:0;border:0;padding-top:0}
+.history-panel .saved-row{align-items:start;gap:14px}
+.history-panel .saved-row>div{min-width:0;display:grid;gap:6px}
+.history-panel .saved-row small{color:#78847a;font-size:10px}
+.history-panel .saved-row pre{max-width:100%;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0;color:#45554a;font:11px/1.6 system-ui,sans-serif}
+.history-save-action{margin-top:4px}
 @media(max-width:760px){
  .tools-page .tools-intro{width:88vw;margin:34px auto 21px}
  .tools-page .tool-app{width:88vw}

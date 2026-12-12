@@ -129,7 +129,7 @@ async function linksOwner(request, env) {
   return { ...owner(request), shared: false };
 }
 
-const workspaceCollections = new Set(["companies", "followups", "goal-scenarios", "leads", "stale"]);
+const workspaceCollections = new Set(["companies", "followups", "goal-scenarios", "leads", "stale", "tool-history"]);
 
 async function workspaceApi(request, env, url) {
   if (!env.APP || !env.AUTH_SECRET) return error("Contas ainda não estão configuradas neste ambiente.", 503);

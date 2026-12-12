@@ -187,8 +187,47 @@ function initToolWorkspace() {
 }
 initToolWorkspace();
 
+// Save selected results locally or in the active organization through the sync queue.
+function renderToolHistory() {
+  const entries = readStore('tool-history').filter((item) => typeof item.id === 'string' && typeof item.title === 'string' && item.data && typeof item.data === 'object');
+  $('history-count').textContent = String(entries.length);
+  $('tool-history-list').replaceChildren();
+  if (!entries.length) { $('tool-history-list').textContent = 'Nenhum resultado salvo.'; return; }
+  for (const item of entries.slice().reverse()) {
+    const row = document.createElement('article'); row.className = 'saved-row';
+    const body = document.createElement('div');
+    const title = document.createElement('strong'); title.textContent = item.title;
+    const time = document.createElement('small'); time.textContent = `${new Date(item.createdAt).toLocaleString('pt-BR')} · ${storageDescription()}`;
+    const details = document.createElement('pre'); details.textContent = Object.entries(item.data).map(([key, value]) => `${key}: ${String(value)}`).join('\n');
+    body.append(title, time, details);
+    const remove = document.createElement('button'); remove.className = 'text-button'; remove.type = 'button'; remove.dataset.deleteHistory = item.id; remove.textContent = 'Excluir';
+    row.append(body, remove); $('tool-history-list').append(row);
+  }
+}
+function addToolHistory(type, title, data) {
+  const serialized = JSON.stringify(data);
+  if (serialized.length > 16000) return say('backup-status', 'Este resultado é grande demais para guardar no histórico. Copie ou exporte o conteúdo.');
+  const entries = readStore('tool-history');
+  if (entries.length >= 1000) return say('backup-status', 'O histórico atingiu mil resultados. Exclua registros antigos ou baixe um backup antes de continuar.');
+  entries.unshift({ id: crypto.randomUUID(), type, title, data, createdAt: new Date().toISOString() });
+  if (writeStore('tool-history', entries)) { renderToolHistory(); say('backup-status', `Resultado salvo ${storageDescription()}.`); }
+}
+function addHistoryAction(afterId, type, title, getData) {
+  const anchor = $(afterId), button = document.createElement('button');
+  button.type = 'button'; button.className = 'tool-button secondary history-save-action'; button.textContent = 'Salvar resultado'; button.hidden = true;
+  anchor.after(button);
+  button.addEventListener('click', () => addToolHistory(type, title, getData()));
+  return button;
+}
+$('tool-history-list').addEventListener('click', (event) => {
+  const button = event.target.closest('[data-delete-history]'); if (!button) return;
+  writeStore('tool-history', readStore('tool-history').filter((item) => item.id !== button.dataset.deleteHistory)); renderToolHistory();
+});
+renderToolHistory();
+
 // Calculadora de preço, aprovação e margem.
 let discountApproval = '';
+let lastDiscountRecord = null;
 function discountMetric(label, value, detail, state = '') {
   const card = document.createElement('section'); card.className = `discount-metric${state ? ` ${state}` : ''}`;
   const title = document.createElement('span'); title.className = 'discount-metric-label'; title.textContent = label;
@@ -246,9 +285,12 @@ $('d-calc').addEventListener('click', () => {
     ...(floor !== null && minimumPrice !== null ? [`Margem mínima: ${floor.toFixed(1)}%`, `Preço para alcançar a margem mínima: ${brl(minimumPrice)}`] : []),
     `Motivo comercial: ${reason || 'não informado'}`,
   ].join('\n');
+  lastDiscountRecord = { context, referencePrice: price, discountPercent: rate, finalPrice, savings, approvalRequired: needsApproval, grossMarginPercent: margin, minimumMarginPercent: floor, reason };
   $('d-copy-approval').hidden = false;
   $('d-copy-approval').textContent = 'Copiar resumo da condição';
+  discountHistoryAction.hidden = false;
 });
+const discountHistoryAction = addHistoryAction('d-result', 'pricing', 'Condição comercial', () => lastDiscountRecord);
 $('d-copy-approval').addEventListener('click', async () => {
   if (!discountApproval) return;
   try { await navigator.clipboard.writeText(discountApproval); $('d-copy-approval').textContent = 'Resumo copiado'; }
@@ -500,7 +542,8 @@ $('f-list').addEventListener('click', (e) => {
 renderFollowups();
 
 // Meeting notes become structured decisions and due-dated follow-up tasks locally.
-let meetingSummary = '', meetingTasks = [];
+let meetingSummary = '', meetingTasks = [], lastMeetingRecord = null;
+const meetingHistoryAction = addHistoryAction('m-result', 'meeting-notes', 'Notas organizadas', () => lastMeetingRecord);
 async function requestProAI(path, payload, statusId) {
   const organizationId = sessionStorage.getItem('kit:active-organization');
   if (!organizationId) { say(statusId, 'Entre na sua conta e selecione uma organização para usar o Pro.'); return null; }
@@ -541,6 +584,7 @@ $('m-summarize').addEventListener('click', () => {
   meetingSummary = Object.entries(groups).filter(([, items]) => items.length).map(([heading, items]) => `${heading}\n${items.map((x) => `• ${x}`).join('\n')}`).join('\n\n');
   say('m-result', meetingSummary);
   $('m-create-tasks').hidden = meetingTasks.length === 0; $('m-copy').hidden = false;
+  lastMeetingRecord = { meeting: $('m-client').value.trim(), summary: meetingSummary }; meetingHistoryAction.hidden = false;
 });
 $('m-create-tasks').addEventListener('click', async () => {
   const meeting = $('m-client').value.trim() || 'Reunião comercial';
@@ -567,10 +611,12 @@ $('m-ai-summarize').addEventListener('click', async () => {
   const today = todayISO();
   meetingTasks = (result.actions || []).map(item => { const due = item.due ? normalizeCRMDate(item.due) : ''; const usableDue = due && due >= today ? due : ''; return { action: item.task, owner: item.owner || '', date: usableDue || addDaysISO(today, 1), originalDue: due, suggestedDue: !due }; });
   say('m-result', meetingSummary || 'Não há tópicos para mostrar.'); $('m-create-tasks').hidden = meetingTasks.length === 0; $('m-copy').hidden = false;
+  lastMeetingRecord = { meeting: client, summary: meetingSummary }; meetingHistoryAction.hidden = false;
 });
 
 // Contextual messages with a concrete CTA; WhatsApp opens only after the user asks.
-let generatedMessage = '';
+let generatedMessage = '', lastMessageRecord = null;
+const messageHistoryAction = addHistoryAction('msg-result', 'message-draft', 'Rascunho de mensagem', () => lastMessageRecord);
 $('msg-generate').addEventListener('click', () => {
   const channel = $('msg-channel').value, kind = $('msg-kind').value, name = $('msg-name').value.trim(), company = $('msg-company').value.trim(), context = $('msg-context').value.trim(), cta = $('msg-cta').value.trim();
   if (!name || !company || !context) return say('msg-result', 'Informe contato, assinatura e o assunto concreto da conversa para evitar uma mensagem genérica.');
@@ -589,6 +635,7 @@ $('msg-generate').addEventListener('click', () => {
   generatedMessage = channel === 'E-mail' ? `Assunto: ${subjects[kind]} — ${context}\n\n${first}\n\n${bodies[kind]}\n\n${next}\n\nAbraços,\n${company}` : `${first}\n\n${bodies[kind]}\n\n${next}\n\n${company}`;
   say('msg-result', generatedMessage); $('msg-count').textContent = `${generatedMessage.length} caracteres · Revise o tom, as informações e o próximo passo antes de enviar.`;
   $('msg-copy').hidden = false; $('msg-open').hidden = channel !== 'WhatsApp';
+  lastMessageRecord = { channel, kind, recipient: name, signature: company, context, nextStep: next, draft: generatedMessage }; messageHistoryAction.hidden = false;
 });
 $('msg-copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(generatedMessage); say('msg-copy', 'Copiado ✓'); } catch { say('msg-result', 'Não foi possível acessar a área de transferência neste navegador.'); } });
 $('msg-open').addEventListener('click', () => { if (generatedMessage) window.open(`https://wa.me/?text=${encodeURIComponent(generatedMessage)}`, '_blank', 'noopener,noreferrer'); });
@@ -600,6 +647,7 @@ $('msg-ai-generate').addEventListener('click', async () => {
   generatedMessage = payload.channel === 'E-mail' ? `Assunto: ${result.subject}\n\n${result.body}\n\n${payload.signature}` : `${result.body}\n\n${payload.signature}`;
   say('msg-result', generatedMessage); $('msg-count').textContent = `${generatedMessage.length} caracteres · Revise nomes, fatos e próximo passo antes de enviar.`;
   $('msg-copy').hidden = false; $('msg-open').hidden = payload.channel !== 'WhatsApp';
+  lastMessageRecord = { ...payload, draft: generatedMessage }; messageHistoryAction.hidden = false;
 });
 
 // Goal dashboard shows pace, gap, and pipeline coverage, then stores named snapshots.
@@ -775,7 +823,11 @@ $('c-calc').addEventListener('click', () => {
   const eligible = sales - cancelled, excess = goal ? Math.max(0, eligible - goal) : eligible, attainment = goal ? eligible / goal * 100 : null;
   const basePay = eligible * base / 100, acceleratorPay = excess * accelerator / 100, total = basePay + acceleratorPay, effective = eligible ? total / eligible * 100 : 0;
   say('c-result', `Vendas líquidas elegíveis: ${brl(eligible)}\nAtingimento: ${attainment === null ? 'meta não informada' : `${attainment.toFixed(1)}%`} · Parcela acima da meta: ${brl(excess)}\nComissão base (${base}%): ${brl(basePay)}\nAcelerador (${accelerator}% somente no excedente): ${brl(acceleratorPay)}\nEstimativa total: ${brl(total)} · taxa efetiva: ${effective.toFixed(2)}%\n\nEstimativa baseada nas regras preenchidas; valide a base de cálculo e as condições do plano de comissão da empresa.`);
+  lastCommissionRecord = { sales, cancelled, goal, basePercent: base, acceleratorPercent: accelerator, eligible, basePay, acceleratorPay, total };
+  commissionHistoryAction.hidden = false;
 });
+let lastCommissionRecord = null;
+const commissionHistoryAction = addHistoryAction('c-result', 'commission', 'Estimativa de comissão', () => lastCommissionRecord);
 
 // Calendar invite download; event is created locally.
 function icsEscape(value) { return String(value).replaceAll('\\', '\\\\').replaceAll('\n', '\\n').replaceAll(',', '\\,').replaceAll(';', '\\;'); }
@@ -793,7 +845,11 @@ $('cal-create').addEventListener('click', () => {
   $('cal-google').dataset.url = `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(summary)}&dates=${encodeURIComponent(googleDates)}&details=${encodeURIComponent(details)}${email ? `&add=${encodeURIComponent(email)}` : ''}`;
   $('cal-google').hidden = false;
   say('cal-result', `Convite criado para ${begin.toLocaleString('pt-BR')} até ${end.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}. O arquivo .ics pode ser anexado a um e-mail ou aberto no calendário. ${email ? `Convidado: ${email}.` : 'Adicione o e-mail do cliente se quiser incluí-lo como convidado.'}`);
+  lastCalendarRecord = { client, contact, owner, email, start: begin.toISOString(), end: end.toISOString(), durationMinutes: duration, description };
+  calendarHistoryAction.hidden = false;
 });
+let lastCalendarRecord = null;
+const calendarHistoryAction = addHistoryAction('cal-result', 'calendar-invite', 'Convite de demonstração', () => lastCalendarRecord);
 $('cal-google').addEventListener('click', () => { const url = $('cal-google').dataset.url; if (url) window.open(url, '_blank', 'noopener,noreferrer'); });
 
 // CRM CSV mini-assistant. Deterministic lookups, not generative AI.
@@ -801,11 +857,11 @@ let crmHeaders = [], crmViewRows = [];
 const crmKey = (value) => String(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
 function crmValue(value) {
   const raw = String(value ?? '').trim().replace(/[^\d,.-]/g, '');
-  if (!raw) return 0;
+  if (!raw) return null;
   let number = raw;
   if (raw.includes(',') && raw.includes('.')) number = raw.lastIndexOf(',') > raw.lastIndexOf('.') ? raw.replace(/\./g, '').replace(',', '.') : raw.replace(/,/g, '');
   else if (raw.includes(',')) number = /,\d{1,2}$/.test(raw) ? raw.replace(',', '.') : raw.replace(/,/g, '');
-  const parsed = Number(number); return Number.isFinite(parsed) ? parsed : 0;
+  const parsed = Number(number); return Number.isFinite(parsed) ? parsed : null;
 }
 function parseDelimitedCSV(text, delimiter) {
   text = text.replace(/^\uFEFF/, '');
@@ -869,17 +925,17 @@ function filterCRM() {
     return terms.every((term) => normalizeSearch([row.name, row.company, row.status, row.owner, row.value, row.next, ...Object.values(row.fields)].join(' ')).includes(term));
   }).sort((a, b) => {
     if (view === 'due' || view === 'stale') return (a.date || '9999-99-99').localeCompare(b.date || '9999-99-99');
-    return b.amount - a.amount;
+    return (b.amount ?? -Infinity) - (a.amount ?? -Infinity);
   });
 
-  const total = crmViewRows.reduce((sum, row) => sum + row.amount, 0), overdue = crmViewRows.filter((row) => row.date && row.date < today && open(row)).length;
-  $('crm-summary').innerHTML = `<div><small>Oportunidades</small><b>${crmViewRows.length}</b></div><div><small>Valor encontrado</small><b>${brl(total)}</b></div><div><small>Em atraso</small><b>${overdue}</b></div>`;
+  const total = crmViewRows.reduce((sum, row) => sum + (row.amount ?? 0), 0), invalidAmounts = crmViewRows.filter((row) => row.value && row.amount === null).length, overdue = crmViewRows.filter((row) => row.date && row.date < today && open(row)).length;
+  $('crm-summary').innerHTML = `<div><small>Oportunidades</small><b>${crmViewRows.length}</b></div><div><small>Valores reconhecidos</small><b>${brl(total)}</b></div><div><small>Em atraso</small><b>${overdue}</b></div>${invalidAmounts ? `<p class="tool-help">${invalidAmounts} valor(es) não puderam ser interpretados e ficaram fora do total. Confira a coluna de valor no arquivo.</p>` : ''}`;
   const columns = [['company', 'Empresa'], ['name', 'Contato'], ['status', 'Etapa'], ['owner', 'Responsável'], ['value', 'Valor'], ['next', 'Próximo contato']].filter(([key]) => crmHeaders.some((header) => ({ company: /empresa|company|account|organization/i, name: /nome|contato|contact|lead/i, status: /status|etapa|fase|stage/i, owner: /responsável|responsavel|vendedor|owner|salesrep/i, value: /valor|value|amount|receita|revenue/i, next: /próximo|proximo|follow.?up|retorno|next.?activity/i })[key].test(header)));
   const selectedColumns = columns.length ? columns : crmHeaders.slice(0, 6).map((header) => [header, header]);
   const head = selectedColumns.map(([, label]) => `<th>${esc(label)}</th>`).join('');
   const body = crmViewRows.slice(0, 200).map((row) => {
     const cells = selectedColumns.map(([key]) => {
-      const value = key === 'company' ? row.company : key === 'name' ? row.name : key === 'status' ? row.status : key === 'owner' ? row.owner : key === 'value' ? (row.value ? brl(row.amount) : '') : key === 'next' ? row.next : row.fields[key] || '';
+      const value = key === 'company' ? row.company : key === 'name' ? row.name : key === 'status' ? row.status : key === 'owner' ? row.owner : key === 'value' ? (row.value ? (row.amount === null ? 'Valor não reconhecido' : brl(row.amount)) : '') : key === 'next' ? row.next : row.fields[key] || '';
       return `<td>${esc(value)}</td>`;
     }).join('');
     return `<tr>${cells}<td><button class="text-button" data-crm-followup="${row.id}">Agendar retorno</button></td></tr>`;
@@ -935,13 +991,14 @@ function normalizeCRMDate(value) {
 function esc(value) { return String(value ?? '').replace(/[&<>"']/g, (ch) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[ch])); }
 
 // Portable local backup: import merges by record id and rejects malformed datasets.
-const backupKeys = ['leads', 'companies', 'followups', 'stale', 'goal-scenarios'];
+const backupKeys = ['leads', 'companies', 'followups', 'stale', 'goal-scenarios', 'tool-history'];
 const backupFields = {
   leads: ['id','name','role','email','company','value','need','source','score','nextStep','createdAt','updatedAt'],
   companies: ['cnpj','legalName','tradeName','status','cnae','address','email','phone','checkedAt'],
   followups: ['id','name','action','date','priority','done','createdAt','completedAt'],
   stale: ['id','name','date','value','threshold','stage','action','status','createdAt'],
   'goal-scenarios': ['id','name','period','start','end','goal','sold','pipeline','conversion','percent','remaining','weighted','coverage','forecast','daysLeft','createdAt'],
+  'tool-history': ['id','type','title','data','createdAt','updatedAt'],
 };
 function validBackupRecord(key, item) {
   if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
@@ -953,11 +1010,12 @@ function validBackupRecord(key, item) {
   if (key === 'followups') return id && text(item.name, 120) && text(item.action, 500) && validISODate(item.date) && ['normal','alta','baixa'].includes(item.priority || 'normal') && (item.done === undefined || typeof item.done === 'boolean');
   if (key === 'stale') return id && text(item.name, 120) && validISODate(item.date) && number(item.value) && Number.isInteger(item.threshold) && item.threshold >= 1 && item.threshold <= 3650 && text(item.stage || '', 100) && text(item.action || '', 300);
   if (key === 'goal-scenarios') return id && text(item.name, 100) && validISODate(item.start) && validISODate(item.end) && number(item.goal, 0.01) && number(item.sold) && number(item.pipeline) && number(item.conversion, 0, 100) && number(item.percent, 0, 1e6);
+  if (key === 'tool-history') return id && ['pricing','meeting-notes','message-draft','commission','calendar-invite'].includes(item.type) && text(item.title, 120) && item.data && typeof item.data === 'object' && !Array.isArray(item.data) && JSON.stringify(item.data).length <= 16000 && text(item.createdAt, 40);
   return false;
 }
 $('backup-export').addEventListener('click', () => {
   const data = Object.fromEntries(backupKeys.map((key) => [key, readStore(key)]));
-  const blob = new Blob([JSON.stringify({ format: 'kitvolupai-backup', version: 1, exportedAt: new Date().toISOString(), data }, null, 2)], { type: 'application/json' });
+  const blob = new Blob([JSON.stringify({ format: 'kitvolupai-backup', version: 2, exportedAt: new Date().toISOString(), data }, null, 2)], { type: 'application/json' });
   const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = `kit-volupai-backup-${todayISO()}.json`; link.click(); window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   say('backup-status', 'Backup baixado. Guarde o arquivo em um local protegido; ele pode conter dados de clientes.');
 });
@@ -966,7 +1024,8 @@ $('backup-file').addEventListener('change', async (event) => {
   if (file.size > 5 * 1024 * 1024) return say('backup-status', 'O arquivo de backup excede o limite de 5 MB.');
   let backup;
   try { backup = JSON.parse(await file.text()); } catch { return say('backup-status', 'O arquivo não contém JSON válido.'); }
-  if (backup?.format !== 'kitvolupai-backup' || backup?.version !== 1 || !backup.data || !backupKeys.every((key) => Array.isArray(backup.data[key]) && backup.data[key].length <= 1000)) return say('backup-status', 'Formato de backup incompatível ou dados incompletos.');
+  if (backup?.format !== 'kitvolupai-backup' || ![1,2].includes(backup?.version) || !backup.data || !backupKeys.filter((key) => key !== 'tool-history' || backup.version === 2).every((key) => Array.isArray(backup.data[key]) && backup.data[key].length <= 1000)) return say('backup-status', 'Formato de backup incompatível ou dados incompletos.');
+  backup.data['tool-history'] ||= [];
   for (const key of backupKeys) if (!backup.data[key].every((item) => validBackupRecord(key, item))) return say('backup-status', `O backup contém um registro inválido em “${key}”; nenhum dado foi alterado.`);
   if (!confirm('Os registros do arquivo serão mesclados com os deste navegador. Registros com o mesmo ID serão atualizados. Continuar?')) return;
   const previous = Object.fromEntries(backupKeys.map((key) => [key, localStorage.getItem(localStoreKey(key))]));
@@ -977,7 +1036,7 @@ $('backup-file').addEventListener('change', async (event) => {
       for (const item of backup.data[key]) merged.set(item.id || item.cnpj, Object.fromEntries(backupFields[key].filter((field) => Object.hasOwn(item, field)).map((field) => [field, item[field]])));
       writeStore(key, [...merged.values()].slice(0, 1000));
     }
-    renderCompanies(); renderLeads(); renderFollowups(); renderStale(); renderGoalScenarios();
+    renderCompanies(); renderLeads(); renderFollowups(); renderStale(); renderGoalScenarios(); renderToolHistory();
     say('backup-status', 'Backup importado e mesclado. Seus registros continuam armazenados neste navegador.');
   } catch {
     for (const key of backupKeys) { try { const value = previous[key], storageKey = localStoreKey(key), tombstones = previousTombstones[key], tombstoneStorageKey = localTombstoneKey(key); if (value === null) localStorage.removeItem(storageKey); else localStorage.setItem(storageKey, value); if (tombstones === null) localStorage.removeItem(tombstoneStorageKey); else localStorage.setItem(tombstoneStorageKey, tombstones); } catch { /* preserve other data when rollback itself cannot finish */ } }
