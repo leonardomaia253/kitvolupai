@@ -1,8 +1,8 @@
 import { createAuth } from "./auth.mjs";
 import { hasCurrentLegalAcceptance, recordCurrentLegalAcceptance } from "./legal.mjs";
+import { readBoundedText } from "./request-body.mjs";
 
 const API = "https://api.abacatepay.com/v2";
-const encoder = new TextEncoder();
 
 export function billingConfigured(env) {
   return Boolean(env.ABACATEPAY_API_KEY && env.ABACATEPAY_WEBHOOK_SECRET && env.ABACATEPAY_PRO_PRODUCT_ID);
@@ -39,11 +39,13 @@ async function getContext(request, env, url) {
   if (request.headers.get("Content-Type") !== "application/json") return { response: failure("Envie JSON com Content-Type application/json.", 415) };
   let input;
   try {
-    const raw = await request.text();
-    if (encoder.encode(raw).byteLength > 4096) return { response: failure("Requisição muito grande.", 413) };
+    const raw = await readBoundedText(request, 4096);
     input = JSON.parse(raw);
     if (!input || Array.isArray(input) || typeof input !== "object" || Object.keys(input).some(k => !["organizationId", "acceptLegal"].includes(k)) || typeof input.organizationId !== "string" || input.organizationId.length > 128 || (input.acceptLegal !== undefined && typeof input.acceptLegal !== "boolean")) throw new Error();
-  } catch { return { response: failure("Organização inválida.", 400) }; }
+  } catch (error) {
+    if (error?.code === "body_too_large") return { response: failure("Requisição muito grande.", 413) };
+    return { response: failure("Organização inválida.", 400) };
+  }
   const member = await env.APP.prepare("SELECT o.id, o.name, m.role FROM organization o JOIN member m ON m.organizationId=o.id WHERE o.id=? AND m.userId=? LIMIT 1").bind(input.organizationId, current.user.id).first();
   if (!member) return { response: failure("Você não tem acesso a esta organização.", 403) };
   if (!["owner", "admin"].includes(member.role)) return { response: failure("Somente proprietários e administradores podem gerenciar a assinatura.", 403) };

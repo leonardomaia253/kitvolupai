@@ -1,4 +1,5 @@
 import { createAuth } from "./auth.mjs";
+import { readBoundedText } from "./request-body.mjs";
 
 export const TERMS_VERSION = "2026-12-12.1";
 export const PRIVACY_VERSION = "2026-12-12";
@@ -31,11 +32,13 @@ export async function acceptCurrentLegal(request, env, url) {
   if (request.headers.get("Content-Type") !== "application/json") return json({ error: "Envie JSON com Content-Type application/json." }, 415);
   let input;
   try {
-    const raw = await request.text();
-    if (new TextEncoder().encode(raw).byteLength > 1024) return json({ error: "Requisição muito grande." }, 413);
+    const raw = await readBoundedText(request, 1024);
     input = JSON.parse(raw);
     if (!input || Array.isArray(input) || typeof input !== "object" || Object.keys(input).length !== 1 || input.accept !== true) throw new Error();
-  } catch { return json({ error: "Confirme os Termos e a Política antes de continuar." }, 400); }
+  } catch (error) {
+    if (error?.code === "body_too_large") return json({ error: "Requisição muito grande." }, 413);
+    return json({ error: "Confirme os Termos e a Política antes de continuar." }, 400);
+  }
   let current;
   try { current = await createAuth(env).api.getSession({ headers: request.headers }); } catch { /* missing session */ }
   if (!current?.user?.id) return json({ error: "Entre na sua conta para registrar o aceite." }, 401);
