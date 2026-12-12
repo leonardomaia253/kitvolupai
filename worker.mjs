@@ -264,7 +264,7 @@ function enc(value) {
 async function cnpj(request, url, env) {
   if (!await allowDurable(env, request, "cnpj", 30, 3600000)) return error("Limite de consultas atingido. Tente novamente mais tarde.", 429);
   const value = url.pathname.slice("/api/cnpj/".length).trim().toUpperCase();
-  if (!/^[A-Z0-9]{14}$/.test(value)) return error("CNPJ inválido.", 400);
+  if (!validCnpj(value)) return error("CNPJ inválido.", 400);
   try {
     const response = await fetch(`https://brasilapi.com.br/api/cnpj/v1/${value}`, { signal: AbortSignal.timeout(8000), redirect: "manual" }).catch(() => null);
     if (response?.ok) {
@@ -309,6 +309,19 @@ async function cnpj(request, url, env) {
   }
 }
 
+function validCnpj(value) {
+  const digits = String(value || "").toUpperCase();
+  if (!/^[A-Z0-9]{12}[0-9]{2}$/.test(digits) || /^([A-Z0-9])\1{13}$/.test(digits)) return false;
+  const numeric = [...digits.slice(0, 12)].map(char => /^[0-9]$/.test(char) ? Number(char) : char.charCodeAt(0) - 48);
+  const check = (sequence, weights) => {
+    const remainder = sequence.reduce((sum, digit, index) => sum + digit * weights[index], 0) % 11;
+    return remainder < 2 ? 0 : 11 - remainder;
+  };
+  const first = check(numeric, [5,4,3,2,9,8,7,6,5,4,3,2]);
+  const second = check([...numeric, first], [6,5,4,3,2,9,8,7,6,5,4,3,2]);
+  return Number(digits[12]) === first && Number(digits[13]) === second;
+}
+
 async function createLink(request, env, url) {
   if (!safeSameOrigin(request, url)) return error("Origem da requisição inválida.", 403);
   if (!await allowDurable(env, request, "links", 20, 3600000)) return error("Limite de consultas atingido. Tente novamente mais tarde.", 429);
@@ -324,7 +337,7 @@ async function createLink(request, env, url) {
   }
   let target;
   try { target = new URL(payload.url.trim()); } catch { return error("Use uma URL http ou https válida, sem credenciais embutidas.", 400); }
-  if (payload.url.length > 2048 || !["http:", "https:"].includes(target.protocol) || !target.hostname || target.username || target.password) return error("Use uma URL http ou https válida, sem credenciais embutidas.", 400);
+  if (payload.url.length > 2048 || target.protocol !== "https:" || !target.hostname || target.username || target.password) return error("Use uma URL HTTPS válida, sem credenciais embutidas.", 400);
   const own = await linksOwner(request, env);
   const existing = await readLinks(env, own.value);
   if (existing.length >= 1000 || (!env.LINKS && memory.size >= 10000)) return error("Limite de links atingido.", 429);

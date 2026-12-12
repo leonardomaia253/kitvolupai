@@ -438,6 +438,7 @@ $('csv-file').addEventListener('change', async (event) => {
   const cnpjIndex = normalized.findIndex((h) => /^(cnpj|documento)$/.test(h));
   const nameIndex = normalized.findIndex((h) => /^(nome|contato|name|contact|lead)$/.test(h));
   const companyIndex = normalized.findIndex((h) => /^(empresa|company|account|organizacao)$/.test(h));
+  if (emailIndex < 0 && cnpjIndex < 0 && phoneIndex < 0 && !(nameIndex >= 0 && companyIndex >= 0)) return say('csv-result', 'Não encontrei colunas para identificar e deduplicar contatos. Inclua e-mail, CNPJ, telefone ou nome e empresa no cabeçalho.');
   const seen = new Set(), cleaned = [header], rejected = [header.concat(['linha_origem', 'motivo'])];
   let duplicateCount = 0, invalidCount = 0, empty = 0, inconsistent = 0;
   for (let index = 1; index < rows.length; index++) {
@@ -534,19 +535,22 @@ $('m-summarize').addEventListener('click', () => {
     if (ownerMatch) owner = ownerMatch[1].trim().slice(0, 120);
     if (dueMatch) due = normalizeCRMDate(dueMatch[1].trim());
     text = text.replace(/\s*(?:\||;|—)\s*(?:respons[aá]vel|dono)\s*:\s*[^|;—]+/ig, '').replace(/\s*(?:\||;|—)\s*prazo\s*:\s*[^|;—]+/ig, '').trim();
-    if (kind === 'Ações') { groups[kind].push(`${text}${owner ? ` · responsável: ${owner}` : ''}${due ? ` · prazo: ${due}` : ''}`); meetingTasks.push({ action: text, owner, date: due && due >= todayISO() ? due : addDaysISO(todayISO(), 1), originalDue: due }); }
+    if (kind === 'Ações') { groups[kind].push(`${text}${owner ? ` · responsável: ${owner}` : ''}${due ? ` · prazo: ${due}` : ' · prazo não informado (sugerido para amanhã)'}`); meetingTasks.push({ action: text, owner, date: due && due >= todayISO() ? due : addDaysISO(todayISO(), 1), originalDue: due, suggestedDue: !due }); }
     else groups[kind].push(text);
   }
   meetingSummary = Object.entries(groups).filter(([, items]) => items.length).map(([heading, items]) => `${heading}\n${items.map((x) => `• ${x}`).join('\n')}`).join('\n\n');
   say('m-result', meetingSummary);
   $('m-create-tasks').hidden = meetingTasks.length === 0; $('m-copy').hidden = false;
 });
-$('m-create-tasks').addEventListener('click', () => {
+$('m-create-tasks').addEventListener('click', async () => {
   const meeting = $('m-client').value.trim() || 'Reunião comercial';
   if (!meetingTasks.length) return;
   const followups = readStore('followups');
+  if (meetingTasks.length > 100 || meetingTasks.some((task) => !task.action?.trim() || task.action.length > 500 || !validISODate(task.date))) return say('m-result', 'Revise a lista: cada ação precisa ter descrição e data válida; o limite é de 100 tarefas por reunião.');
+  const sourceMeetingId = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(meetingSummary)).then((bytes) => [...new Uint8Array(bytes)].map((byte) => byte.toString(16).padStart(2, '0')).join(''));
+  if (followups.some((entry) => entry.sourceMeetingId === sourceMeetingId && entry.name === meeting)) return say('m-result', 'As tarefas desta reunião já foram adicionadas à agenda.');
   if (followups.length + meetingTasks.length > 1000) return say('m-result', 'Limite de tarefas atingido. Exclua algumas antes de criar as ações da reunião.');
-  for (const task of meetingTasks) followups.push({ id: crypto.randomUUID(), name: meeting, action: `${task.action}${task.owner ? ` (responsável: ${task.owner})` : ''}${task.suggestedDue ? ' (prazo sugerido para amanhã; confirme)' : ''}${task.originalDue && task.originalDue < todayISO() ? ` — prazo original vencido em ${task.originalDue}` : ''}`, date: task.date, priority: task.originalDue && task.originalDue < todayISO() ? 'alta' : 'normal', done: false, createdAt: new Date().toISOString() });
+  for (const task of meetingTasks) followups.push({ id: crypto.randomUUID(), sourceMeetingId, name: meeting, action: `${task.action}${task.owner ? ` (responsável: ${task.owner})` : ''}${task.suggestedDue ? ' (prazo sugerido para amanhã; confirme)' : ''}${task.originalDue && task.originalDue < todayISO() ? ` — prazo original vencido em ${task.originalDue}` : ''}`, date: task.date, priority: task.originalDue && task.originalDue < todayISO() ? 'alta' : 'normal', done: false, createdAt: new Date().toISOString() });
   writeStore('followups', followups); $('f-filter').value = 'open'; renderFollowups();
   say('m-result', `${meetingTasks.length} tarefa(s) adicionada(s) à agenda. ${meetingSummary}`);
   window.kitNavigateToTool?.('tool-followup');
@@ -777,7 +781,7 @@ $('c-calc').addEventListener('click', () => {
 function icsEscape(value) { return String(value).replaceAll('\\', '\\\\').replaceAll('\n', '\\n').replaceAll(',', '\\,').replaceAll(';', '\\;'); }
 $('cal-create').addEventListener('click', () => {
   const client = $('cal-client').value.trim(), contact = $('cal-contact').value.trim(), owner = $('cal-owner').value.trim(), email = $('cal-email').value.trim(), description = $('cal-description').value.trim(), start = $('cal-date').value, duration = Number($('cal-duration').value), begin = new Date(start);
-  if (!client || !owner || !start || Number.isNaN(begin.getTime()) || !Number.isFinite(duration) || duration < 15 || duration > 1440 || (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) return say('cal-result', 'Informe cliente, responsável, data válida, duração entre 15 minutos e 24 horas e um e-mail válido se houver convidado.');
+  if (!client || client.length > 160 || !owner || owner.length > 120 || contact.length > 120 || description.length > 500 || !start || Number.isNaN(begin.getTime()) || !Number.isFinite(duration) || !Number.isInteger(duration) || duration < 15 || duration > 1440 || (email && (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)))) return say('cal-result', 'Confira cliente, contato, responsável, data, descrição, duração inteira entre 15 minutos e 24 horas e e-mail válido se houver convidado.');
   const end = new Date(begin.getTime() + duration * 60000), stamp = (d) => d.toISOString().replaceAll('-', '').replaceAll(':', '').replace(/\.\d{3}Z$/, 'Z');
   const summary = `Demonstração · ${client}${contact ? ` · ${contact}` : ''}`;
   const details = `${description || 'Demonstração comercial'}\nResponsável: ${owner}${contact ? `\nContato: ${contact}` : ''}`;
@@ -803,6 +807,23 @@ function crmValue(value) {
   else if (raw.includes(',')) number = /,\d{1,2}$/.test(raw) ? raw.replace(',', '.') : raw.replace(/,/g, '');
   const parsed = Number(number); return Number.isFinite(parsed) ? parsed : 0;
 }
+function parseDelimitedCSV(text, delimiter) {
+  text = text.replace(/^\uFEFF/, '');
+  const rows = []; let row = [], field = '', quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    if (quoted) { if (char === '"' && text[i + 1] === '"') { field += '"'; i++; } else if (char === '"') quoted = false; else field += char; }
+    else if (char === '"') quoted = true;
+    else if (char === delimiter) { row.push(field); field = ''; }
+    else if (char === '\n' || char === '\r') { if (char === '\r' && text[i + 1] === '\n') i++; row.push(field); if (row.some((value) => value.trim())) rows.push(row); row = []; field = ''; if (rows.length > 20001) throw new Error('O arquivo excede 20.000 registros.'); }
+    else field += char;
+    if (field.length > 100000) throw new Error('Um campo excede 100.000 caracteres.');
+  }
+  if (quoted) throw new Error('CSV inválido: campo entre aspas não foi fechado.');
+  row.push(field); if (row.some((value) => value.trim())) rows.push(row);
+  if (rows.length > 20001) throw new Error('O arquivo excede 20.000 registros.');
+  return rows;
+}
 function buildCRMRows(rows) {
   crmHeaders = rows[0].slice(0, 200).map((value) => value.trim().slice(0, 200));
   const keys = crmHeaders.map(crmKey);
@@ -815,6 +836,7 @@ function buildCRMRows(rows) {
     value: locate([/^(valor|value|amount|montante|dealvalue|receita|revenue)$/]),
     next: locate([/^(proximocontato|proximaatividade|followup|dataretorno|nextactivity|nextstepdate|nextcontact)$/]),
   };
+  if (rows.length > 20001 || rows.slice(1).some((row) => row.some((value) => value.length > 2000) || row.length !== crmHeaders.length)) throw new Error('A exportação precisa ter até 20.000 linhas, campos de até 2.000 caracteres e a mesma quantidade de colunas em todas as linhas.');
   return rows.slice(1).filter((row) => row.some((value) => value.trim())).map((source, index) => {
     const raw = crmHeaders.map((_, column) => (source[column] || '').slice(0, 2000).trim());
     const record = { id: index, raw, fields: Object.fromEntries(crmHeaders.map((header, column) => [header, raw[column]])) };
@@ -869,13 +891,15 @@ $('crm-file').addEventListener('change', async (e) => {
   const file = e.target.files[0]; if (!file) return;
   crmRows = []; crmViewRows = []; $('crm-owner').replaceChildren(new Option('Todos', '')); $('crm-stage').replaceChildren(new Option('Todas as etapas', '')); $('crm-export').hidden = true; $('crm-summary').replaceChildren(); $('crm-result').replaceChildren(); say('crm-loaded', 'Lendo a exportação localmente…');
   if (file.size > 10 * 1024 * 1024) return say('crm-loaded', 'O arquivo excede o limite de 10 MB.');
-  let rows; try { rows = parseCSV(await file.text()); } catch (error) { return say('crm-loaded', error.message); }
+  let text; try { text = await file.text(); } catch { return say('crm-loaded', 'Não foi possível ler o arquivo.'); }
+  const firstLine = text.replace(/^\uFEFF/, '').split(/\r?\n/, 1)[0] || '';
+  const delimiter = firstLine.includes('\t') ? '\t' : firstLine.includes(';') && !firstLine.includes(',') ? ';' : ',';
+  let rows; try { rows = delimiter === ',' ? parseCSV(text) : parseDelimitedCSV(text, delimiter); } catch (error) { return say('crm-loaded', error.message); }
   if (rows.length < 2) return say('crm-loaded', 'CSV sem registros.');
   if (rows[0].length > 200) return say('crm-loaded', 'O arquivo tem mais de 200 colunas; remova colunas que não serão analisadas e tente novamente.');
   const headerKeys = rows[0].map(crmKey);
   if (rows[0].some((value) => !value.trim()) || new Set(headerKeys).size !== headerKeys.length) return say('crm-loaded', 'O cabeçalho tem nomes vazios ou repetidos. Corrija o CSV e tente novamente.');
-  if (rows.slice(1).some((row) => row.some((value) => value.trim()) && row.length !== rows[0].length)) return say('crm-loaded', 'Há linhas com quantidade de colunas diferente do cabeçalho. Corrija ou use o importador para separar essas linhas antes de consultar.');
-  crmRows = buildCRMRows(rows); fillCRMFilters();
+  try { crmRows = buildCRMRows(rows); } catch (error) { return say('crm-loaded', error.message || 'O arquivo não pode ser consultado.'); } fillCRMFilters();
   const known = [['empresa', /empresa|company|account|organization/i], ['contato', /nome|contato|contact|lead/i], ['etapa', /status|etapa|fase|stage/i], ['responsável', /responsável|responsavel|vendedor|owner/i], ['valor', /valor|value|amount|receita|revenue/i], ['próximo contato', /próximo|proximo|follow.?up|retorno|next.?activity/i]].filter(([, pattern]) => crmHeaders.some((header) => pattern.test(header))).map(([name]) => name);
   say('crm-loaded', `${file.name} · ${crmRows.length} registros lidos. Campos reconhecidos: ${known.length ? known.join(', ') : 'nenhum campo padrão; a busca ainda consulta todas as colunas.'}`);
   filterCRM();
@@ -946,16 +970,17 @@ $('backup-file').addEventListener('change', async (event) => {
   for (const key of backupKeys) if (!backup.data[key].every((item) => validBackupRecord(key, item))) return say('backup-status', `O backup contém um registro inválido em “${key}”; nenhum dado foi alterado.`);
   if (!confirm('Os registros do arquivo serão mesclados com os deste navegador. Registros com o mesmo ID serão atualizados. Continuar?')) return;
   const previous = Object.fromEntries(backupKeys.map((key) => [key, localStorage.getItem(localStoreKey(key))]));
+  const previousTombstones = Object.fromEntries(backupKeys.map((key) => [key, localStorage.getItem(localTombstoneKey(key))]));
   try {
     for (const key of backupKeys) {
       const merged = new Map(readStore(key).map((item) => [item.id || item.cnpj, item]));
       for (const item of backup.data[key]) merged.set(item.id || item.cnpj, Object.fromEntries(backupFields[key].filter((field) => Object.hasOwn(item, field)).map((field) => [field, item[field]])));
       writeStore(key, [...merged.values()].slice(0, 1000));
     }
-    renderLeads(); renderFollowups(); renderStale(); renderGoalScenarios();
+    renderCompanies(); renderLeads(); renderFollowups(); renderStale(); renderGoalScenarios();
     say('backup-status', 'Backup importado e mesclado. Seus registros continuam armazenados neste navegador.');
   } catch {
-    for (const key of backupKeys) { try { const value = previous[key], storageKey = localStoreKey(key); if (value === null) localStorage.removeItem(storageKey); else localStorage.setItem(storageKey, value); } catch { /* preserve other data when rollback itself cannot finish */ } }
+    for (const key of backupKeys) { try { const value = previous[key], storageKey = localStoreKey(key), tombstones = previousTombstones[key], tombstoneStorageKey = localTombstoneKey(key); if (value === null) localStorage.removeItem(storageKey); else localStorage.setItem(storageKey, value); if (tombstones === null) localStorage.removeItem(tombstoneStorageKey); else localStorage.setItem(tombstoneStorageKey, tombstones); } catch { /* preserve other data when rollback itself cannot finish */ } }
     say('backup-status', 'Não foi possível salvar o backup; a tentativa foi revertida. O armazenamento deste navegador pode estar cheio.');
   }
 });
