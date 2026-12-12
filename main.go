@@ -146,7 +146,7 @@ func main() {
 	}
 	site, err := fs.Sub(assets, "frontend/dist")
 	if err != nil {
-		log.Fatalf("Astro dist não encontrado; execute npm run build: %v", err)
+		log.Fatalf("Astro dist não encontrado; execute pnpm run build: %v", err)
 	}
 	mux := http.NewServeMux()
 	mux.Handle("GET /", http.FileServer(http.FS(site)))

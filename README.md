@@ -4,19 +4,19 @@ Kit comercial open source desenvolvido pela Volup AI. Gere propostas profissiona
 
 O aplicativo roda localmente em Go com a biblioteca padrão e pode ser publicado como um Cloudflare Worker. Em produção, os links rastreáveis são persistidos no Cloudflare D1. A consulta de CNPJ envia a consulta à BrasilAPI e usa a API pública CNPJ.ws como fallback; essa API de contingência permite até três consultas por minuto por IP.
 
-O **Kit Comercial** (`/ferramentas`) reúne 14 utilitários para tarefas frequentes de vendas. Saiba mais sobre a Volup AI em [volupai.com](https://volupai.com).
+O **Kit Comercial** (`/ferramentas`) reúne 14 utilitários para tarefas frequentes de vendas.
 
 ## Requisitos
 
-- Node.js 22.23.4 ou superior
+- Node.js 22.23.4 ou superior e pnpm 11.25 ou superior
 - Go 1.22 ou superior
 - Para publicar: uma conta Cloudflare e Node.js instalado
 
 ## Executar
 
 ```sh
-npm install
-npm run build
+pnpm install
+pnpm run build
 go run .
 ```
 
@@ -24,11 +24,11 @@ Abra [http://localhost:8080](http://localhost:8080). Para escolher outra porta l
 
 Por padrão, o servidor escuta somente em `127.0.0.1:8080`. Para uma implantação atrás de proxy ou em contêiner, configure explicitamente `ADDR=:8080`, HTTPS no proxy e limites de tráfego na borda. Links rastreáveis são voláteis e ficam em memória; o cookie local mantém a listagem de links separada por navegador, mas não é um sistema de autenticação.
 
-O Astro gera páginas HTML estáticas em `frontend/dist`; o servidor Go local inclui essas páginas e serve as APIs de propostas, CNPJ e links. Em produção, o Worker JavaScript em `worker.mjs` serve os mesmos assets Astro e as rotas de API. Execute `npm run build` novamente depois de alterar o frontend.
+O Astro gera páginas HTML estáticas em `frontend/dist`; o servidor Go local inclui essas páginas e serve as APIs de propostas, CNPJ e links. Em produção, o Worker JavaScript em `worker.mjs` serve os mesmos assets Astro e as rotas de API. Execute `pnpm run build` novamente depois de alterar o frontend.
 
 ### Desenvolvimento do frontend
 
-Em um terminal, mantenha o backend Go rodando. Em outro, execute `npm run dev` para usar o servidor Astro com atualização ao vivo. As chamadas a `/api`, `/proposta` e `/r` são encaminhadas para `localhost:8080`.
+Em um terminal, mantenha o backend Go rodando. Em outro, execute `pnpm run dev` para usar o servidor Astro com atualização ao vivo. As chamadas a `/api`, `/proposta` e `/r` são encaminhadas para `localhost:8080`.
 
 ## Usar
 
@@ -59,7 +59,7 @@ As páginas públicas são pré-renderizadas pelo Astro, então o conteúdo prin
 
 ## Publicar no GitHub
 
-O repositório está em `https://github.com/leonardomaia253/kitvolupai`. O módulo Go local usa o caminho `volupai.com/kit-comercial`.
+O repositório está em `https://github.com/leonardomaia253/kitvolupai`. O módulo Go local usa o caminho `github.com/leonardomaia253/kitvolupai`.
 
 ```sh
 git init
@@ -74,11 +74,14 @@ git push -u origin main
 
 O projeto usa Cloudflare Workers para executar as rotas do aplicativo e entregar o Astro. O comando de deploy gera um módulo com os arquivos estáticos antes de publicar. Links curtos são persistidos em D1.
 
-1. Instale as dependências com `npm install`.
-2. Autentique a CLI com `npx wrangler login`.
-3. O binding D1 `kitvolupai-links` já está configurado no `wrangler.jsonc`; para um banco próprio, substitua o ID.
-4. Aplique o schema com `npx wrangler d1 migrations apply kitvolupai-links --remote`.
-5. Publique com `npm run deploy` (Wrangler 4.105.0).
+1. Instale as dependências com `pnpm install`.
+2. Autentique a CLI com `pnpm exec wrangler login`.
+3. Os bindings D1 `kitvolupai-links` e `kitvolupai-app` estão em `wrangler.jsonc`; para bancos próprios, substitua os IDs e defina `APP_ORIGIN` como a URL pública HTTPS do seu Worker.
+4. Aplique as migrações de cada banco com `pnpm exec wrangler d1 migrations apply kitvolupai-links --remote` e `pnpm exec wrangler d1 migrations apply kitvolupai-app --remote`.
+5. Gere e defina `AUTH_SECRET` com `pnpm exec wrangler secret put AUTH_SECRET` antes de publicar.
+6. Publique com `pnpm run deploy`.
+
+O acesso por e-mail e senha não exige verificação de endereço porque o domínio genérico `workers.dev` não envia mensagens de recuperação. Oriente cada usuário a adicionar chaves de acesso em dois dispositivos e usar uma senha exclusiva. Cobranças só aparecem depois de configurar `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` e `STRIPE_PRO_MONTHLY_PRICE_ID` como secrets/variáveis no Worker; não há checkout ativo sem esses valores.
 
 O Worker público desta implantação está em [https://kitvolupai.volup-gerencia.workers.dev](https://kitvolupai.volup-gerencia.workers.dev). Em desenvolvimento sem o binding D1, `worker.mjs` mantém links temporários em memória.
 

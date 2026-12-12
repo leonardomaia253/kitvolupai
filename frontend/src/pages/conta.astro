@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#f7f6f2">
+  <meta name="description" content="Entre no Kit Comercial Volup AI para compartilhar e sincronizar seu espaço de trabalho."><link rel="canonical" href="https://kitvolupai.volup-gerencia.workers.dev/conta/"><title>Sua conta — Kit Comercial Volup AI</title>
+  <link rel="stylesheet" href="/static/style.css?v=2"><link rel="stylesheet" href="/static/volup-brand.css?v=2"><link rel="stylesheet" href="/static/account.css?v=1">
+</head>
+<body class="account-page">
+  <header class="account-nav"><a class="account-brand" href="/">v <span>VOLUP AI · KIT COMERCIAL</span></a><a href="/ferramentas/">Voltar às ferramentas</a></header>
+  <main class="account-shell">
+    <section class="account-intro"><p class="section-label">SEU ESPAÇO DE TRABALHO</p><h1>Seu time.<br>Seus dados.<br>No mesmo lugar.</h1><p>Crie uma conta para guardar contatos, oportunidades, metas e follow-ups da sua organização e acessar esses dados em outros dispositivos.</p></section>
+    <section class="account-card" aria-labelledby="account-title">
+      <div class="account-tabs" role="tablist"><button type="button" class="account-tab is-active" data-mode="login" role="tab" aria-selected="true">Entrar</button><button type="button" class="account-tab" data-mode="signup" role="tab" aria-selected="false">Criar conta</button></div>
+      <div id="account-alert" class="account-alert" role="status" aria-live="polite"></div>
+      <section id="account-forms">
+        <form id="login-form" class="account-form">
+          <h2 id="account-title">Acesse seu espaço</h2>
+          <label>E-mail<input name="email" type="email" autocomplete="username" maxlength="254" required></label>
+          <label>Senha<input name="password" type="password" autocomplete="current-password" minlength="12" maxlength="128" required></label>
+          <button class="account-primary" type="submit">Entrar</button>
+          <button class="account-secondary" id="passkey-login" type="button">Entrar com chave de acesso</button>
+        </form>
+        <form id="signup-form" class="account-form" hidden>
+          <h2>Crie sua conta</h2>
+          <label>Seu nome<input name="name" autocomplete="name" maxlength="120" required></label>
+          <label>Nome da empresa ou time<input name="organization" autocomplete="organization" maxlength="120" required></label>
+          <label>E-mail de acesso<input name="email" type="email" autocomplete="email" maxlength="254" required></label>
+          <label>Crie uma senha<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required><small>Use pelo menos 12 caracteres.</small></label>
+          <button class="account-primary" type="submit">Criar espaço de trabalho</button>
+        </form>
+      </section>
+      <section id="account-home" hidden>
+        <h2>Seu espaço de trabalho</h2><p id="account-identity" class="account-muted"></p>
+        <label>Organização<select id="organization-select"></select></label>
+        <form id="organization-form" class="inline-form"><label>Adicionar organização<input name="organization" maxlength="120" placeholder="Empresa ou time" required></label><button class="account-secondary" type="submit">Criar</button></form>
+        <div class="account-action-list"><button id="add-passkey" class="account-secondary" type="button">Adicionar chave de acesso</button><button id="billing-upgrade" class="account-secondary" type="button" hidden>Assinar plano Pro</button><button id="billing-portal" class="account-secondary" type="button" hidden>Gerenciar assinatura</button><button id="account-logout" class="account-logout" type="button">Sair da conta</button></div>
+        <p id="subscription-status" class="account-muted"></p>
+      </section>
+      <p class="account-footnote">Use duas chaves de acesso em dispositivos diferentes. O login por e-mail não está confirmado por remetente nesta implantação; se perder a senha e todas as chaves, não há recuperação automática.</p>
+    </section>
+  </main>
+  <footer class="account-footer"><span>Seus dados comerciais só são compartilhados com membros da organização.</span><a href="https://github.com/leonardomaia253/kitvolupai">Código aberto</a></footer>
+  <script>
+    import { createAuthClient } from "better-auth/client";
+    import { organizationClient } from "better-auth/client/plugins";
+    import { passkeyClient } from "@better-auth/passkey/client";
+    import { stripeClient } from "@better-auth/stripe/client";
+
+    const auth = createAuthClient({ baseURL: window.location.origin, plugins: [organizationClient(), passkeyClient(), stripeClient({ subscription: true })] });
+    const $ = (id) => document.getElementById(id);
+    const alertBox = $("account-alert");
+    let workspace = null;
+    const message = (text, bad = false) => { alertBox.textContent = text; alertBox.classList.toggle("is-error", bad); };
+    const slugify = (text) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48) || `time-${crypto.randomUUID().slice(0, 8)}`;
+
+    async function loadWorkspace() {
+      const response = await fetch("/api/workspace", { credentials: "same-origin", cache: "no-store" });
+      if (!response.ok) throw new Error("Não foi possível carregar sua organização.");
+      workspace = await response.json();
+      $("account-forms").hidden = true;
+      $("account-home").hidden = false;
+      $("account-identity").textContent = `${workspace.user.name} · ${workspace.user.email}`;
+      const select = $("organization-select");
+      select.replaceChildren(...workspace.organizations.map((org) => { const option = document.createElement("option"); option.value = org.id; option.textContent = org.name; option.selected = org.id === sessionStorage.getItem("kit-active-organization"); return option; }));
+      if (!workspace.organizations.length) {
+        $("organization-form").hidden = false;
+        $("subscription-status").textContent = "Crie uma organização para começar a sincronizar seus dados.";
+      } else {
+        await chooseOrganization(select.value || workspace.organizations[0].id);
+      }
+      if (!workspace.billingEnabled) $("subscription-status").textContent = "Assinaturas aguardam configuração segura do Stripe.";
+      $("billing-upgrade").hidden = !workspace.billingEnabled;
+    }
+
+    async function chooseOrganization(id) {
+      if (!id) return;
+      const result = await auth.organization.setActive({ organizationId: id });
+      if (result.error) throw new Error(result.error.message || "Não foi possível selecionar a organização.");
+      sessionStorage.setItem("kit-active-organization", id);
+      const org = workspace.organizations.find((item) => item.id === id);
+      const subscription = org?.subscription;
+      $("billing-portal").hidden = !workspace.billingEnabled || !subscription || !["active", "trialing", "past_due"].includes(subscription.status);
+      $("billing-upgrade").hidden = !workspace.billingEnabled || (subscription && ["active", "trialing"].includes(subscription.status));
+      if (subscription && subscription.status !== "free") $("subscription-status").textContent = `Plano ${subscription.plan} · status ${subscription.status}`;
+      window.dispatchEvent(new CustomEvent("kit:organization-changed", { detail: { id } }));
+    }
+
+    for (const tab of document.querySelectorAll(".account-tab")) tab.addEventListener("click", () => {
+      const signup = tab.dataset.mode === "signup";
+      document.querySelectorAll(".account-tab").forEach((node) => { node.classList.toggle("is-active", node === tab); node.setAttribute("aria-selected", String(node === tab)); });
+      $("login-form").hidden = signup; $("signup-form").hidden = !signup; message("");
+    });
+
+    $("login-form").addEventListener("submit", async (event) => {
+      event.preventDefault(); const values = new FormData(event.currentTarget);
+      message("Entrando…");
+      const result = await auth.signIn.email({ email: values.get("email"), password: values.get("password") });
+      if (result.error) return message(result.error.message || "Confira seu e-mail e senha.", true);
+      try { await loadWorkspace(); message("Você entrou na sua conta."); } catch (error) { message(error.message, true); }
+    });
+
+    $("signup-form").addEventListener("submit", async (event) => {
+      event.preventDefault(); const values = new FormData(event.currentTarget);
+      message("Criando conta…");
+      const result = await auth.signUp.email({ name: values.get("name"), email: values.get("email"), password: values.get("password") });
+      if (result.error) return message(result.error.message || "Não foi possível criar a conta.", true);
+      try {
+        const created = await auth.organization.create({ name: values.get("organization"), slug: slugify(values.get("organization")) });
+        if (created.error) throw new Error(created.error.message || "A conta foi criada, mas faltou criar a organização.");
+        await auth.organization.setActive({ organizationId: created.data.id });
+        sessionStorage.setItem("kit-active-organization", created.data.id);
+        await loadWorkspace(); message("Conta criada. Adicione pelo menos duas chaves de acesso para proteger a recuperação.");
+      } catch (error) { message(error.message, true); }
+    });
+
+    $("organization-form").addEventListener("submit", async (event) => {
+      event.preventDefault(); const name = new FormData(event.currentTarget).get("organization");
+      const result = await auth.organization.create({ name, slug: slugify(name) });
+      if (result.error) return message(result.error.message || "Não foi possível criar a organização.", true);
+      await loadWorkspace(); message("Organização criada.");
+    });
+    $("organization-select").addEventListener("change", (event) => chooseOrganization(event.currentTarget.value).catch((e) => message(e.message, true)));
+    $("add-passkey").addEventListener("click", async () => { const result = await auth.passkey.addPasskey({ name: `Chave ${new Date().toLocaleDateString("pt-BR")}` }); message(result.error?.message || (result.data ? "Chave de acesso adicionada." : "Não foi possível adicionar a chave."), Boolean(result.error)); });
+    $("passkey-login").addEventListener("click", async () => { message("Aguardando a chave de acesso…"); const result = await auth.signIn.passkey(); if (result.error) return message(result.error.message || "A chave de acesso não foi reconhecida.", true); try { await loadWorkspace(); message("Você entrou com sua chave de acesso."); } catch (error) { message(error.message, true); } });
+    $("account-logout").addEventListener("click", async () => { await auth.signOut(); sessionStorage.removeItem("kit-active-organization"); location.reload(); });
+    $("billing-upgrade").addEventListener("click", async () => { const organizationId = $("organization-select").value; const result = await auth.subscription.upgrade({ plan: "pro", referenceId: organizationId, customerType: "organization", successUrl: `${location.origin}/conta/?billing=success`, cancelUrl: `${location.origin}/conta/?billing=cancelled` }); if (result.error) return message(result.error.message || "Não foi possível abrir o checkout.", true); if (result.data?.url) location.assign(result.data.url); });
+    $("billing-portal").addEventListener("click", async () => { const result = await auth.subscription.billingPortal({ referenceId: $("organization-select").value, customerType: "organization", returnUrl: `${location.origin}/conta/` }); if (result.error) return message(result.error.message || "Não foi possível abrir o portal de cobrança.", true); if (result.data?.url) location.assign(result.data.url); });
+    try { await loadWorkspace(); } catch { /* Signed-out state remains visible. */ }
+  </script>
+</body>
+</html>

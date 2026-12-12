@@ -1,4 +1,5 @@
 import { assets as bundledAssets } from "./.worker-assets.mjs";
+import { createAuth } from "./auth.mjs";
 
 const encoder = new TextEncoder();
 const memory = new Map();
@@ -83,6 +84,108 @@ function headersFor(request, contentType) {
 
 function error(message, status) {
   return new Response(message, { status, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+}
+
+function noStoreJson(data, status = 200) {
+  return json(data, status, { "Cache-Control": "no-store", "Vary": "Cookie" });
+}
+
+async function currentSession(auth, request) {
+  try { return await auth.api.getSession({ headers: request.headers }); }
+  catch { return null; }
+}
+
+async function organizationMembership(env, organizationId, userId) {
+  if (typeof organizationId !== "string" || organizationId.length > 128) return null;
+  return env.APP.prepare(
+    "SELECT o.id, o.name, o.slug, m.role FROM organization o JOIN member m ON m.organizationId = o.id WHERE o.id = ? AND m.userId = ? LIMIT 1",
+  ).bind(organizationId, userId).first();
+}
+
+const workspaceCollections = new Set(["companies", "followups", "goal-scenarios", "leads", "stale"]);
+
+async function workspaceApi(request, env, url) {
+  if (!env.APP || !env.AUTH_SECRET) return error("Contas ainda não estão configuradas neste ambiente.", 503);
+  const auth = createAuth(env);
+  const current = await currentSession(auth, request);
+  if (!current?.user?.id) return noStoreJson({ error: "Entre na sua conta para continuar." }, 401);
+
+  if (url.pathname === "/api/workspace" && request.method === "GET") {
+    const { results = [] } = await env.APP.prepare(
+      "SELECT o.id, o.name, o.slug, m.role FROM organization o JOIN member m ON m.organizationId = o.id WHERE m.userId = ? ORDER BY o.createdAt ASC LIMIT 100",
+    ).bind(current.user.id).all();
+    const organizations = [];
+    for (const org of results) {
+      const subscriptions = await env.APP.prepare(
+        "SELECT plan, status, periodEnd, cancelAtPeriodEnd FROM subscription WHERE referenceId = ? ORDER BY periodStart DESC LIMIT 1",
+      ).bind(org.id).first();
+      organizations.push({ ...org, subscription: subscriptions || { plan: "free", status: "free" } });
+    }
+    const billingEnabled = Boolean(env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET && env.STRIPE_PRO_MONTHLY_PRICE_ID);
+    return noStoreJson({ user: { id: current.user.id, name: current.user.name, email: current.user.email }, organizations, billingEnabled });
+  }
+
+  if (url.pathname !== "/api/workspace/data" || !["GET", "PUT"].includes(request.method)) return error("Método não permitido.", 405);
+  if (request.method === "PUT" && (!safeSameOrigin(request, url) || request.headers.get("Content-Type") !== "application/json")) return error("Origem ou formato da requisição inválido.", 403);
+
+  let organizationId = url.searchParams.get("organizationId"), payload;
+  if (request.method === "PUT") {
+    try {
+      const raw = await request.text();
+      if (raw.length > 1_000_000) return error("Os dados excedem o limite de sincronização.", 413);
+      payload = JSON.parse(raw);
+      if (!payload || Array.isArray(payload) || typeof payload !== "object" || Object.keys(payload).some(key => !["organizationId", "stores"].includes(key)) || !payload.stores || Array.isArray(payload.stores) || typeof payload.stores !== "object") throw new Error();
+      organizationId = payload.organizationId;
+    } catch { return error("Envie uma lista válida de dados comerciais.", 400); }
+  }
+  const member = await organizationMembership(env, organizationId, current.user.id);
+  if (!member) return noStoreJson({ error: "Você não tem acesso a esta organização." }, 403);
+
+  if (request.method === "GET") {
+    const { results = [] } = await env.APP.prepare(
+      "SELECT collection, record_id, payload, updated_at, deleted FROM commercial_record WHERE organization_id = ? ORDER BY collection, updated_at DESC LIMIT 5000",
+    ).bind(member.id).all();
+    const stores = Object.fromEntries([...workspaceCollections].map(key => [key, []]));
+    for (const row of results) {
+      if (!workspaceCollections.has(row.collection) || stores[row.collection].length >= 1000) continue;
+      try { stores[row.collection].push({ id: row.record_id, record: JSON.parse(row.payload), updatedAt: row.updated_at, deleted: Boolean(row.deleted) }); } catch { /* Ignore a corrupt row without exposing SQL details. */ }
+    }
+    const state = await env.APP.prepare("SELECT initialized FROM workspace_state WHERE organization_id = ?").bind(member.id).first();
+    return noStoreJson({ organizationId: member.id, initialized: Boolean(state?.initialized), stores });
+  }
+
+  const entries = Object.entries(payload.stores);
+  if (!entries.length || entries.some(([collection, records]) => !workspaceCollections.has(collection) || !records || Array.isArray(records) || typeof records !== "object" || !Array.isArray(records.changes) || records.changes.length > 1000 || !Array.isArray(records.deletedIds) || records.deletedIds.length > 1000)) return error("Confira as coleções e o limite de mil alterações por ferramenta.", 400);
+  const now = new Date().toISOString();
+  const statements = [];
+  for (const [collection, records] of entries) {
+    const seen = new Set();
+    for (const item of records.changes) {
+      if (!item || Array.isArray(item) || typeof item !== "object" || Object.keys(item).some(key => !["id", "record", "updatedAt"].includes(key)) || !item.record || Array.isArray(item.record) || typeof item.record !== "object") return error("Há um registro com formato inválido.", 400);
+      const id = String(item.id || ""), updatedAt = String(item.updatedAt || "");
+      if (!/^[A-Za-z0-9_-]{1,120}$/.test(id) || seen.has(id) || !Number.isFinite(Date.parse(updatedAt))) return error("Cada registro precisa ter identificador e data de atualização válidos.", 400);
+      const serialized = JSON.stringify(item.record);
+      if (encoder.encode(serialized).length > 65536) return error("Um registro excede 64 KB.", 413);
+      seen.add(id);
+      statements.push(env.APP.prepare(
+        "INSERT INTO commercial_record (organization_id, collection, record_id, user_id, payload, updated_at, deleted) VALUES (?, ?, ?, ?, ?, ?, 0) ON CONFLICT(organization_id, collection, record_id) DO UPDATE SET user_id = excluded.user_id, payload = excluded.payload, updated_at = excluded.updated_at, deleted = 0 WHERE excluded.updated_at >= commercial_record.updated_at",
+      ).bind(member.id, collection, id, current.user.id, serialized, updatedAt));
+    }
+    for (const item of records.deletedIds) {
+      if (!item || Array.isArray(item) || typeof item !== "object" || Object.keys(item).some(key => !["id", "updatedAt"].includes(key))) return error("Há uma exclusão com formato inválido.", 400);
+      const id = String(item.id || ""), updatedAt = String(item.updatedAt || "");
+      if (!/^[A-Za-z0-9_-]{1,120}$/.test(id) || seen.has(id) || !Number.isFinite(Date.parse(updatedAt))) return error("Cada exclusão precisa ter identificador e data de atualização válidos.", 400);
+      seen.add(id);
+      statements.push(env.APP.prepare(
+        "INSERT INTO commercial_record (organization_id, collection, record_id, user_id, payload, updated_at, deleted) VALUES (?, ?, ?, ?, '{}', ?, 1) ON CONFLICT(organization_id, collection, record_id) DO UPDATE SET user_id = excluded.user_id, payload = '{}', updated_at = excluded.updated_at, deleted = 1 WHERE excluded.updated_at >= commercial_record.updated_at",
+      ).bind(member.id, collection, id, current.user.id, updatedAt));
+    }
+  }
+  statements.push(env.APP.prepare(
+    "INSERT INTO workspace_state (organization_id, initialized, updated_at) VALUES (?, 1, ?) ON CONFLICT(organization_id) DO UPDATE SET initialized = 1, updated_at = excluded.updated_at",
+  ).bind(member.id, now));
+  for (let index = 0; index < statements.length; index += 100) await env.APP.batch(statements.slice(index, index + 100));
+  return noStoreJson({ ok: true, updatedAt: now });
 }
 
 function bundledAssetResponse(request) {
@@ -212,6 +315,13 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     try {
+      if (url.pathname.startsWith("/api/auth/")) {
+        if (!env.APP || !env.AUTH_SECRET) return error("Autenticação ainda não configurada.", 503);
+        return createAuth(env).handler(request);
+      }
+      if (url.pathname === "/api/workspace" || url.pathname === "/api/workspace/data") {
+        return await workspaceApi(request, env, url);
+      }
       if (url.pathname.startsWith("/api/cnpj/") && request.method === "GET") {
         const response = await cnpj(request, url, env);
         const headers = new Headers(response.headers);

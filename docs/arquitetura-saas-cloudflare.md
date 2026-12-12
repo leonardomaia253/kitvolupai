@@ -1,69 +1,59 @@
-# Arquitetura SaaS do Kit Comercial Volup AI
+# Arquitetura Cloudflare do Kit Comercial
 
-## Estado atual
+## Estado publicado
 
-- O site Astro é compilado como páginas estáticas e entregue pelo Worker `kitvolupai`.
-- O D1 `kitvolupai-links` guarda links curtos e cliques. O identificador `owner` dos links vem de um cookie anônimo, não de uma conta autenticada.
-- Leads, metas, tarefas e rascunhos ficam em `localStorage`. Não há contas, organizações, sincronização multi-dispositivo, planos ou cobrança.
-- Portanto, os dados existentes não devem ser apresentados como dados de uma conta nem migrados automaticamente para um usuário.
+- O Astro é entregue pelo Worker `kitvolupai` em `https://kitvolupai.volup-gerencia.workers.dev`.
+- O Worker usa os bancos D1 `kitvolupai-links` e `kitvolupai-app`. O segundo guarda usuários, sessões, organizações, passkeys, limites de autenticação e registros sincronizados.
+- Better Auth oferece cadastro, login por senha, passkeys e sessões seguras. Os cadastros não exigem confirmação de e-mail porque não há um remetente transacional configurado. Isso também significa que a recuperação por e-mail não está disponível.
+- Os limites de login usam operações atômicas em D1, sem contador local em memória.
+- A sincronização multi-organização está ativa para empresas, follow-ups, cenários de metas, leads e propostas paradas. O usuário escolhe explicitamente entre carregar o workspace ou mesclar seus dados locais.
+- A API confere a sessão e a associação ao workspace no servidor. Um teste de produção com duas contas descartáveis confirmou gravação, leitura e rejeição de acesso entre organizações; os dados de teste foram removidos.
+- As ferramentas que ainda usam `localStorage` permanecem locais até serem incluídas na sincronização. O cadastro não converte nem envia seus dados existentes automaticamente.
+- A integração de checkout Stripe está no código, mas fica inativa sem credenciais e um preço. Não há cobrança ou limites pagos ativos nesta implantação.
 
-## Arquitetura proposta
+## Componentes
 
-### Identidade e organizações
+### Identidade e workspaces
 
-- Manter Astro para páginas públicas e interface; adicionar rotas autenticadas no Worker.
-- Usar Better Auth no Worker com o adaptador D1 oficial, sessões em cookie `HttpOnly`, `Secure` e `SameSite`, verificação de e-mail, recuperação de senha, proteção CSRF e limitação de tentativas.
-- Usar Cloudflare Email Service para mensagens transacionais. Antes de habilitar registro público, integrar e validar um domínio de envio e definir endereços `from` e `reply-to` da Volup AI.
-- Cada usuário pode pertencer a uma ou mais organizações. A organização é a unidade de propriedade dos dados e da assinatura; membros têm papéis `owner`, `admin` e `member`.
-- Um workspace pessoal é criado no primeiro cadastro. O usuário pode convidar colegas quando houver plano que permita assentos.
+- Better Auth usa o binding D1 `APP`, com origem permitida restrita ao domínio do Worker, cookies `HttpOnly`, `Secure` e `SameSite`, proteção de origem e rate limit distribuído.
+- Cada workspace tem membros e papéis `owner`, `admin` e `member`. Os registros comerciais têm escopo por `organization_id` e consultas autorizam a associação no servidor.
+- Recomenda-se cadastrar pelo menos duas passkeys em dispositivos distintos. Sem remetente de e-mail configurado, perda da senha e das passkeys pode tornar a conta inacessível.
 
-### Dados comerciais
+### Dados e sincronização
 
-- Criar um D1 `kitvolupai-app` separado de `kitvolupai-links`, para isolar sessões/identidade e dados comerciais do serviço público de redirecionamento.
-- Usar migrations versionadas. Todas as tabelas de negócio carregam `organization_id`; consultas e mutações exigem uma associação ativa verificada no servidor.
-- Entidades iniciais: empresas/prospects, oportunidades, notas e ações de reunião, follow-ups, propostas, metas e parâmetros comerciais, arquivos/importações e registro de uso.
-- Guardar o histórico relevante com `created_at`, `updated_at`, `created_by` e trilha de auditoria. Usar `deleted_at` para exclusão recuperável onde fizer sentido.
-- Arquivos que precisem persistir deixam de depender do navegador: metadados no D1 e conteúdo no R2, com chaves prefixadas pela organização. Imports são validados e limitados antes de salvar.
-- Fazer backup/exportação por organização e testar recuperação antes de migrar dados dos navegadores.
+- `kitvolupai-links` continua isolado para links curtos.
+- `kitvolupai-app` guarda identidade e dados comerciais. A migração do app fica em `migrations-app/`; as migrações de links ficam em `migrations/`.
+- Cada registro sincronizado tem identificador e data de atualização. Exclusões usam tombstones; alterações concorrentes são mescladas por registro e não apagam o workspace inteiro.
+- A sincronização atual cobre apenas cinco coleções. Propostas, materiais, notas e outras ferramentas que ainda dependem do armazenamento do navegador precisam de migração de dados própria antes de serem tratadas como persistentes na conta.
+- Arquivos e planilhas não são enviados automaticamente para D1 ou R2.
 
-### Assinaturas e recursos pagos
+### Cobranças
 
-- Recomendação inicial: Stripe Billing, com Checkout hospedado, Portal do Cliente e webhooks assinados. Better Auth oferece plugin de Stripe para planos e associações por organização.
-- A assinatura pertence à organização, não à pessoa. O servidor verifica status, assentos e direitos de acesso em cada operação; a interface nunca decide sozinha se um recurso está pago.
-- Manter uma projeção local de assinatura/entitlements atualizada por eventos idempotentes do Stripe. Registrar o ID do evento processado e rejeitar eventos inválidos ou repetidos.
-- Oferecer uma faixa gratuita para ferramentas determinísticas e cobrar por custos variáveis: chamadas de IA, enriquecimento externo, automações agendadas, armazenamento e maior volume. Aplicar limites por plano, organização e janela de tempo.
-- Registrar cada consumo em um ledger de uso e reservar/confirmar consumo em operações caras, com limites máximos e chaves de idempotência para evitar duplicidade.
-- Não liberar assinatura paga por retorno do navegador ou por um Checkout iniciado. Só o webhook confirmado altera os direitos de acesso.
+- O plugin Stripe cria checkout hospedado, portal do cliente e webhooks assinados quando as variáveis `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` e `STRIPE_PRO_MONTHLY_PRICE_ID` forem configuradas como secrets/variáveis do Worker.
+- Sem as credenciais, a interface oculta as ações de cobrança. Ainda é necessário cadastrar produto e preço na conta Stripe, validar eventos e testar cancelamento, inadimplência, idempotência e direitos de acesso antes de cobrar.
+- Não há recursos de IA pagos nem consumo variável habilitados. O ledger de uso existe no schema, mas não é usado para cobrar operações.
 
-### Escala e segurança operacional
+## Implantar em outra conta Cloudflare
 
-- Worker valida sessão, organização, papel, entitlement, tamanho de payload e esquema antes de chamar o banco ou serviço externo.
-- D1 usa prepared statements, índices por organização e paginação. Operações correlatas usam batch/transações quando disponíveis.
-- Fila/Workflows ficam para trabalhos demorados ou repetíveis; não são necessárias para os cálculos locais simples. R2 fica para arquivos. Evitar IA onde uma regra determinística resolve a tarefa.
-- Segredos de Stripe e chaves de terceiros ficam como secrets do Worker, nunca no repositório, HTML ou bundle do browser.
-- Aplicar rate limits compartilhados e observabilidade a cadastro, recuperação, APIs pagas e webhooks; não depender de mapas em memória do Worker, que não são compartilhados entre isolates.
-- Definir retenção, exclusão de conta e exportação de dados. Não usar CNPJ, e-mail ou dados de prospects como logs de aplicação.
+1. Instale Node.js 22.23.4 ou superior e pnpm 11.25 ou superior; execute `pnpm install`.
+2. Crie bancos D1 separados para links e app. Atualize os IDs em `wrangler.jsonc`.
+3. Aplique as migrações de cada binding: `pnpm exec wrangler d1 migrations apply kitvolupai-links --remote` e `pnpm exec wrangler d1 migrations apply kitvolupai-app --remote`.
+4. Configure um `AUTH_SECRET` aleatório com `pnpm exec wrangler secret put AUTH_SECRET`.
+5. Execute `pnpm run deploy`.
+6. Para cobranças, configure as três variáveis Stripe listadas acima e publique novamente.
 
-## Sequência de implantação
+## Pendências para lançamento SaaS completo
 
-1. Criar o D1 de aplicação em ambiente separado e migrations de Better Auth, organizações, membership, dados comerciais, auditoria e billing.
-2. Implementar cadastro, login, verificação de e-mail, recuperação de senha, sessão e criação automática de workspace; configurar origem permitida e rate limits.
-3. Criar a camada de dados multi-tenant e APIs para as ferramentas. Migrar uma ferramenta por vez do `localStorage`, com exportação/backup e opção explícita de importação pelo usuário.
-4. Cadastrar produtos e preços no Stripe em modo de teste; implementar Checkout, Portal, webhooks e projeção de entitlements. Fazer testes com eventos duplicados, atrasados, cancelamento e inadimplência.
-5. Instrumentar limites e custo real por organização. Só então definir quais recursos entram em cada plano e publicar preços.
-6. Validar isolamento entre organizações, autenticação, billing, recuperação de backup e fluxo mobile antes de liberar registro público.
-
-## Dependências de lançamento
-
-- Domínio e remetente verificados no Cloudflare Email Service para verificação/recuperação de conta.
-- Conta Stripe da Volup AI, produtos e preços aprovados, e endpoint/webhook configurado para o Worker.
-- Definição dos limites gratuitos, preços, assentos e ações após falha de pagamento.
-- Textos de privacidade, termos, retenção e suporte ao titular adequados ao uso dos dados comerciais.
+- Configurar e validar um remetente de e-mail transacional para confirmação, recuperação de senha e convites. O domínio genérico de Worker não fornece esse remetente.
+- Ativar e validar Stripe em modo de teste e produção, com produtos, preço, webhooks, entitlements e regras para falha de pagamento.
+- Migrar as demais ferramentas para armazenamento por organização, com exportação/importação explícita e auditoria.
+- Definir retenção, exclusão de conta, exportação, textos de privacidade/termos e suporte ao titular.
+- Revalidar fluxo mobile, recuperação de backup e limites de conta antes de anunciar disponibilidade geral.
 
 ## Referências técnicas
 
 - [Better Auth para Cloudflare](https://better-auth.com/docs/guides/cloudflare)
 - [Suporte nativo a D1 no Better Auth](https://better-auth.com/blog/1-5)
 - [Plugin Stripe do Better Auth](https://better-auth.com/docs/plugins/stripe)
-- [Envio de e-mail por binding do Worker](https://developers.cloudflare.com/email-service/api/send-emails/workers-api/)
-- [Bindings do Cloudflare Email Service](https://developers.cloudflare.com/email-service/configuration/send-bindings/)
+- [Cloudflare Email Sending](https://developers.cloudflare.com/email-service/api/send-emails/workers-api/)
+- [Bindings de envio de e-mail](https://developers.cloudflare.com/email-service/configuration/send-bindings/)

@@ -1,3 +1,3 @@
-module volupai.com/kit-comercial
+module github.com/leonardomaia253/kitvolupai
 
 go 1.22

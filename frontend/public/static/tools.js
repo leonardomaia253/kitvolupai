@@ -2,8 +2,31 @@ const $ = (id) => document.getElementById(id);
 const say = (id, value) => { $(id).textContent = value; };
 const brl = (value) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(value) || 0);
 const readStore = (key) => { try { const value = JSON.parse(localStorage.getItem(`kit:${key}`) || '[]'); return Array.isArray(value) ? value.filter((item) => item && typeof item === 'object' && !Array.isArray(item)).slice(0, 1000) : []; } catch { return []; } };
+const storeRecordId = (item) => String(item?.id || item?.cnpj || item?.code || '');
 const writeStore = (key, value) => {
-  try { localStorage.setItem(`kit:${key}`, JSON.stringify(value)); return true; }
+  try {
+    const now = new Date().toISOString(), before = readStore(key), beforeById = new Map(before.map((item) => [storeRecordId(item), item]));
+    const stored = Array.isArray(value) ? value.map((item) => {
+      if (!item || typeof item !== 'object') return item;
+      const previous = beforeById.get(storeRecordId(item));
+      const original = Object.fromEntries(Object.entries(item).filter(([name]) => name !== 'updatedAt'));
+      const previousOriginal = previous && Object.fromEntries(Object.entries(previous).filter(([name]) => name !== 'updatedAt'));
+      return { ...item, updatedAt: previous && JSON.stringify(original) === JSON.stringify(previousOriginal) ? (previous.updatedAt || now) : now };
+    }) : value;
+    const afterIds = new Set(Array.isArray(stored) ? stored.map(storeRecordId) : []);
+    const changes = Array.isArray(stored) ? stored.filter((item) => {
+      const previous = beforeById.get(storeRecordId(item));
+      return !previous || previous.updatedAt !== item.updatedAt;
+    }).map((record) => ({ id: storeRecordId(record), record, updatedAt: record.updatedAt })) : [];
+    const tombstones = (() => { try { return JSON.parse(localStorage.getItem(`kit:tombstones:${key}`) || '{}'); } catch { return {}; } })();
+    const deletedIds = before.filter((item) => !afterIds.has(storeRecordId(item))).map((item) => ({ id: storeRecordId(item), updatedAt: now }));
+    for (const deleted of deletedIds) tombstones[deleted.id] = deleted.updatedAt;
+    for (const record of stored || []) delete tombstones[storeRecordId(record)];
+    localStorage.setItem(`kit:tombstones:${key}`, JSON.stringify(tombstones));
+    localStorage.setItem(`kit:${key}`, JSON.stringify(stored));
+    if (!window.kitSyncSuspended) window.kitSyncStore?.(key, { changes, deletedIds });
+    return true;
+  }
   catch { const status = $('backup-status'); if (status) status.textContent = 'Não foi possível salvar. Exporte os dados e libere espaço neste navegador.'; return false; }
 };
 const todayISO = () => new Date().toISOString().slice(0, 10);
@@ -713,7 +736,7 @@ $('cal-create').addEventListener('click', () => {
   const end = new Date(begin.getTime() + duration * 60000), stamp = (d) => d.toISOString().replaceAll('-', '').replaceAll(':', '').replace(/\.\d{3}Z$/, 'Z');
   const summary = `Demonstração · ${client}${contact ? ` · ${contact}` : ''}`;
   const details = `${description || 'Demonstração comercial'}\nResponsável: ${owner}${contact ? `\nContato: ${contact}` : ''}`;
-  const lines = ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Volup AI//Kit Comercial//PT-BR','CALSCALE:GREGORIAN','METHOD:PUBLISH','BEGIN:VEVENT',`UID:${crypto.randomUUID()}@volupai.com`,`DTSTAMP:${stamp(new Date())}`,`DTSTART:${stamp(begin)}`,`DTEND:${stamp(end)}`,`SUMMARY:${icsEscape(summary)}`,`DESCRIPTION:${icsEscape(details)}`];
+  const lines = ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Volup AI//Kit Comercial//PT-BR','CALSCALE:GREGORIAN','METHOD:PUBLISH','BEGIN:VEVENT',`UID:${crypto.randomUUID()}@kitvolupai.volup-gerencia.workers.dev`,`DTSTAMP:${stamp(new Date())}`,`DTSTART:${stamp(begin)}`,`DTEND:${stamp(end)}`,`SUMMARY:${icsEscape(summary)}`,`DESCRIPTION:${icsEscape(details)}`];
   if (email) lines.push(`ATTENDEE;CN=${icsEscape(contact || email)};RSVP=TRUE:mailto:${email}`);
   lines.push('END:VEVENT','END:VCALENDAR');
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([lines.join('\r\n')], { type: 'text/calendar;charset=utf-8' })); a.download = 'demonstracao.ics'; a.click(); window.setTimeout(() => URL.revokeObjectURL(a.href), 1000);

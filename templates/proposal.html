@@ -18,7 +18,7 @@
     </section>
     {{if .Proposal.Terms}}<section class="doc-section"><p class="label-small">CONDIÇÕES COMERCIAIS</p><p class="doc-copy">{{.Proposal.Terms}}</p></section>{{end}}
     <section class="validity"><span>PROPOSTA VÁLIDA ATÉ</span><strong>{{date .Proposal.ValidUntil}}</strong></section>
-    <footer class="doc-footer"><a class="doc-brand" href="https://volupai.com" aria-label="Volup AI"><img src="/static/volup-logo-cropped.png" alt="Volup AI"></a><span>{{.Proposal.Seller}}</span><span>{{.Proposal.Number}}</span></footer>
+    <footer class="doc-footer"><span class="doc-brand"><img src="/static/volup-logo-cropped.png" alt="Volup AI"></span><span>{{.Proposal.Seller}}</span><span>{{.Proposal.Number}}</span></footer>
   </article>
   <script src="/static/proposal-document.js" defer></script>
 </body>

@@ -3,13 +3,22 @@
   "name": "kitvolupai",
   "main": "worker.mjs",
   "compatibility_date": "2026-12-12",
-  "compatibility_flags": [],
+  "compatibility_flags": ["nodejs_compat"],
+  "vars": {
+    "APP_ORIGIN": "https://kitvolupai.volup-gerencia.workers.dev"
+  },
   "d1_databases": [
     {
       "binding": "LINKS",
       "database_name": "kitvolupai-links",
       "database_id": "814ec440-a2c2-4e39-aaec-cbf5c9239527",
       "migrations_dir": "./migrations"
+    },
+    {
+      "binding": "APP",
+      "database_name": "kitvolupai-app",
+      "database_id": "919f43db-5bd1-4103-ad32-0e951f04dd20",
+      "migrations_dir": "./migrations-app"
     }
   ]
 }
