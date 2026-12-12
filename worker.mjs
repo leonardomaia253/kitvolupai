@@ -1,3 +1,5 @@
+import { assets as bundledAssets } from "./.worker-assets.mjs";
+
 const encoder = new TextEncoder();
 const memory = new Map();
 const windows = new Map();
@@ -83,22 +85,68 @@ function error(message, status) {
   return new Response(message, { status, headers: { "Content-Type": "text/plain; charset=utf-8" } });
 }
 
+function bundledAssetResponse(request) {
+  const url = new URL(request.url);
+  let path = decodeURIComponent(url.pathname);
+  if (path === "/") path = "/index.html";
+  else if (!path.split("/").at(-1).includes(".")) path += "/index.html";
+  const asset = bundledAssets[path];
+  if (!asset) return new Response("Not Found", { status: 404 });
+  const bytes = Uint8Array.from(atob(asset.data), character => character.charCodeAt(0));
+  const headers = new Headers({ "Content-Type": asset.contentType });
+  if (path.endsWith(".html")) headers.set("Cache-Control", "public, max-age=300");
+  else headers.set("Cache-Control", "public, max-age=3600");
+  return new Response(request.method === "HEAD" ? null : bytes, { headers });
+}
+
 function enc(value) {
   return String(value).replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&#34;", "'": "&#39;" })[ch]);
 }
 
-async function cnpj(request, url) {
+async function cnpj(request, url, env) {
   if (!allow(request, "cnpj", 30, 3600000)) return error("Limite de consultas atingido. Tente novamente mais tarde.", 429);
   const value = url.pathname.slice("/api/cnpj/".length).trim().toUpperCase();
   if (!/^[A-Z0-9]{14}$/.test(value)) return error("CNPJ inválido.", 400);
   try {
-    const response = await fetch(`https://brasilapi.com.br/api/cnpj/v1/${value}`, { signal: AbortSignal.timeout(8000), redirect: "error" });
-    if (!response.ok) return error("CNPJ não encontrado ou serviço temporariamente indisponível.", 502);
-    const body = await response.text();
-    if (body.length > 1048576) return error("Resposta inválida do serviço de consulta.", 502);
-    JSON.parse(body);
-    return new Response(body, { headers: headersFor(request, "application/json; charset=utf-8") });
-  } catch { return error("Não foi possível consultar a BrasilAPI agora.", 502); }
+    const response = await fetch(`https://brasilapi.com.br/api/cnpj/v1/${value}`, { signal: AbortSignal.timeout(8000), redirect: "manual" }).catch(() => null);
+    if (response?.ok) {
+      const body = await response.text();
+      if (body.length > 1048576) return error("Resposta inválida do serviço de consulta.", 502);
+      JSON.parse(body);
+      return new Response(body, { headers: headersFor(request, "application/json; charset=utf-8") });
+    }
+
+    // BrasilAPI can refuse requests originating from serverless egress IPs.
+    // Keep the public CNPJ.ws quota below three requests per minute per egress IP.
+    if (env.LINKS) {
+      const bucket = Math.floor(Date.now() / 60000);
+      await env.LINKS.prepare("DELETE FROM cnpj_fallback_limits WHERE minute_bucket < ?").bind(bucket - 1).run();
+      const slot = await env.LINKS.prepare("INSERT INTO cnpj_fallback_limits (minute_bucket, hits) VALUES (?, 1) ON CONFLICT(minute_bucket) DO UPDATE SET hits = hits + 1 WHERE hits < 3 RETURNING hits").bind(bucket).first();
+      if (!slot) return error("Consulta temporariamente limitada. Aguarde um minuto e tente novamente.", 429);
+    }
+    const fallback = await fetch(`https://publica.cnpj.ws/cnpj/${value}`, { signal: AbortSignal.timeout(8000), redirect: "manual" });
+    if (!fallback.ok) return error("CNPJ não encontrado ou serviço temporariamente indisponível.", fallback.status === 429 ? 429 : 502);
+    const raw = await fallback.text();
+    if (raw.length > 1048576) return error("Resposta inválida do serviço de consulta.", 502);
+    const company = JSON.parse(raw), establishment = company.estabelecimento || {};
+    const activity = establishment.atividade_principal || {};
+    const address = [establishment.logradouro, establishment.numero, establishment.complemento, establishment.bairro].filter(Boolean).join(", ");
+    const data = {
+      razao_social: company.razao_social || "",
+      nome_fantasia: establishment.nome_fantasia || "",
+      descricao_situacao_cadastral: establishment.situacao_cadastral || "",
+      cnae_fiscal_descricao: activity.descricao || "",
+      logradouro: address,
+      municipio: establishment.cidade?.nome || establishment.municipio?.nome || "",
+      uf: establishment.estado?.sigla || "",
+      cep: establishment.cep || "",
+      email: establishment.email || "",
+    };
+    return new Response(JSON.stringify(data), { headers: headersFor(request, "application/json; charset=utf-8") });
+  } catch (cause) {
+    console.warn("CNPJ provider request failed:", cause?.name || "Error", cause?.message || "unknown error");
+    return error("Não foi possível consultar os serviços de CNPJ agora.", 502);
+  }
 }
 
 async function createLink(request, env, url) {
@@ -160,7 +208,7 @@ export default {
     const url = new URL(request.url);
     try {
       if (url.pathname.startsWith("/api/cnpj/") && request.method === "GET") {
-        const response = await cnpj(request, url);
+        const response = await cnpj(request, url, env);
         const headers = new Headers(response.headers);
         for (const [key, value] of Object.entries(headersFor(request, headers.get("Content-Type") || "text/plain; charset=utf-8"))) headers.set(key, value);
         return new Response(response.body, { status: response.status, headers });
@@ -186,15 +234,13 @@ export default {
         if (!safeSameOrigin(request, url)) return error("Origem da requisição inválida.", 403);
         const type = request.headers.get("Content-Type") || "";
         if (!type.startsWith("application/x-www-form-urlencoded") && !type.startsWith("multipart/form-data;")) return error("Formato de formulário inválido.", 415);
+        const formRequest = type.startsWith("multipart/form-data;") ? request.clone() : null;
         const raw = await request.text();
         if (raw.length > 1048576) return error("Formulário muito grande.", 413);
         try {
           let form;
-          if (type.startsWith("multipart/form-data;")) {
-            const boundary = type.match(/boundary=(?:"([^"]+)"|([^;]+))/i);
-            if (!boundary) throw new Error("Formato de formulário inválido.");
-            form = await new Response(raw, { headers: { "Content-Type": `${type.slice(0, type.indexOf(";"))}; boundary=${(boundary[1] || boundary[2]).trim()}` } }).formData();
-          } else form = new URLSearchParams(raw);
+          if (formRequest) form = await formRequest.formData();
+          else form = new URLSearchParams(raw);
           const p = proposalData(form);
           return new Response(proposalHtml(p), { headers: { ...headersFor(request, "text/html; charset=utf-8"), "Content-Disposition": `inline; filename=proposta-${p.number}.html` } });
         } catch (e) {
@@ -206,7 +252,7 @@ export default {
         }
       }
       if (request.method !== "GET" && request.method !== "HEAD") return error("Método não permitido.", 405);
-      const asset = await env.ASSETS.fetch(request);
+      const asset = env.ASSETS ? await env.ASSETS.fetch(request) : bundledAssetResponse(request);
       const headers = new Headers(asset.headers);
       for (const [key, value] of Object.entries(headersFor(request, headers.get("Content-Type") || "application/octet-stream"))) headers.set(key, value);
       return new Response(asset.body, { status: asset.status, statusText: asset.statusText, headers });

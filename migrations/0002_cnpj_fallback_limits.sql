@@ -1,0 +1,4 @@
+CREATE TABLE IF NOT EXISTS cnpj_fallback_limits (
+  minute_bucket INTEGER PRIMARY KEY NOT NULL,
+  hits INTEGER NOT NULL CHECK (hits BETWEEN 1 AND 3)
+);

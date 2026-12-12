@@ -2,7 +2,7 @@
 
 Kit comercial open source desenvolvido pela Volup AI. Gere propostas profissionais e use ferramentas rápidas para apoiar o trabalho de vendas.
 
-O aplicativo roda localmente em Go com a biblioteca padrão e pode ser publicado como um Cloudflare Worker. Em produção, os links rastreáveis podem ser persistidos no Cloudflare D1. A consulta de CNPJ é a única função que envia uma consulta a um serviço externo (BrasilAPI).
+O aplicativo roda localmente em Go com a biblioteca padrão e pode ser publicado como um Cloudflare Worker. Em produção, os links rastreáveis são persistidos no Cloudflare D1. A consulta de CNPJ envia a consulta à BrasilAPI e usa a API pública CNPJ.ws como fallback; essa API de contingência permite até três consultas por minuto por IP.
 
 O **Kit Comercial** (`/ferramentas`) reúne 14 utilitários para tarefas frequentes de vendas. Saiba mais sobre a Volup AI em [volupai.com](https://volupai.com).
 
@@ -43,7 +43,7 @@ Os totais são calculados no servidor. Desconto é aplicado ao subtotal e o impo
 Abra [http://localhost:8080/ferramentas](http://localhost:8080/ferramentas) para acessar:
 
 - Calculadora de preços, desconto, margem estimada e limite de aprovação.
-- Consulta de CNPJ via [BrasilAPI](https://brasilapi.com.br/docs#tag/CNPJ/paths/~1cnpj~1v1~1%7Bcnpj%7D/get). O número consultado é enviado ao serviço externo.
+- Consulta de CNPJ via [BrasilAPI](https://brasilapi.com.br/docs#tag/CNPJ/paths/~1cnpj~1v1~1%7Bcnpj%7D/get), com fallback pela API pública do [CNPJ.ws](https://docs.cnpj.ws/referencia-de-api/api-publica). O número consultado é enviado ao serviço externo.
 - Qualificador de leads com critérios de fit, urgência, decisor e orçamento.
 - Limpeza de CSV: remove linhas vazias e e-mails duplicados e permite baixar o resultado. Arquivos `.xlsx` não são suportados.
 - Lembretes de follow-up e monitoramento de propostas paradas, salvos no armazenamento local do navegador.
@@ -72,15 +72,15 @@ git push -u origin main
 
 ## Publicar na Cloudflare Workers
 
-O projeto usa Cloudflare Workers com Workers Static Assets para entregar o Astro e executar as rotas do aplicativo. Links curtos são persistidos em D1.
+O projeto usa Cloudflare Workers para executar as rotas do aplicativo e entregar o Astro. O comando de deploy gera um módulo com os arquivos estáticos antes de publicar. Links curtos são persistidos em D1.
 
 1. Instale as dependências com `npm install`.
 2. Autentique a CLI com `npx wrangler login`.
-3. Crie um banco D1 chamado `kitvolupai-links` e substitua `SET_AFTER_CREATE` em `wrangler.jsonc` pelo ID retornado.
+3. O binding D1 `kitvolupai-links` já está configurado no `wrangler.jsonc`; para um banco próprio, substitua o ID.
 4. Aplique o schema com `npx wrangler d1 migrations apply kitvolupai-links --remote`.
-5. Publique com `npm run deploy`.
+5. Publique com `npm run deploy` (Wrangler 4.105.0).
 
-O Worker ficará em `https://kitvolupai.<subdomínio-workers>.workers.dev`. `worker.mjs` mantém fallback efêmero em memória se o binding D1 não estiver configurado.
+O Worker público desta implantação está em [https://kitvolupai.volup-gerencia.workers.dev](https://kitvolupai.volup-gerencia.workers.dev). Em desenvolvimento sem o binding D1, `worker.mjs` mantém links temporários em memória.
 
 ## Licença
 

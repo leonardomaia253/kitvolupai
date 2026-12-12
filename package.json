@@ -10,11 +10,10 @@
     "dev": "astro dev",
     "build": "astro build",
     "preview": "astro preview",
-    "deploy": "npm run build && wrangler deploy",
-    "cf:dev": "npm run build && wrangler dev"
+    "deploy": "npm run build && node scripts/embed-worker-assets.mjs && npx wrangler@4.105.0 deploy",
+    "cf:dev": "npm run build && node scripts/embed-worker-assets.mjs && npx wrangler@4.105.0 dev"
   },
   "devDependencies": {
-    "astro": "7.4.6",
-    "wrangler": "4.105.0"
+    "astro": "7.4.6"
   }
 }

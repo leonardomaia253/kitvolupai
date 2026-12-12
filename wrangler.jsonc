@@ -4,17 +4,11 @@
   "main": "worker.mjs",
   "compatibility_date": "2026-12-12",
   "compatibility_flags": [],
-  "assets": {
-    "directory": "./frontend/dist",
-    "binding": "ASSETS",
-    "not_found_handling": "404-page",
-    "run_worker_first": true
-  },
   "d1_databases": [
     {
       "binding": "LINKS",
       "database_name": "kitvolupai-links",
-      "database_id": "SET_AFTER_CREATE",
+      "database_id": "814ec440-a2c2-4e39-aaec-cbf5c9239527",
       "migrations_dir": "./migrations"
     }
   ]

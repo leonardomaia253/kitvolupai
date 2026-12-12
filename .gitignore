@@ -3,5 +3,6 @@
 /node_modules/
 /frontend/dist/
 /.astro/
+/.worker-assets.mjs
 .DS_Store
 Thumbs.db
