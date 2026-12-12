@@ -17,6 +17,7 @@
     "PLATFORM_ADMIN_EMAIL": "leonardomaia253@gmail.com"
   },
   "ai": { "binding": "AI" },
+  "send_email": [{ "name": "EMAIL" }],
   "d1_databases": [
     {
       "binding": "LINKS",

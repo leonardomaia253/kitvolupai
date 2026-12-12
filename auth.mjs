@@ -6,12 +6,9 @@ import { passkey } from "@better-auth/passkey";
 export const APP_ORIGIN = "https://kitvolupai.volup-gerencia.workers.dev";
 
 async function sendAccountEmail(env, { to, subject, text }) {
-  if (!env.RESEND_API_KEY || !env.AUTH_EMAIL_FROM) throw new Error("Account email is not configured.");
-  const response = await fetch("https://api.resend.com/emails", {
-    method: "POST", headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ from: env.AUTH_EMAIL_FROM, to: [to], subject, text }), signal: AbortSignal.timeout(10000), redirect: "error",
-  });
-  if (!response.ok) throw new Error("Account email delivery failed.");
+  if (!env.EMAIL || !env.AUTH_EMAIL_FROM) throw new Error("Cloudflare Email Service is not configured.");
+  const html = `<main style="font-family:Arial,sans-serif;line-height:1.6;max-width:600px;margin:auto"><p>${text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replace(/(https:\/\/[^\s]+)/g, '<a href="$1">Abrir link seguro</a>').replaceAll("\n", "<br>")}</p><p>Kit Comercial</p></main>`;
+  await env.EMAIL.send({ to, from: env.AUTH_EMAIL_FROM, subject, text, html });
 }
 
 export function createAuth(env) {
@@ -21,7 +18,7 @@ export function createAuth(env) {
   }
   const appOrigin = configuredOrigin.origin;
   const relyingPartyId = configuredOrigin.hostname;
-  const accountEmailConfigured = Boolean(env.RESEND_API_KEY && env.AUTH_EMAIL_FROM);
+  const accountEmailConfigured = Boolean(env.EMAIL && env.AUTH_EMAIL_FROM);
   const plugins = [
     organization({ allowUserToCreateOrganization: true, requireEmailVerificationOnInvitation: true }),
     passkey({

@@ -157,7 +157,7 @@ async function workspaceApi(request, env, url) {
     const billingEnabled = billingConfigured(env, billingMode);
     const platformAdmin = String(current.user.email || "").toLowerCase() === String(env.PLATFORM_ADMIN_EMAIL || "").toLowerCase();
     const legalAccepted = await hasCurrentLegalAcceptance(env, current.user.id);
-    return noStoreJson({ user: { id: current.user.id, name: current.user.name, email: current.user.email }, organizations, billingEnabled, billingMode, platformAdmin, accountEmailEnabled: Boolean(env.RESEND_API_KEY && env.AUTH_EMAIL_FROM), legalAccepted, termsVersion: TERMS_VERSION, privacyVersion: PRIVACY_VERSION });
+    return noStoreJson({ user: { id: current.user.id, name: current.user.name, email: current.user.email }, organizations, billingEnabled, billingMode, platformAdmin, accountEmailEnabled: Boolean(env.EMAIL && env.AUTH_EMAIL_FROM), legalAccepted, termsVersion: TERMS_VERSION, privacyVersion: PRIVACY_VERSION });
   }
 
   if (url.pathname !== "/api/workspace/data" || !["GET", "PUT"].includes(request.method)) return error("Método não permitido.", 405);
