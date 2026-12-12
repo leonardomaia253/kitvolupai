@@ -17,6 +17,22 @@ if (status && loadButton && sendButton) {
   const getLegacyTombstones = (key) => parseTombstones(localStorage.getItem(`kit:tombstones:${key}`));
   const idOf = (row) => String(row?.id || row?.cnpj || row?.code || "");
   const setState = (key, rows, tombstones = {}) => { localStorage.setItem(dataKey(key), JSON.stringify(rows)); localStorage.setItem(tombstoneKey(key), JSON.stringify(tombstones)); };
+  async function fetchOrganizationData() {
+    const stores = Object.fromEntries(collections.map((key) => [key, []]));
+    let cursor = null, initialized = false, pages = 0;
+    do {
+      const params = new URLSearchParams({ organizationId });
+      if (cursor) params.set("cursor", cursor);
+      const response = await fetch(`/api/workspace/data?${params}`, { credentials: "same-origin", cache: "no-store" });
+      if (!response.ok) throw new Error("Não foi possível carregar os dados da organização.");
+      const page = await response.json();
+      initialized = page.initialized;
+      for (const key of collections) stores[key].push(...(page.stores?.[key] || []));
+      cursor = page.nextCursor || null;
+      if (++pages > 1000) throw new Error("O espaço contém dados demais para carregar de uma vez. Exporte-os por organização e contate o suporte.");
+    } while (cursor);
+    return { initialized, stores };
+  }
   const hasLocalData = () => collections.some((key) => getLocal(key).length || Object.keys(getTombstones(key)).length || getLegacy(key).length || Object.keys(getLegacyTombstones(key)).length);
   const collectForImport = (key) => {
     const rows = new Map();
@@ -32,8 +48,8 @@ if (status && loadButton && sendButton) {
     if (!organizationId || sessionStorage.getItem(syncKey(organizationId)) !== "2") return;
     try {
       const response = await fetch("/api/workspace/data", { method: "PUT", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ organizationId, stores: { [key]: { changes: diff.changes, deletedIds: diff.deletedIds } } }) });
-      if (!response.ok) throw new Error("Falha ao sincronizar com a organização.");
-    } catch { const backupStatus = document.getElementById("backup-status"); if (backupStatus) backupStatus.textContent = "A sincronização falhou. Seus dados continuam neste navegador; mantenha um backup."; }
+      if (!response.ok) throw new Error((await response.text()) || "Falha ao sincronizar com a organização.");
+    } catch (error) { const backupStatus = document.getElementById("backup-status"); if (backupStatus) backupStatus.textContent = `${error.message || "A sincronização falhou."} Seus dados continuam neste navegador; mantenha um backup.`; }
   };
   window.kitSyncSuspended = false;
   window.kitSyncStore = (key, diff) => {
@@ -80,9 +96,7 @@ if (status && loadButton && sendButton) {
   }
 
   async function pullAndMerge() {
-    const result = await fetch(`/api/workspace/data?organizationId=${encodeURIComponent(organizationId)}`, { credentials: "same-origin", cache: "no-store" });
-    if (!result.ok) throw new Error("Não foi possível carregar os dados da organização.");
-    const remote = await result.json();
+    const remote = await fetchOrganizationData();
     if (!remote.initialized) {
       sessionStorage.setItem(syncKey(organizationId), "2");
       const response = await fetch("/api/workspace/data", { method: "PUT", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ organizationId, stores: Object.fromEntries(collections.map((key) => [key, { changes: getLocal(key).map((record) => ({ id: idOf(record), record, updatedAt: record.updatedAt || new Date().toISOString() })), deletedIds: Object.entries(getTombstones(key)).map(([id, updatedAt]) => ({ id, updatedAt })) }])) }) });
@@ -119,9 +133,7 @@ if (status && loadButton && sendButton) {
 
   async function loadOrganization() {
     if (!confirm("Os dados locais deste navegador serão substituídos pelos dados compartilhados da organização. Baixe um backup antes se quiser guardá-los.")) return;
-    const result = await fetch(`/api/workspace/data?organizationId=${encodeURIComponent(organizationId)}`, { credentials: "same-origin", cache: "no-store" });
-    if (!result.ok) throw new Error("Não foi possível carregar os dados da organização.");
-    const remote = await result.json();
+    const remote = await fetchOrganizationData();
     window.kitSyncSuspended = true;
     for (const key of collections) {
       const rows = [], tombstones = {};
@@ -170,10 +182,9 @@ if (status && loadButton && sendButton) {
         location.reload(); return;
       }
       sessionStorage.setItem("kit:active-organization", organizationId);
-      const result = await fetch(`/api/workspace/data?organizationId=${encodeURIComponent(organizationId)}`, { credentials: "same-origin", cache: "no-store" });
-      if (!result.ok) throw new Error("Não foi possível acessar os dados desta organização.");
+      const result = await fetchOrganizationData();
       document.documentElement.classList.remove("workspace-auth-pending");
-      const remote = await result.json();
+      const remote = result;
       const syncedHere = sessionStorage.getItem(syncKey(organizationId)) === "2";
       const localExists = hasLocalData();
       if (!syncedHere && localExists) {

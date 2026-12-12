@@ -129,10 +129,22 @@
       if (!organizationId) return message("Selecione uma organização antes de exportar os dados.", true);
       button.disabled = true; message("Preparando a exportação…");
       try {
-        const response = await fetch(`/api/workspace/data?organizationId=${encodeURIComponent(organizationId)}`, { credentials: "same-origin", cache: "no-store" });
-        if (!response.ok) throw new Error(response.status === 403 ? "Sua conta não tem acesso a esta organização." : "Não foi possível carregar os dados da organização.");
-        const data = await response.json(), organization = workspace.organizations.find((item) => item.id === organizationId);
-        const exported = { format: "kitvolupai-workspace-export", version: 1, exportedAt: new Date().toISOString(), organization: { id: organization.id, name: organization.name }, initialized: data.initialized, stores: data.stores };
+        const organization = workspace.organizations.find((item) => item.id === organizationId);
+        if (!organization) throw new Error("A organização selecionada não está disponível na sua conta.");
+        const stores = Object.fromEntries(["companies", "followups", "goal-scenarios", "leads", "stale"].map((key) => [key, []]));
+        const encoder = new TextEncoder(); let cursor = null, initialized = false, pages = 0, downloadedBytes = 0;
+        do {
+          const params = new URLSearchParams({ organizationId }); if (cursor) params.set("cursor", cursor);
+          const response = await fetch(`/api/workspace/data?${params}`, { credentials: "same-origin", cache: "no-store" });
+          if (!response.ok) throw new Error(response.status === 403 ? "Sua conta não tem acesso a esta organização." : "Não foi possível carregar os dados da organização.");
+          const page = await response.json(); initialized = page.initialized;
+          downloadedBytes += encoder.encode(JSON.stringify(page.stores)).length;
+          if (downloadedBytes > 50 * 1024 * 1024) throw new Error("A exportação excede 50 MB. Remova dados antigos e tente novamente.");
+          for (const key of Object.keys(stores)) stores[key].push(...(page.stores?.[key] || []));
+          cursor = page.nextCursor || null;
+          if (++pages > 1000) throw new Error("A exportação ultrapassou o limite de páginas. Contate o suporte para receber os dados.");
+        } while (cursor);
+        const exported = { format: "kitvolupai-workspace-export", version: 1, exportedAt: new Date().toISOString(), organization: { id: organization.id, name: organization.name }, initialized, stores };
         const blob = new Blob([JSON.stringify(exported, null, 2)], { type: "application/json" });
         if (blob.size > 50 * 1024 * 1024) throw new Error("A exportação excede 50 MB. Remova dados antigos e tente novamente.");
         const link = document.createElement("a"), objectUrl = URL.createObjectURL(blob);

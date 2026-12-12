@@ -164,16 +164,32 @@ async function workspaceApi(request, env, url) {
   if (!member) return noStoreJson({ error: "Você não tem acesso a esta organização." }, 403);
 
   if (request.method === "GET") {
+    const cursorToken = url.searchParams.get("cursor");
+    let cursorCollection = "", cursorRecordId = "";
+    if (cursorToken) {
+      try {
+        if (cursorToken.length > 256) throw new Error();
+        const base64 = cursorToken.replace(/-/g, "+").replace(/_/g, "/");
+        const decoded = JSON.parse(atob(base64 + "=".repeat((4 - base64.length % 4) % 4)));
+        if (!Array.isArray(decoded) || decoded.length !== 2 || !workspaceCollections.has(decoded[0]) || typeof decoded[1] !== "string" || !/^[A-Za-z0-9_-]{1,120}$/.test(decoded[1])) throw new Error();
+        [cursorCollection, cursorRecordId] = decoded;
+      } catch { return error("Cursor de leitura inválido.", 400); }
+    }
+    const pageSize = 250;
     const { results = [] } = await env.APP.prepare(
-      "SELECT collection, record_id, payload, updated_at, deleted FROM commercial_record WHERE organization_id = ? ORDER BY collection, updated_at DESC LIMIT 5000",
-    ).bind(member.id).all();
+      "SELECT collection, record_id, payload, updated_at, deleted FROM commercial_record WHERE organization_id = ? AND (collection > ? OR (collection = ? AND record_id > ?)) ORDER BY collection, record_id LIMIT ?",
+    ).bind(member.id, cursorCollection, cursorCollection, cursorRecordId, pageSize + 1).all();
+    const hasMore = results.length > pageSize;
+    const page = hasMore ? results.slice(0, pageSize) : results;
     const stores = Object.fromEntries([...workspaceCollections].map(key => [key, []]));
-    for (const row of results) {
-      if (!workspaceCollections.has(row.collection) || stores[row.collection].length >= 1000) continue;
+    for (const row of page) {
+      if (!workspaceCollections.has(row.collection)) continue;
       try { stores[row.collection].push({ id: row.record_id, record: JSON.parse(row.payload), updatedAt: row.updated_at, deleted: Boolean(row.deleted) }); } catch { /* Ignore a corrupt row without exposing SQL details. */ }
     }
     const state = await env.APP.prepare("SELECT initialized FROM workspace_state WHERE organization_id = ?").bind(member.id).first();
-    return noStoreJson({ organizationId: member.id, initialized: Boolean(state?.initialized), stores });
+    const last = page.at(-1);
+    const nextCursor = hasMore && last ? btoa(JSON.stringify([last.collection, last.record_id])).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "") : null;
+    return noStoreJson({ organizationId: member.id, initialized: Boolean(state?.initialized), stores, nextCursor });
   }
 
   const entries = Object.entries(payload.stores);
@@ -395,6 +411,7 @@ export default {
       for (const [key, value] of Object.entries(headersFor(request, headers.get("Content-Type") || "application/octet-stream"))) headers.set(key, value);
       return new Response(asset.body, { status: asset.status, statusText: asset.statusText, headers });
     } catch (e) {
+      if (String(e?.message || e).includes("MAX_ACTIVE_RECORDS_PER_COLLECTION")) return error("Cada ferramenta pode manter até 1.000 registros ativos por organização. Exclua ou arquive registros antes de adicionar outros.", 409);
       console.error("Worker request failed:", e);
       return error("Erro interno do serviço.", 500);
     }

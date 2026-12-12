@@ -7,7 +7,7 @@
 - Better Auth oferece cadastro, login por senha, passkeys e sessões seguras. Os cadastros não exigem confirmação de e-mail porque não há um remetente transacional configurado. Isso também significa que a recuperação por e-mail não está disponível.
 - Convites de organização exigem e-mail verificado para serem aceitos. Como ainda não há remetente, a entrada de novos membros por convite permanece desativada com segurança.
 - Os limites de login usam operações atômicas em D1, sem contador local em memória.
-- A sincronização multi-organização está ativa para empresas, follow-ups, cenários de metas, leads e propostas paradas. O usuário escolhe explicitamente entre carregar o workspace ou mesclar seus dados locais.
+- A sincronização multi-organização está ativa para empresas, follow-ups, cenários de metas, leads e propostas paradas. O usuário escolhe explicitamente entre carregar o workspace ou mesclar seus dados locais. Leituras são paginadas para propagar todos os registros e marcadores de exclusão; o D1 limita cada coleção a 1.000 registros ativos por organização.
 - Links rastreáveis e cliques também são compartilhados com o workspace ativo. Visitantes sem sessão autenticada continuam com uma lista separada pelo cookie do navegador.
 - Limites de requisição de CNPJ e criação de links são persistidos em D1 com atualização atômica; a cota da API de fallback de CNPJ também fica centralizada em D1.
 - A API confere a sessão e a associação ao workspace no servidor. Um teste de produção com duas contas descartáveis confirmou gravação, leitura e rejeição de acesso entre organizações; os dados de teste foram removidos.
@@ -27,6 +27,7 @@
 - `kitvolupai-links` continua isolado para links curtos.
 - `kitvolupai-app` guarda identidade e dados comerciais. A migração do app fica em `migrations-app/`; as migrações de links ficam em `migrations/`.
 - Cada registro sincronizado tem identificador e data de atualização. Exclusões usam tombstones; alterações concorrentes são mescladas por registro e não apagam o workspace inteiro.
+- O endpoint autenticado pagina por coleção e identificador; a sincronização e a exportação percorrem todas as páginas. Marcadores de exclusão não são descartados pelo limite de página.
 - A sincronização atual cobre apenas cinco coleções. Propostas, materiais, notas e outras ferramentas que ainda dependem do armazenamento do navegador precisam de migração de dados própria antes de serem tratadas como persistentes na conta.
 - Arquivos e planilhas não são enviados automaticamente para D1 ou R2.
 
