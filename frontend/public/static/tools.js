@@ -694,9 +694,10 @@ async function refreshLinks() {
     const response = await fetch('/api/links', { cache: 'no-store' });
     if (!response.ok) { say('short-result', 'Os links não puderam ser carregados. Tente novamente.'); return; }
     const items = await response.json();
+    const scope = response.headers.get('X-Link-Scope') === 'workspace' ? 'desta organização' : 'deste navegador';
     const clicks = items.reduce((sum, item) => sum + (Number(item.clicks) || 0), 0);
-    say('short-stats', `${items.length} links desta sessão · ${clicks} cliques registrados`);
-    $('short-result').innerHTML = items.length ? items.map((x) => `<div class="saved-row"><span><a href="/r/${encodeURIComponent(x.code)}" target="_blank" rel="noopener noreferrer">${location.origin}/r/${esc(x.code)}</a><small>${esc(x.url)} · ${Number(x.clicks) || 0} cliques</small></span><button class="text-button" data-copy-link="${esc(x.code)}">Copiar</button></div>`).join('') : 'Os links criados aparecem aqui e são privados para este navegador.';
+    say('short-stats', `${items.length} links ${scope} · ${clicks} cliques registrados`);
+    $('short-result').innerHTML = items.length ? items.map((x) => `<div class="saved-row"><span><a href="/r/${encodeURIComponent(x.code)}" target="_blank" rel="noopener noreferrer">${location.origin}/r/${esc(x.code)}</a><small>${esc(x.url)} · ${Number(x.clicks) || 0} cliques</small></span><button class="text-button" data-copy-link="${esc(x.code)}">Copiar</button></div>`).join('') : `Os links criados aparecem aqui e ficam associados a ${scope}.`;
   } catch { say('short-result', 'Não foi possível carregar os links agora.'); }
 }
 $('short-create').addEventListener('click', async () => {

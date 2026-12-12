@@ -22,7 +22,7 @@ go run .
 
 Abra [http://localhost:8080](http://localhost:8080). Para escolher outra porta local, defina `ADDR`, por exemplo `ADDR=127.0.0.1:3000 go run .`.
 
-Por padrão, o servidor escuta somente em `127.0.0.1:8080`. Para uma implantação atrás de proxy ou em contêiner, configure explicitamente `ADDR=:8080`, HTTPS no proxy e limites de tráfego na borda. Links rastreáveis são voláteis e ficam em memória; o cookie local mantém a listagem de links separada por navegador, mas não é um sistema de autenticação.
+Por padrão, o servidor escuta somente em `127.0.0.1:8080`. Para uma implantação atrás de proxy ou em contêiner, configure explicitamente `ADDR=:8080`, HTTPS no proxy e limites de tráfego na borda. No modo local, links rastreáveis ficam em memória; na Cloudflare, D1 os persiste e os vincula ao workspace ativo quando o usuário entra na conta.
 
 O Astro gera páginas HTML estáticas em `frontend/dist`; o servidor Go local inclui essas páginas e serve as APIs de propostas, CNPJ e links. Em produção, o Worker JavaScript em `worker.mjs` serve os mesmos assets Astro e as rotas de API. Execute `pnpm run build` novamente depois de alterar o frontend.
 

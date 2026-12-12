@@ -23,6 +23,16 @@ function allow(request, key, max, windowMs) {
   return true;
 }
 
+async function allowDurable(env, request, key, max, windowMs) {
+  if (!env.LINKS) return allow(request, key, max, windowMs);
+  const now = Date.now(), id = `${key}:${clientKey(request)}`;
+  const row = await env.LINKS.prepare(
+    "INSERT INTO durable_rate_limits (key, window_start, hits) VALUES (?, ?, 1) ON CONFLICT(key) DO UPDATE SET hits = CASE WHEN excluded.window_start - durable_rate_limits.window_start >= ? THEN 1 ELSE MIN(durable_rate_limits.hits + 1, ?) END, window_start = CASE WHEN excluded.window_start - durable_rate_limits.window_start >= ? THEN excluded.window_start ELSE durable_rate_limits.window_start END RETURNING hits",
+  ).bind(id, now, windowMs, max + 1, windowMs).first();
+  if (Math.random() < 0.01) await env.LINKS.prepare("DELETE FROM durable_rate_limits WHERE window_start < ?").bind(now - 86400000).run();
+  return Number(row?.hits || 0) <= max;
+}
+
 function owner(request) {
   const value = request.headers.get("Cookie")?.split(";").map(x => x.trim()).find(x => x.startsWith("kit_owner="))?.slice(10);
   if (value && /^[A-Za-z0-9_-]{24}$/.test(value)) return { value, cookie: null };
@@ -100,6 +110,18 @@ async function organizationMembership(env, organizationId, userId) {
   return env.APP.prepare(
     "SELECT o.id, o.name, o.slug, m.role FROM organization o JOIN member m ON m.organizationId = o.id WHERE o.id = ? AND m.userId = ? LIMIT 1",
   ).bind(organizationId, userId).first();
+}
+
+async function linksOwner(request, env) {
+  const cookie = request.headers.get("Cookie") || "";
+  if (env.APP && env.AUTH_SECRET && /(?:^|;\s*)(?:__Secure-)?better-auth\.session_token=/.test(cookie)) {
+    const auth = createAuth(env), current = await currentSession(auth, request);
+    const organizationId = current?.session?.activeOrganizationId;
+    if (current?.user?.id && organizationId && await organizationMembership(env, organizationId, current.user.id)) {
+      return { value: `org_${organizationId}`, cookie: null, shared: true };
+    }
+  }
+  return { ...owner(request), shared: false };
 }
 
 const workspaceCollections = new Set(["companies", "followups", "goal-scenarios", "leads", "stale"]);
@@ -210,7 +232,7 @@ function enc(value) {
 }
 
 async function cnpj(request, url, env) {
-  if (!allow(request, "cnpj", 30, 3600000)) return error("Limite de consultas atingido. Tente novamente mais tarde.", 429);
+  if (!await allowDurable(env, request, "cnpj", 30, 3600000)) return error("Limite de consultas atingido. Tente novamente mais tarde.", 429);
   const value = url.pathname.slice("/api/cnpj/".length).trim().toUpperCase();
   if (!/^[A-Z0-9]{14}$/.test(value)) return error("CNPJ inválido.", 400);
   try {
@@ -259,7 +281,7 @@ async function cnpj(request, url, env) {
 
 async function createLink(request, env, url) {
   if (!safeSameOrigin(request, url)) return error("Origem da requisição inválida.", 403);
-  if (!allow(request, "links", 20, 3600000)) return error("Limite de consultas atingido. Tente novamente mais tarde.", 429);
+  if (!await allowDurable(env, request, "links", 20, 3600000)) return error("Limite de consultas atingido. Tente novamente mais tarde.", 429);
   if (request.headers.get("Content-Type") !== "application/json") return error("Envie JSON com Content-Type application/json.", 415);
   let payload;
   try {
@@ -271,14 +293,14 @@ async function createLink(request, env, url) {
   let target;
   try { target = new URL(payload.url.trim()); } catch { return error("Use uma URL http ou https válida, sem credenciais embutidas.", 400); }
   if (payload.url.length > 2048 || !["http:", "https:"].includes(target.protocol) || !target.hostname || target.username || target.password) return error("Use uma URL http ou https válida, sem credenciais embutidas.", 400);
-  const own = owner(request);
+  const own = await linksOwner(request, env);
   const existing = await readLinks(env, own.value);
   if (existing.length >= 1000 || (!env.LINKS && memory.size >= 10000)) return error("Limite de links atingido.", 429);
   const bytes = crypto.getRandomValues(new Uint8Array(10));
   const code = [...bytes].map(x => x.toString(16).padStart(2, "0")).join("");
   const item = { code, url: target.href, clicks: 0, owner: own.value };
   await putLink(env, item);
-  return json({ code, url: item.url, clicks: 0 }, 201, cookieHeaders(own));
+  return json({ code, url: item.url, clicks: 0 }, 201, { ...cookieHeaders(own), "X-Link-Scope": own.shared ? "workspace" : "browser" });
 }
 
 function proposalData(form) {
@@ -329,8 +351,8 @@ export default {
         return new Response(response.body, { status: response.status, headers });
       }
       if (url.pathname === "/api/links" && request.method === "GET") {
-        const own = owner(request), items = (await readLinks(env, own.value)).map(({ code, url, clicks }) => ({ code, url, clicks }));
-        return json(items, 200, { ...cookieHeaders(own), "Cache-Control": "no-store", "Vary": "Cookie" });
+        const own = await linksOwner(request, env), items = (await readLinks(env, own.value)).map(({ code, url, clicks }) => ({ code, url, clicks }));
+        return json(items, 200, { ...cookieHeaders(own), "Cache-Control": "no-store", "Vary": "Cookie", "X-Link-Scope": own.shared ? "workspace" : "browser" });
       }
       if (url.pathname === "/api/links" && request.method === "POST") {
         const response = await createLink(request, env, url);
