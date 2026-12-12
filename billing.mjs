@@ -162,14 +162,32 @@ async function validSignature(raw, supplied) {
   return constantEqual(base64(new Uint8Array(sig)), supplied);
 }
 
-function addCycle(date, cycle) {
+export function addCycle(date, cycle) {
   const result = new Date(date);
-  if (cycle === "WEEKLY") result.setUTCDate(result.getUTCDate() + 7);
-  else if (cycle === "MONTHLY") result.setUTCMonth(result.getUTCMonth() + 1);
-  else if (cycle === "QUARTERLY") result.setUTCMonth(result.getUTCMonth() + 3);
-  else if (cycle === "SEMIANNUALLY") result.setUTCMonth(result.getUTCMonth() + 6);
-  else if (cycle === "ANNUALLY") result.setUTCFullYear(result.getUTCFullYear() + 1);
-  else return null;
+  if (Number.isNaN(result.getTime())) return null;
+  const normalizedCycle = String(cycle || "").toUpperCase().replace(/[-_]/g, "");
+  if (normalizedCycle === "DAILY") result.setUTCDate(result.getUTCDate() + 1);
+  else if (normalizedCycle === "WEEKLY") result.setUTCDate(result.getUTCDate() + 7);
+  else {
+    const monthOffsets = {
+      MONTHLY: 1,
+      QUARTERLY: 3,
+      SEMIANNUALLY: 6,
+      ANNUAL: 12,
+      ANNUALLY: 12,
+      YEAR: 12,
+      YEARLY: 12,
+    };
+    const offset = monthOffsets[normalizedCycle];
+    if (!offset) return null;
+
+    const originalDay = result.getUTCDate();
+    result.setUTCDate(1);
+    result.setUTCMonth(result.getUTCMonth() + offset);
+    const lastDay = new Date(Date.UTC(result.getUTCFullYear(), result.getUTCMonth() + 1, 0)).getUTCDate();
+    result.setUTCDate(Math.min(originalDay, lastDay));
+  }
+  if (Number.isNaN(result.getTime())) return null;
   return result.toISOString();
 }
 
