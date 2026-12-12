@@ -4,6 +4,7 @@
 
 - O Astro é entregue pelo Worker `kitvolupai` em `https://kitvolupai.volup-gerencia.workers.dev`.
 - O Worker usa os bancos D1 `kitvolupai-links` e `kitvolupai-app`. O segundo guarda usuários, sessões, organizações, passkeys, limites de autenticação e registros sincronizados.
+- O histórico `d1_migrations` está inicializado nos dois bancos de produção e registra todas as migrações existentes, incluindo as últimas correções de exclusão de conta; novas alterações podem seguir o fluxo padrão do Wrangler sem reaplicar o schema inicial.
 - Better Auth oferece cadastro, login por senha, passkeys e sessões seguras. Os cadastros não exigem confirmação de e-mail porque não há um remetente transacional configurado. Isso também significa que a recuperação por e-mail não está disponível.
 - Convites de organização exigem e-mail verificado para serem aceitos. Como ainda não há remetente, a entrada de novos membros por convite permanece desativada com segurança.
 - Os limites de login usam operações atômicas em D1, sem contador local em memória.
