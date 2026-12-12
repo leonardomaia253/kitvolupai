@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+Disallow: /conta/
+Sitemap: https://kitvolupai.volup-gerencia.workers.dev/sitemap.xml

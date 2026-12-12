@@ -41,6 +41,7 @@
 - O plano Pro inclui 100 gerações de IA por ciclo mensal, compartilhadas por organização. Cada chamada reserva um crédito em D1 antes da inferência e o devolve se o modelo falhar; o limite é aplicado em uma gravação atômica. O Worker confere assinatura ativa, validade do período, sessão, associação à organização e limite por IP antes de chamar o modelo.
 - O binding `AI` usa `@cf/google/gemma-4-26b-a4b-it` para resumir notas de reuniões e adaptar rascunhos de mensagens. O texto enviado é processado pelo Cloudflare Workers AI e não é persistido pelo Kit; a interface informa isso antes do uso. Os resultados são validados e continuam editáveis; a IA não envia mensagens nem cria tarefas sem confirmação.
 - O produto Pro e o webhook de produção foram cadastrados na AbacatePay. O Worker de produção publica as rotas de IA e só habilita o checkout quando a chave, o segredo de webhook e o identificador do produto estão presentes.
+- As páginas `/privacidade/` e `/termos/` documentam o controlador, categorias de dados, fornecedores, retenção, direitos e condições do plano. O contato indicado para suporte e privacidade é `contato@volupai.com`; o site e os links continuam no domínio genérico do Worker.
 
 ## Implantar em outra conta Cloudflare
 
@@ -54,10 +55,10 @@
 ## Pendências para lançamento SaaS completo
 
 - Configurar e validar um remetente de e-mail transacional para confirmação, recuperação de senha e convites. O domínio genérico de Worker não fornece esse remetente.
-- Validar cobranças AbacatePay em modo de teste e produção, incluindo renovação, falha de pagamento, cancelamento e direitos de acesso.
+- Validar o ciclo de cobrança AbacatePay com chave de desenvolvimento e checkout de teste, incluindo pagamento simulado, renovação, falha, cancelamento e direitos de acesso. O Worker de produção hoje está ligado à chave de produção.
 - Verificar consumo e limites da conta Cloudflare Workers AI no volume real de uso antes de ampliar os 100 créditos mensais.
 - Migrar as demais ferramentas para armazenamento por organização, com exportação/importação explícita e auditoria.
-- Definir e publicar os textos finais de privacidade/termos, os prazos de retenção e o canal de suporte ao titular com os dados legais de contato da empresa. A política de privacidade ainda não está pronta para lançamento comercial.
+- Revisar os textos de privacidade e termos com assessoria jurídica e confirmar as regras tributárias, comerciais e de retenção aplicáveis à empresa.
 - Revalidar fluxo mobile, recuperação de backup e limites de conta antes de anunciar disponibilidade geral.
 
 ## Referências técnicas
