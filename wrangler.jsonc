@@ -1,0 +1,21 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "kitvolupai",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-12",
+  "compatibility_flags": [],
+  "assets": {
+    "directory": "./frontend/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "404-page",
+    "run_worker_first": true
+  },
+  "d1_databases": [
+    {
+      "binding": "LINKS",
+      "database_name": "kitvolupai-links",
+      "database_id": "SET_AFTER_CREATE",
+      "migrations_dir": "./migrations"
+    }
+  ]
+}

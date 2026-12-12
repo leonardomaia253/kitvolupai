@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#F9FAFB"><title>{{.Proposal.Title}} — Volup AI</title>
+  <link rel="stylesheet" href="/static/style.css"><link rel="stylesheet" href="/static/volup-brand.css">
+</head>
+<body class="document-body">
+  <nav class="document-actions no-print"><a href="/" class="back-link">← Nova proposta</a><button class="print-button" id="print-proposal">Imprimir / Salvar PDF <span>↗</span></button></nav>
+  <article class="proposal-document">
+    <header class="doc-header"><div><p class="doc-kicker">PROPOSTA COMERCIAL</p><h1>{{.Proposal.Title}}</h1></div><div class="doc-number">{{.Proposal.Number}}<br><span>Emitida em {{date .Proposal.Date}}</span></div></header>
+    <div class="accent-rule"></div>
+    <section class="parties"><div><p class="label-small">PREPARADA PARA</p><h2>{{.Proposal.Client}}</h2>{{if .Proposal.ClientEmail}}<p>{{.Proposal.ClientEmail}}</p>{{end}}</div><div><p class="label-small">PREPARADA POR</p><h2>{{.Proposal.Seller}}</h2>{{if .Proposal.SellerEmail}}<p>{{.Proposal.SellerEmail}}</p>{{end}}</div></section>
+    <section class="doc-section"><p class="label-small">VISÃO GERAL</p><h2>{{.Proposal.Title}}</h2>{{if .Proposal.Summary}}<p class="doc-copy">{{.Proposal.Summary}}</p>{{end}}</section>
+    <section class="doc-section"><p class="label-small">ESCOPO E INVESTIMENTO</p><table><thead><tr><th>Descrição</th><th>Qtd.</th><th>Preço unitário</th><th>Total</th></tr></thead><tbody>{{range .Proposal.Items}}<tr><td>{{.Description}}</td><td>{{.Quantity}}</td><td>{{money $.Proposal.Currency .UnitPrice}}</td><td>{{money $.Proposal.Currency .Total}}</td></tr>{{end}}</tbody></table>
+      <div class="totals"><div><span>Subtotal</span><strong>{{money .Proposal.Currency .Proposal.Subtotal}}</strong></div>{{if gt .Proposal.Discount 0.0}}<div><span>Desconto ({{percent .Proposal.Discount}}%)</span><strong>− {{money .Proposal.Currency (discountAmount .Proposal.Subtotal .Proposal.Discount)}}</strong></div>{{end}}{{if gt .Proposal.Tax 0.0}}<div><span>Impostos ({{percent .Proposal.Tax}}%)</span><strong>{{money .Proposal.Currency (taxAmount .Proposal.Subtotal .Proposal.Discount .Proposal.Tax)}}</strong></div>{{end}}<div class="grand-total"><span>Investimento total</span><strong>{{money .Proposal.Currency .Proposal.GrandTotal}}</strong></div></div>
+    </section>
+    {{if .Proposal.Terms}}<section class="doc-section"><p class="label-small">CONDIÇÕES COMERCIAIS</p><p class="doc-copy">{{.Proposal.Terms}}</p></section>{{end}}
+    <section class="validity"><span>PROPOSTA VÁLIDA ATÉ</span><strong>{{date .Proposal.ValidUntil}}</strong></section>
+    <footer class="doc-footer"><a class="doc-brand" href="https://volupai.com" aria-label="Volup AI"><img src="/static/volup-logo-cropped.png" alt="Volup AI"></a><span>{{.Proposal.Seller}}</span><span>{{.Proposal.Number}}</span></footer>
+  </article>
+  <script src="/static/proposal-document.js" defer></script>
+</body>
+</html>

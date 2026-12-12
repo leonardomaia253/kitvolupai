@@ -1,0 +1,20 @@
+{
+  "name": "volup-ai-kit-comercial",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.23.4"
+  },
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "deploy": "npm run build && wrangler deploy",
+    "cf:dev": "npm run build && wrangler dev"
+  },
+  "devDependencies": {
+    "astro": "7.4.6",
+    "wrangler": "4.105.0"
+  }
+}

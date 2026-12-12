@@ -1,0 +1,7 @@
+/bin/
+/dist/
+/node_modules/
+/frontend/dist/
+/.astro/
+.DS_Store
+Thumbs.db
