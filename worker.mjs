@@ -1,6 +1,7 @@
 import { assets as bundledAssets } from "./.worker-assets.mjs";
 import { createAuth } from "./auth.mjs";
 import { abacateWebhook, billingConfigured, cancelSubscription, createCheckout } from "./billing.mjs";
+import { aiFeature } from "./ai.mjs";
 
 const encoder = new TextEncoder();
 const memory = new Map();
@@ -140,9 +141,12 @@ async function workspaceApi(request, env, url) {
     const organizations = [];
     for (const org of results) {
       const subscriptions = await env.APP.prepare(
-        "SELECT plan, status, period_end AS periodEnd, cancel_at_period_end AS cancelAtPeriodEnd FROM abacate_subscription WHERE organization_id = ? ORDER BY created_at DESC LIMIT 1",
+        "SELECT plan, status, current_period_start AS currentPeriodStart, period_end AS periodEnd, cancel_at_period_end AS cancelAtPeriodEnd FROM abacate_subscription WHERE organization_id = ? ORDER BY created_at DESC LIMIT 1",
       ).bind(org.id).first();
-      organizations.push({ ...org, subscription: subscriptions || { plan: "free", status: "free" } });
+      const aiUsed = subscriptions?.status === "active" && subscriptions?.currentPeriodStart
+        ? await env.APP.prepare("SELECT COUNT(*) AS used FROM usage_ledger WHERE organization_id = ? AND feature = 'ai' AND created_at >= ?").bind(org.id, subscriptions.currentPeriodStart).first()
+        : null;
+      organizations.push({ ...org, subscription: subscriptions || { plan: "free", status: "free" }, aiUsage: { used: Number(aiUsed?.used || 0), limit: 100, remaining: Math.max(0, 100 - Number(aiUsed?.used || 0)) } });
     }
     const billingEnabled = billingConfigured(env);
     return noStoreJson({ user: { id: current.user.id, name: current.user.name, email: current.user.email }, organizations, billingEnabled });
@@ -361,6 +365,8 @@ export default {
       if (url.pathname === "/api/webhooks/abacatepay") return await abacateWebhook(request, env, url);
       if (url.pathname === "/api/billing/checkout" && request.method === "POST") return await createCheckout(request, env, url);
       if (url.pathname === "/api/billing/cancel" && request.method === "POST") return await cancelSubscription(request, env, url);
+      if (url.pathname === "/api/ai/meeting-summary") return await aiFeature(request, env, url, "meeting-summary");
+      if (url.pathname === "/api/ai/message-draft") return await aiFeature(request, env, url, "message-draft");
       if (url.pathname === "/api/workspace" || url.pathname === "/api/workspace/data") {
         return await workspaceApi(request, env, url);
       }

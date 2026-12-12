@@ -35,11 +35,12 @@
 
 ### Cobranças
 
-- A integração usa a API REST da AbacatePay. Configure `ABACATEPAY_API_KEY` e `ABACATEPAY_WEBHOOK_SECRET` como secrets e `ABACATEPAY_PRO_PRODUCT_ID` como variável do Worker. Cadastre na AbacatePay um produto recorrente com ciclo e use seu ID.
+- A integração usa a API REST da AbacatePay. `ABACATEPAY_API_KEY` e `ABACATEPAY_WEBHOOK_SECRET` são secrets; `ABACATEPAY_PRO_PRODUCT_ID` é a variável do produto recorrente. O produto de produção do Kit Comercial Pro custa R$ 99,90 por mês.
 - O endpoint de webhook é `https://kitvolupai.volup-gerencia.workers.dev/api/webhooks/abacatepay`; registre nele os eventos de assinatura (`subscription.completed`, `subscription.trial_started`, `subscription.renewed`, `subscription.payment_failed`, `subscription.plan_changed`, `subscription.cancelled`) e use o mesmo segredo do Worker. O handler valida `X-Webhook-Secret`, HMAC-SHA256 do corpo bruto, modo teste/produção, limites de tamanho e idempotência. O script `pnpm run billing:webhook:register` registra o webhook com as variáveis locais `ABACATEPAY_API_KEY` e `ABACATEPAY_WEBHOOK_SECRET` sem imprimir esses valores.
-- Checkout hospedado usa cartão, uma URL HTTPS validada do domínio AbacatePay e identificadores opacos. O cancelamento está configurado para ser imediato; não há portal do cliente. Confirme no painel do provedor o ciclo, valor e política do produto antes de habilitar cobranças.
-- Até os três valores de configuração estarem presentes, a interface oculta ações de cobrança. As integrações ainda precisam passar por eventos de teste e validação ponta a ponta na conta AbacatePay antes da cobrança real.
-- Não há recursos de IA pagos nem consumo variável habilitados. O ledger de uso existe no schema, mas não é usado para cobrar operações.
+- Checkout hospedado usa cartão, uma URL HTTPS validada do domínio AbacatePay e identificadores opacos. O cancelamento está configurado para ser imediato; não há portal do cliente.
+- O plano Pro inclui 100 gerações de IA por ciclo mensal, compartilhadas por organização. Cada chamada reserva um crédito em D1 antes da inferência e o devolve se o modelo falhar; o limite é aplicado em uma gravação atômica. O Worker confere assinatura ativa, validade do período, sessão, associação à organização e limite por IP antes de chamar o modelo.
+- O binding `AI` usa `@cf/google/gemma-4-26b-a4b-it` para resumir notas de reuniões e adaptar rascunhos de mensagens. O texto enviado é processado pelo Cloudflare Workers AI e não é persistido pelo Kit; a interface informa isso antes do uso. Os resultados são validados e continuam editáveis; a IA não envia mensagens nem cria tarefas sem confirmação.
+- O produto Pro e o webhook de produção foram cadastrados na AbacatePay. O Worker de produção publica as rotas de IA e só habilita o checkout quando a chave, o segredo de webhook e o identificador do produto estão presentes.
 
 ## Implantar em outra conta Cloudflare
 
@@ -53,7 +54,8 @@
 ## Pendências para lançamento SaaS completo
 
 - Configurar e validar um remetente de e-mail transacional para confirmação, recuperação de senha e convites. O domínio genérico de Worker não fornece esse remetente.
-- Configurar e validar AbacatePay em modo de teste e produção, incluindo produto recorrente, webhooks, renovação, falha de pagamento, cancelamento e direitos de acesso.
+- Validar cobranças AbacatePay em modo de teste e produção, incluindo renovação, falha de pagamento, cancelamento e direitos de acesso.
+- Verificar consumo e limites da conta Cloudflare Workers AI no volume real de uso antes de ampliar os 100 créditos mensais.
 - Migrar as demais ferramentas para armazenamento por organização, com exportação/importação explícita e auditoria.
 - Definir e publicar os textos finais de privacidade/termos, os prazos de retenção e o canal de suporte ao titular com os dados legais de contato da empresa. A política de privacidade ainda não está pronta para lançamento comercial.
 - Revalidar fluxo mobile, recuperação de backup e limites de conta antes de anunciar disponibilidade geral.
@@ -65,5 +67,7 @@
 - [Criar checkout de assinatura AbacatePay](https://docs.abacatepay.com/pages/subscriptions/create)
 - [Eventos de assinatura AbacatePay](https://docs.abacatepay.com/pages/webhooks/events/subscriptions)
 - [Segurança de webhooks AbacatePay](https://docs.abacatepay.com/pages/notificacoes/seguranca)
+- [Modelos e preços do Workers AI](https://developers.cloudflare.com/workers-ai/models/gemma-4-26b-a4b-it/)
+- [Preços do Workers AI](https://developers.cloudflare.com/workers-ai/platform/pricing/)
 - [Cloudflare Email Sending](https://developers.cloudflare.com/email-service/api/send-emails/workers-api/)
 - [Bindings de envio de e-mail](https://developers.cloudflare.com/email-service/configuration/send-bindings/)

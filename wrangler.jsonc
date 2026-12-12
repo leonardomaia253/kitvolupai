@@ -10,8 +10,10 @@
     "traces": { "enabled": true, "head_sampling_rate": 0.1 }
   },
   "vars": {
-    "APP_ORIGIN": "https://kitvolupai.volup-gerencia.workers.dev"
+    "APP_ORIGIN": "https://kitvolupai.volup-gerencia.workers.dev",
+    "ABACATEPAY_PRO_PRODUCT_ID": "prod_5RUyQabgy1gUECrZRtJzuKKP"
   },
+  "ai": { "binding": "AI" },
   "d1_databases": [
     {
       "binding": "LINKS",
