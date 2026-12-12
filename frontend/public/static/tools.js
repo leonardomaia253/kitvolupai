@@ -101,6 +101,7 @@ function initToolWorkspace() {
     button.setAttribute('aria-pressed', 'false');
     const panel = document.createElement('section');
     panel.className = 'tool-panel';
+    panel.dataset.toolId = card.id;
     panel.hidden = true;
     panel.setAttribute('aria-label', title);
     if (content) panel.append(content);
@@ -184,25 +185,65 @@ $('d-copy-approval').addEventListener('click', async () => {
 
 // Consulta CNPJ via proxy local para a BrasilAPI.
 let queriedCompany = null;
+const cnpjValue = (value) => String(value || '').trim() || 'Não informado no cadastro consultado';
+function formatCnpj(value) {
+  const clean = String(value || '').toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 14);
+  if (clean.length <= 2) return clean;
+  if (clean.length <= 5) return `${clean.slice(0, 2)}.${clean.slice(2)}`;
+  if (clean.length <= 8) return `${clean.slice(0, 2)}.${clean.slice(2, 5)}.${clean.slice(5)}`;
+  if (clean.length <= 12) return `${clean.slice(0, 2)}.${clean.slice(2, 5)}.${clean.slice(5, 8)}/${clean.slice(8)}`;
+  return `${clean.slice(0, 2)}.${clean.slice(2, 5)}.${clean.slice(5, 8)}/${clean.slice(8, 12)}-${clean.slice(12)}`;
+}
+function renderCompanyResult(company) {
+  const root = $('cnpj-result'); root.replaceChildren();
+  const heading = document.createElement('div'); heading.className = 'cnpj-company-heading';
+  const name = document.createElement('div');
+  const title = document.createElement('h2'); title.textContent = company.tradeName || company.legalName || 'Empresa consultada';
+  const legal = document.createElement('p'); legal.textContent = company.tradeName && company.legalName ? company.legalName : `CNPJ ${formatCnpj(company.cnpj)}`;
+  name.append(title, legal);
+  const status = document.createElement('span'); status.className = 'cnpj-status'; status.textContent = company.status || 'Situação não informada';
+  heading.append(name, status); root.append(heading);
+  const sections = [
+    ['Identificação', [['Razão social', company.legalName], ['Nome fantasia', company.tradeName], ['CNPJ', formatCnpj(company.cnpj)], ['Início das atividades', company.openingDate]]],
+    ['Atividade econômica', [['Atividade principal', company.cnae]]],
+    ['Endereço cadastral', [['Logradouro', company.street], ['Número e complemento', company.number], ['Bairro', company.neighborhood], ['Cidade / UF', [company.city, company.state].filter(Boolean).join(' / ')], ['CEP', company.postalCode]]],
+    ['Contato publicado', [['E-mail', company.email], ['Telefone', company.phone]]],
+  ];
+  for (const [label, rows] of sections) {
+    const section = document.createElement('section'); section.className = 'cnpj-data-section';
+    const h = document.createElement('h3'); h.textContent = label; section.append(h);
+    const list = document.createElement('dl');
+    for (const [key, value] of rows) {
+      const item = document.createElement('div'); item.className = 'cnpj-data-item';
+      const dt = document.createElement('dt'); dt.textContent = key;
+      const dd = document.createElement('dd'); dd.textContent = cnpjValue(value);
+      item.append(dt, dd); list.append(item);
+    }
+    section.append(list); root.append(section);
+  }
+  const note = document.createElement('p'); note.className = 'cnpj-source-note'; note.textContent = 'Dados públicos do cadastro consultado. Confirme a situação e os contatos com a empresa antes de avançar.'; root.append(note);
+}
 function renderCompanies() {
   const companies = readStore('companies').filter((item) => typeof item.cnpj === 'string' && typeof item.legalName === 'string').slice(0, 1000);
   $('cnpj-count').textContent = String(companies.length);
-  $('cnpj-saved').innerHTML = companies.length ? companies.map((item) => `<div class="saved-row"><span><b>${esc(item.tradeName || item.legalName)}</b><small>${esc(item.legalName)} · ${esc(item.cnpj)} · ${esc(item.status || 'situação não informada')}</small></span><span class="row-actions"><button class="text-button" data-company-use="${esc(item.cnpj)}">Preparar oportunidade</button><button class="text-button" data-company-delete="${esc(item.cnpj)}">Remover</button></span></div>`).join('') : 'Empresas que você enviar para prospecção aparecerão nesta lista.';
+  $('cnpj-saved').innerHTML = companies.length ? companies.map((item) => `<div class="saved-row"><span><b>${esc(item.tradeName || item.legalName)}</b><small>${esc(item.legalName)} · ${esc(formatCnpj(item.cnpj))} · ${esc(item.status || 'situação não informada')}</small></span><span class="row-actions"><button class="text-button" data-company-use="${esc(item.cnpj)}">Avaliar como lead</button><button class="text-button" data-company-delete="${esc(item.cnpj)}">Remover</button></span></div>`).join('') : '<p class="tool-empty-state">Nenhuma empresa salva. Ao enviar um cadastro para o qualificador, ele ficará disponível aqui neste navegador.</p>';
 }
+$('cnpj-input').addEventListener('input', (event) => { event.currentTarget.value = formatCnpj(event.currentTarget.value); });
 $('cnpj-search').addEventListener('click', async () => {
   const cnpj = $('cnpj-input').value.toUpperCase().replace(/[^0-9A-Z]/g, '');
   if (!/^[0-9A-Z]{12}[0-9]{2}$/.test(cnpj)) return say('cnpj-result', 'Informe um CNPJ válido com 14 caracteres.');
   queriedCompany = null; $('cnpj-fill-lead').hidden = true; $('cnpj-copy').hidden = true;
-  say('cnpj-result', 'Consultando cadastro…');
+  $('cnpj-search').disabled = true; $('cnpj-search').textContent = 'Consultando…';
+  say('cnpj-result', 'Consultando dados públicos do cadastro…');
   try {
     const response = await fetch(`/api/cnpj/${encodeURIComponent(cnpj)}`);
-    if (!response.ok) throw new Error(await response.text());
+    if (!response.ok) { let message = 'Não foi possível encontrar este cadastro.'; try { const body = await response.json(); message = body.error || message; } catch {} throw new Error(message); }
     const data = await response.json();
-    const address = [data.logradouro, data.numero, data.complemento, data.bairro, data.municipio, data.uf, data.cep].filter(Boolean).join(', ');
-    queriedCompany = { cnpj, legalName: data.razao_social || '', tradeName: data.nome_fantasia || '', status: data.descricao_situacao_cadastral || '', cnae: data.cnae_fiscal_descricao || '', address, email: data.email || '', phone: data.ddd_telefone_1 || data.telefone || '' };
-    say('cnpj-result', `${data.razao_social || 'Empresa'}${data.nome_fantasia ? ` (${data.nome_fantasia})` : ''}\nSituação: ${data.descricao_situacao_cadastral || '—'}\nCNAE: ${data.cnae_fiscal_descricao || '—'}\nEndereço: ${address || '—'}\nE-mail: ${data.email || '—'}`);
+    queriedCompany = { cnpj, legalName: data.razao_social || '', tradeName: data.nome_fantasia || '', status: data.descricao_situacao_cadastral || '', cnae: data.cnae_fiscal_descricao || '', street: data.logradouro || '', number: [data.numero, data.complemento].filter(Boolean).join(' · '), neighborhood: data.bairro || '', city: data.municipio || '', state: data.uf || '', postalCode: data.cep || '', openingDate: data.data_inicio_atividade || '', email: data.email || '', phone: data.ddd_telefone_1 || data.telefone || '' };
+    renderCompanyResult(queriedCompany);
     $('cnpj-fill-lead').hidden = false; $('cnpj-copy').hidden = false;
   } catch (error) { say('cnpj-result', error.message || 'Consulta indisponível. Tente novamente mais tarde.'); }
+  finally { $('cnpj-search').disabled = false; $('cnpj-search').textContent = 'Consultar empresa'; }
 });
 $('cnpj-fill-lead').addEventListener('click', () => {
   if (!queriedCompany) return;
@@ -210,19 +251,19 @@ $('cnpj-fill-lead').addEventListener('click', () => {
   if (!companies.some((x) => x.cnpj === queriedCompany.cnpj)) companies.unshift({ ...queriedCompany, checkedAt: new Date().toISOString() });
   writeStore('companies', companies.slice(0, 1000)); renderCompanies();
   $('l-name').value = ''; $('l-company').value = queriedCompany.tradeName || queriedCompany.legalName;
-  $('l-source').value = 'Outbound'; $('l-result').textContent = 'Cadastro conferido e guardado neste navegador. Informe uma pessoa de contato e avalie a oportunidade antes de priorizá-la.';
+  $('l-source').value = 'Outbound'; $('l-result').textContent = `Empresa ${formatCnpj(queriedCompany.cnpj)} salva neste navegador. O cadastro não identifica uma pessoa de contato: preencha os dados da conversa antes de avaliar o lead.`;
   window.kitNavigateToTool?.('tool-lead'); $('l-name').focus();
 });
 $('cnpj-saved').addEventListener('click', (event) => {
   const cnpj = event.target.dataset.companyDelete;
   if (cnpj) { writeStore('companies', readStore('companies').filter((item) => item.cnpj !== cnpj)); renderCompanies(); return; }
   const useCnpj = event.target.dataset.companyUse;
-  if (useCnpj) { const company = readStore('companies').find((item) => item.cnpj === useCnpj); if (!company) return; $('l-name').value = ''; $('l-company').value = company.tradeName || company.legalName; $('l-source').value = 'Outbound'; $('l-result').textContent = 'Identifique uma pessoa de contato e avalie a oportunidade antes de priorizar.'; window.kitNavigateToTool?.('tool-lead'); $('l-name').focus(); }
+  if (useCnpj) { const company = readStore('companies').find((item) => item.cnpj === useCnpj); if (!company) return; $('l-name').value = ''; $('l-company').value = company.tradeName || company.legalName; $('l-source').value = 'Outbound'; $('l-result').textContent = `Cadastro ${formatCnpj(company.cnpj)} carregado. Identifique uma pessoa de contato e valide o contexto comercial antes de avaliar o lead.`; window.kitNavigateToTool?.('tool-lead'); $('l-name').focus(); }
 });
 $('cnpj-copy').addEventListener('click', async () => {
   if (!queriedCompany) return;
-  const c = queriedCompany, text = `Razão social: ${c.legalName}\nNome fantasia: ${c.tradeName}\nCNPJ: ${c.cnpj}\nSituação: ${c.status}\nCNAE: ${c.cnae}\nEndereço: ${c.address}\nE-mail: ${c.email}\nTelefone: ${c.phone}`;
-  try { await navigator.clipboard.writeText(text); say('cnpj-result', `${text}\n\nCadastro copiado.`); } catch { say('cnpj-result', `${text}\n\nSeu navegador não permitiu copiar os dados.`); }
+  const c = queriedCompany, text = `Razão social: ${c.legalName}\nNome fantasia: ${c.tradeName}\nCNPJ: ${formatCnpj(c.cnpj)}\nSituação cadastral: ${c.status}\nAtividade principal: ${c.cnae}\nEndereço: ${[c.street,c.number,c.neighborhood,c.city,c.state,c.postalCode].filter(Boolean).join(', ')}\nE-mail publicado: ${c.email}\nTelefone publicado: ${c.phone}`;
+  try { await navigator.clipboard.writeText(text); $('cnpj-copy').textContent = 'Cadastro copiado'; setTimeout(() => { $('cnpj-copy').textContent = 'Copiar cadastro'; }, 1800); } catch { $('cnpj-copy').textContent = 'Não foi possível copiar'; }
 });
 renderCompanies();
 

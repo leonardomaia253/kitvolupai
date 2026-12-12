@@ -3,13 +3,17 @@
   if (!workspace) return;
   const buttons = [...workspace.querySelectorAll('.tool-nav-item')];
   const panels = [...workspace.querySelectorAll('.tool-panel')];
+  const panelsById = new Map(panels.map((panel) => [panel.dataset.toolId, panel]));
   const oldGroups = [...workspace.querySelectorAll('.tool-nav-group')];
   if (!buttons.length || buttons.length !== panels.length) return;
   const entries = buttons.map((button,index) => {
     const copy=button.querySelector('.tool-nav-copy');
     const group=oldGroups.find((node)=>node.contains(button))?.dataset.toolGroup||'Ferramentas';
-    return {id:button.dataset.toolId,slug:button.dataset.toolSlug,title:copy?.querySelector('b')?.textContent.trim()||('Ferramenta '+(index+1)),description:copy?.querySelector('small')?.textContent.trim()||'',group,content:panels[index].querySelector('.tool-content'),panel:panels[index]};
+    const panel=panelsById.get(button.dataset.toolId);
+    if(!panel)return null;
+    return {id:button.dataset.toolId,slug:button.dataset.toolSlug,title:copy?.querySelector('b')?.textContent.trim()||('Ferramenta '+(index+1)),description:copy?.querySelector('small')?.textContent.trim()||'',group,content:panel.querySelector('.tool-content'),panel};
   });
+  entries.splice(0,entries.length,...entries.filter(Boolean));
   const app=document.createElement('section'); app.className='tool-app';
   const directory=document.createElement('div'); directory.className='tool-launcher';
   const intro=document.createElement('header'); intro.className='launcher-heading';
@@ -72,6 +76,7 @@
     });
     fieldset?.remove();
     const nav=document.createElement('nav');nav.className='flow-controls';nav.setAttribute('aria-label','Etapas do fluxo');
+    if(steps.length===1)nav.classList.add('is-single-step');
     const progress=document.createElement('div');progress.className='flow-progress';
     const counter=document.createElement('span');counter.className='flow-step-text';
     const tracks=document.createElement('div');tracks.className='flow-progress-tracks';steps.forEach(()=>tracks.append(document.createElement('i')));

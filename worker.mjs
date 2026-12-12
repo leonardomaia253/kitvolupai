@@ -133,13 +133,15 @@ async function cnpj(request, url, env) {
     if (raw.length > 1048576) return error("Resposta inválida do serviço de consulta.", 502);
     const company = JSON.parse(raw), establishment = company.estabelecimento || {};
     const activity = establishment.atividade_principal || {};
-    const address = [establishment.logradouro, establishment.numero, establishment.complemento, establishment.bairro].filter(Boolean).join(", ");
     const data = {
       razao_social: company.razao_social || "",
       nome_fantasia: establishment.nome_fantasia || "",
       descricao_situacao_cadastral: establishment.situacao_cadastral || "",
       cnae_fiscal_descricao: activity.descricao || "",
-      logradouro: address,
+      logradouro: establishment.logradouro || "",
+      numero: establishment.numero || "",
+      complemento: establishment.complemento || "",
+      bairro: establishment.bairro || "",
       municipio: establishment.cidade?.nome || establishment.municipio?.nome || "",
       uf: establishment.estado?.sigla || "",
       cep: establishment.cep || "",
