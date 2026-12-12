@@ -18,7 +18,7 @@ export function createAuth(env) {
   }
   const appOrigin = configuredOrigin.origin;
   const relyingPartyId = configuredOrigin.hostname;
-  const accountEmailConfigured = Boolean(env.EMAIL && env.AUTH_EMAIL_FROM);
+  const accountEmailConfigured = Boolean(env.EMAIL && env.AUTH_EMAIL_FROM && env.ACCOUNT_EMAIL_ENABLED === "true");
   const plugins = [
     organization({ allowUserToCreateOrganization: true, requireEmailVerificationOnInvitation: true }),
     passkey({

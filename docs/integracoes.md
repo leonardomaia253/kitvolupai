@@ -37,9 +37,9 @@ Depois publique a migração D1 e faça deploy. Até isso ocorrer, a biblioteca 
 
 ## E-mail de conta com Resend
 
-O código usa o binding nativo `EMAIL` do Cloudflare Email Sending para confirmação de cadastro e recuperação de senha. O binding já está declarado no `wrangler.jsonc`; defina a variável `AUTH_EMAIL_FROM` como um endereço de um domínio habilitado para envio no Cloudflare Email Service. O endereço genérico `workers.dev` não é um domínio remetente. Enquanto o binding e o remetente não estiverem disponíveis, o cadastro não exige confirmação e a recuperação fica oculta.
+O código usa o binding nativo `EMAIL` do Cloudflare Email Sending para confirmação de cadastro e recuperação de senha. O binding já está declarado no `wrangler.jsonc`, restrito ao remetente `contato@volupai.com`; `AUTH_EMAIL_FROM` também está configurado com esse endereço. A ativação do fluxo é controlada por `ACCOUNT_EMAIL_ENABLED`, atualmente `false`, para evitar exigir confirmação de e-mail antes do domínio estar habilitado e verificado no Cloudflare Email Service. O endereço genérico `workers.dev` não é um domínio remetente.
 
-Verificação feita nesta conta: `wrangler email sending list` não encontrou subdomínios de envio. Portanto, antes de ativar a confirmação e recuperação, habilite um domínio/subdomínio controlado pela Volup AI no Cloudflare Email Service, configure os registros SPF/DKIM pedidos pelo painel e defina `AUTH_EMAIL_FROM`. Não é necessária chave Resend nem outro token de API.
+Verificação feita nesta conta: `wrangler email sending list` não encontrou subdomínios de envio, e a consulta de zonas não encontrou `volupai.com` nesta conta Cloudflare. Portanto, antes de ativar confirmação e recuperação, adicione/controla `volupai.com` nesta conta Cloudflare, habilite Email Sending e configure os registros DNS SPF/DKIM pedidos pelo painel. Só então altere `ACCOUNT_EMAIL_ENABLED` para `true` e publique. Não é necessária chave Resend nem outro token de API.
 
 ## GitHub Actions e deploy
 
