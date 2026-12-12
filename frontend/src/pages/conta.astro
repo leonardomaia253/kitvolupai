@@ -33,8 +33,9 @@
         <h2>Seu espaço de trabalho</h2><p id="account-identity" class="account-muted"></p>
         <label>Organização<select id="organization-select"></select></label>
         <form id="organization-form" class="inline-form"><label>Adicionar organização<input name="organization" maxlength="120" placeholder="Empresa ou time" required></label><button class="account-secondary" type="submit">Criar</button></form>
-        <div class="account-action-list"><button id="add-passkey" class="account-secondary" type="button">Adicionar chave de acesso</button><button id="billing-upgrade" class="account-secondary" type="button" hidden>Assinar plano Pro</button><button id="billing-portal" class="account-secondary" type="button" hidden>Gerenciar assinatura</button><button id="account-logout" class="account-logout" type="button">Sair da conta</button></div>
+        <div class="account-action-list"><button id="add-passkey" class="account-secondary" type="button">Adicionar chave de acesso</button><button id="account-export" class="account-secondary" type="button">Baixar dados da organização</button><button id="billing-upgrade" class="account-secondary" type="button" hidden>Assinar plano Pro</button><button id="billing-portal" class="account-secondary" type="button" hidden>Gerenciar assinatura</button><button id="account-logout" class="account-logout" type="button">Sair da conta</button></div>
         <p id="subscription-status" class="account-muted"></p>
+        <p class="account-muted">A exportação inclui registros ativos e excluídos desta organização. Guarde o arquivo em local protegido: ele pode conter informações de clientes.</p>
       </section>
       <p class="account-footnote">Use duas chaves de acesso em dispositivos diferentes. O login por e-mail não está confirmado por remetente nesta implantação; se perder a senha e todas as chaves, não há recuperação automática.</p>
     </section>
@@ -64,8 +65,10 @@
       select.replaceChildren(...workspace.organizations.map((org) => { const option = document.createElement("option"); option.value = org.id; option.textContent = org.name; option.selected = org.id === sessionStorage.getItem("kit:active-organization"); return option; }));
       if (!workspace.organizations.length) {
         $("organization-form").hidden = false;
+        $("account-export").hidden = true;
         $("subscription-status").textContent = "Crie uma organização para começar a sincronizar seus dados.";
       } else {
+        $("account-export").hidden = false;
         await chooseOrganization(select.value || workspace.organizations[0].id);
       }
       if (!workspace.billingEnabled) $("subscription-status").textContent = "Assinaturas aguardam configuração segura do Stripe.";
@@ -121,6 +124,24 @@
     });
     $("organization-select").addEventListener("change", (event) => chooseOrganization(event.currentTarget.value).catch((e) => message(e.message, true)));
     $("add-passkey").addEventListener("click", async () => { const result = await auth.passkey.addPasskey({ name: `Chave ${new Date().toLocaleDateString("pt-BR")}` }); message(result.error?.message || (result.data ? "Chave de acesso adicionada." : "Não foi possível adicionar a chave."), Boolean(result.error)); });
+    $("account-export").addEventListener("click", async (event) => {
+      const button = event.currentTarget, organizationId = $("organization-select").value;
+      if (!organizationId) return message("Selecione uma organização antes de exportar os dados.", true);
+      button.disabled = true; message("Preparando a exportação…");
+      try {
+        const response = await fetch(`/api/workspace/data?organizationId=${encodeURIComponent(organizationId)}`, { credentials: "same-origin", cache: "no-store" });
+        if (!response.ok) throw new Error(response.status === 403 ? "Sua conta não tem acesso a esta organização." : "Não foi possível carregar os dados da organização.");
+        const data = await response.json(), organization = workspace.organizations.find((item) => item.id === organizationId);
+        const exported = { format: "kitvolupai-workspace-export", version: 1, exportedAt: new Date().toISOString(), organization: { id: organization.id, name: organization.name }, initialized: data.initialized, stores: data.stores };
+        const blob = new Blob([JSON.stringify(exported, null, 2)], { type: "application/json" });
+        if (blob.size > 50 * 1024 * 1024) throw new Error("A exportação excede 50 MB. Remova dados antigos e tente novamente.");
+        const link = document.createElement("a"), objectUrl = URL.createObjectURL(blob);
+        link.href = objectUrl; link.download = `kit-workspace-${slugify(organization.name)}-${new Date().toISOString().slice(0, 10)}.json`; link.click();
+        window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+        message("Exportação baixada. Guarde o arquivo em local protegido; ele pode conter informações de clientes.");
+      } catch (error) { message(error.message || "Não foi possível exportar os dados.", true); }
+      finally { button.disabled = false; }
+    });
     $("passkey-login").addEventListener("click", async () => { message("Aguardando a chave de acesso…"); const result = await auth.signIn.passkey(); if (result.error) return message(result.error.message || "A chave de acesso não foi reconhecida.", true); try { await loadWorkspace(); message("Você entrou com sua chave de acesso."); } catch (error) { message(error.message, true); } });
     $("account-logout").addEventListener("click", async () => { await auth.signOut(); sessionStorage.removeItem("kit:active-organization"); location.reload(); });
     $("billing-upgrade").addEventListener("click", async () => { const organizationId = $("organization-select").value; const result = await auth.subscription.upgrade({ plan: "pro", referenceId: organizationId, customerType: "organization", successUrl: `${location.origin}/conta/?billing=success`, cancelUrl: `${location.origin}/conta/?billing=cancelled` }); if (result.error) return message(result.error.message || "Não foi possível abrir o checkout.", true); if (result.data?.url) location.assign(result.data.url); });
