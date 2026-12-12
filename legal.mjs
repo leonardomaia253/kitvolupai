@@ -1,6 +1,6 @@
 import { createAuth } from "./auth.mjs";
 
-export const TERMS_VERSION = "2026-12-12";
+export const TERMS_VERSION = "2026-12-12.1";
 export const PRIVACY_VERSION = "2026-12-12";
 
 export async function hasCurrentLegalAcceptance(env, userId) {
