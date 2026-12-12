@@ -5,8 +5,29 @@ import { readBoundedText } from "./request-body.mjs";
 const API = "https://api.abacatepay.com/v2";
 const encoder = new TextEncoder();
 
-export function billingConfigured(env) {
-  return Boolean(env.ABACATEPAY_API_KEY && env.ABACATEPAY_WEBHOOK_SECRET && env.ABACATEPAY_PRO_PRODUCT_ID);
+export function billingConfigured(env, mode = "production") {
+  const config = billingSettings(env, mode);
+  return Boolean(config.apiKey && config.webhookSecret && config.productId);
+}
+
+export async function getBillingMode(env) {
+  const setting = await env.APP.prepare("SELECT value FROM platform_setting WHERE id='billing_mode' LIMIT 1").first();
+  return setting?.value === "sandbox" ? "sandbox" : "production";
+}
+
+function billingSettings(env, mode = "production") {
+  if (mode === "sandbox") {
+    return {
+      apiKey: env.ABACATEPAY_API_KEY_SANDBOX,
+      webhookSecret: env.ABACATEPAY_WEBHOOK_SECRET_SANDBOX,
+      productId: env.ABACATEPAY_PRO_PRODUCT_ID_SANDBOX,
+    };
+  }
+  return {
+    apiKey: env.ABACATEPAY_API_KEY,
+    webhookSecret: env.ABACATEPAY_WEBHOOK_SECRET,
+    productId: env.ABACATEPAY_PRO_PRODUCT_ID,
+  };
 }
 
 export function subscriptionStatusForEvent(eventType, currentStatus) {
@@ -53,10 +74,11 @@ async function getContext(request, env, url) {
   return { member, userId: current.user.id, acceptLegal: input.acceptLegal === true };
 }
 
-async function api(env, path, body) {
+async function api(env, path, body, mode = "production") {
+  const config = billingSettings(env, mode);
   const response = await fetch(`${API}${path}`, {
     method: "POST", redirect: "error", signal: AbortSignal.timeout(12000),
-    headers: { Authorization: `Bearer ${env.ABACATEPAY_API_KEY}`, "Content-Type": "application/json" },
+    headers: { Authorization: `Bearer ${config.apiKey}`, "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
   const raw = await response.text();
@@ -75,14 +97,17 @@ function newId(prefix) {
 export async function createCheckout(request, env, url) {
   const context = await getContext(request, env, url);
   if (context.response) return context.response;
-  if (!billingConfigured(env)) return failure("Assinaturas ainda não estão configuradas.", 503);
+  const mode = await getBillingMode(env);
+  const billing = billingSettings(env, mode);
+  if (!billing.apiKey || !billing.webhookSecret || !billing.productId) return failure("Assinaturas ainda não estão configuradas.", 503);
   const { member, userId, acceptLegal } = context;
   if (!await hasCurrentLegalAcceptance(env, userId)) {
     if (!acceptLegal) return failure("Leia e aceite os Termos de Uso e a Política de Privacidade atuais antes de assinar.", 428);
     try { await recordCurrentLegalAcceptance(env, userId); }
     catch { return failure("Não foi possível registrar o aceite. Tente novamente.", 503); }
   }
-  const existing = await env.APP.prepare("SELECT id,status,checkout_url FROM abacate_subscription WHERE organization_id=? AND status IN ('creating','pending','active','past_due') ORDER BY created_at DESC LIMIT 1").bind(member.id).first();
+  const devMode = billing.apiKey.startsWith("abc_dev_") ? 1 : 0;
+  const existing = await env.APP.prepare("SELECT id,status,checkout_url FROM abacate_subscription WHERE organization_id=? AND ((dev_mode=? AND status IN ('creating','pending','active','past_due')) OR (dev_mode=0 AND ?=1 AND status IN ('active','past_due'))) ORDER BY CASE WHEN status IN ('active','past_due') THEN 0 ELSE 1 END,dev_mode ASC,created_at DESC LIMIT 1").bind(member.id, devMode, devMode).first();
   if (existing?.status === "active" || existing?.status === "past_due") return failure("Esta organização já tem uma assinatura ativa.", 409);
   if (existing?.status === "pending" && existing.checkout_url) return json({ checkoutUrl: existing.checkout_url });
   if (existing?.status === "creating" || existing?.status === "pending") return failure("Já existe uma solicitação de checkout em andamento. Tente novamente em instantes.", 409);
@@ -90,18 +115,18 @@ export async function createCheckout(request, env, url) {
   const now = new Date().toISOString(), id = newId("org"), externalId = newId("kit");
   try {
     await env.APP.prepare("INSERT INTO abacate_subscription (id,organization_id,external_id,plan,status,dev_mode,created_at,updated_at) VALUES (?,?,?,'pro','creating',?,?,?)")
-      .bind(id, member.id, externalId, env.ABACATEPAY_API_KEY.startsWith("abc_dev_") ? 1 : 0, now, now).run();
+      .bind(id, member.id, externalId, devMode, now, now).run();
   } catch { return failure("Já existe uma assinatura ou checkout aberto para esta organização.", 409); }
 
   try {
     const origin = new URL(env.APP_ORIGIN || url.origin).origin;
     const result = await api(env, "/subscriptions/create", {
-      items: [{ id: env.ABACATEPAY_PRO_PRODUCT_ID, quantity: 1 }],
+      items: [{ id: billing.productId, quantity: 1 }],
       externalId,
       completionUrl: `${origin}/conta/?billing=success`,
       returnUrl: `${origin}/conta/?billing=cancelled`,
       methods: ["CARD"],
-    });
+    }, mode);
     const checkoutUrl = new URL(result.url);
     if (checkoutUrl.protocol !== "https:" || !/(^|\.)abacatepay\.com$/i.test(checkoutUrl.hostname) || !result.id) throw new Error("Checkout do provedor inválido.");
     await env.APP.prepare("UPDATE abacate_subscription SET checkout_id=?,checkout_url=?,status='pending',updated_at=? WHERE id=? AND status='creating'")
@@ -117,11 +142,13 @@ export async function createCheckout(request, env, url) {
 export async function cancelSubscription(request, env, url) {
   const context = await getContext(request, env, url);
   if (context.response) return context.response;
-  if (!billingConfigured(env)) return failure("Assinaturas ainda não estão configuradas.", 503);
-  const active = await env.APP.prepare("SELECT id,provider_subscription_id,status FROM abacate_subscription WHERE organization_id=? AND status IN ('active','past_due') ORDER BY created_at DESC LIMIT 1").bind(context.member.id).first();
+  const mode = await getBillingMode(env), billing = billingSettings(env, mode);
+  if (!billing.apiKey || !billing.webhookSecret || !billing.productId) return failure("Assinaturas ainda não estão configuradas.", 503);
+  const devMode = billing.apiKey.startsWith("abc_dev_") ? 1 : 0;
+  const active = await env.APP.prepare("SELECT id,provider_subscription_id,status,dev_mode FROM abacate_subscription WHERE organization_id=? AND (dev_mode=? OR dev_mode=0) AND (dev_mode=0 OR ?=1) AND status IN ('active','past_due') ORDER BY dev_mode ASC,created_at DESC LIMIT 1").bind(context.member.id, devMode, devMode).first();
   if (!active?.provider_subscription_id) return failure("Nenhuma assinatura ativa foi encontrada.", 404);
   try {
-    await api(env, "/subscriptions/cancel", { id: active.provider_subscription_id });
+    await api(env, "/subscriptions/cancel", { id: active.provider_subscription_id }, active.dev_mode === 1 ? "sandbox" : "production");
     const now = new Date().toISOString();
     await env.APP.prepare("UPDATE abacate_subscription SET status='cancelled',cancel_at_period_end=0,canceled_at=?,provider_updated_at=?,updated_at=? WHERE id=?").bind(now, now, now, active.id).run();
     return json({ ok: true, status: "cancelled" });
@@ -193,17 +220,20 @@ export function addCycle(date, cycle) {
 }
 
 export async function abacateWebhook(request, env, url) {
-  if (!env.APP || !env.ABACATEPAY_WEBHOOK_SECRET || !env.ABACATEPAY_API_KEY) return failure("Webhook não configurado.", 503);
+  if (!env.APP) return failure("Webhook não configurado.", 503);
   if (request.method !== "POST") return failure("Método não permitido.", 405);
   let raw, event;
   try { raw = await boundedText(request, 262144); event = JSON.parse(raw); }
   catch (error) { return failure(error?.message === "body_too_large" ? "Webhook muito grande." : "Webhook inválido.", error?.message === "body_too_large" ? 413 : 400); }
+  if (!event || event.apiVersion !== 2 || typeof event.id !== "string" || typeof event.event !== "string" || typeof event.devMode !== "boolean" || !event.data || typeof event.data !== "object") return failure("Evento inválido.", 400);
+  const mode = event.devMode ? "sandbox" : "production";
+  const config = billingSettings(env, mode);
+  if (!config.webhookSecret || !config.apiKey) return failure("Webhook não configurado.", 503);
   const givenSecret = request.headers.get("X-Webhook-Secret") || url.searchParams.get("webhookSecret") || "";
-  if (!constantEqual(givenSecret, env.ABACATEPAY_WEBHOOK_SECRET)) return failure("Assinatura inválida.", 401);
+  if (!constantEqual(givenSecret, config.webhookSecret)) return failure("Assinatura inválida.", 401);
   try { if (!await validSignature(raw, request.headers.get("X-Webhook-Signature") || "")) return failure("Assinatura inválida.", 401); }
   catch { return failure("Assinatura inválida.", 401); }
-  if (!event || event.apiVersion !== 2 || typeof event.id !== "string" || typeof event.event !== "string" || !event.data || typeof event.data !== "object") return failure("Evento inválido.", 400);
-  const isDevKey = env.ABACATEPAY_API_KEY.startsWith("abc_dev_");
+  const isDevKey = config.apiKey.startsWith("abc_dev_");
   if (Boolean(event.devMode) !== isDevKey) return failure("Modo do evento não corresponde à chave configurada.", 403);
 
   const supported = new Set(["subscription.completed", "subscription.trial_started", "subscription.renewed", "subscription.payment_failed", "subscription.plan_changed", "subscription.cancelled"]);
@@ -213,7 +243,7 @@ export async function abacateWebhook(request, env, url) {
   const externalId = typeof checkout.externalId === "string" ? checkout.externalId : null;
   const providerId = typeof sub.id === "string" ? sub.id : null;
   if (!checkoutId && !externalId && !providerId) return json({ received: true });
-  const row = await env.APP.prepare("SELECT id,status,provider_updated_at,cycle,period_end FROM abacate_subscription WHERE (checkout_id=? AND ? IS NOT NULL) OR (external_id=? AND ? IS NOT NULL) OR (provider_subscription_id=? AND ? IS NOT NULL) LIMIT 1").bind(checkoutId, checkoutId, externalId, externalId, providerId, providerId).first();
+  const row = await env.APP.prepare("SELECT id,status,provider_updated_at,cycle,period_end FROM abacate_subscription WHERE dev_mode=? AND ((checkout_id=? AND ? IS NOT NULL) OR (external_id=? AND ? IS NOT NULL) OR (provider_subscription_id=? AND ? IS NOT NULL)) LIMIT 1").bind(isDevKey ? 1 : 0, checkoutId, checkoutId, externalId, externalId, providerId, providerId).first();
   if (!row) return json({ received: true });
   const providerUpdated = payment.updatedAt || sub.updatedAt || event.createdAt || new Date().toISOString();
   const now = new Date().toISOString();

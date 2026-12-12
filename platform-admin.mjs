@@ -1,0 +1,54 @@
+import { createAuth } from "./auth.mjs";
+import { billingConfigured, getBillingMode } from "./billing.mjs";
+import { readBoundedText } from "./request-body.mjs";
+
+function response(data, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "Vary": "Cookie" },
+  });
+}
+
+function equalSecret(a, b) {
+  const left = new TextEncoder().encode(a), right = new TextEncoder().encode(b);
+  let diff = left.length ^ right.length;
+  for (let i = 0; i < Math.max(left.length, right.length); i++) diff |= (left[i] || 0) ^ (right[i] || 0);
+  return diff === 0;
+}
+
+export async function platformBillingMode(request, env, url) {
+  if (!env.APP || !env.AUTH_SECRET || !env.PLATFORM_ADMIN_EMAIL) return response({ error: "Painel administrativo indisponível." }, 503);
+  if (request.headers.get("Sec-Fetch-Site")?.toLowerCase() === "cross-site") return response({ error: "Origem inválida." }, 403);
+  const origin = request.headers.get("Origin");
+  if (origin) {
+    try { if (new URL(origin).origin !== url.origin) return response({ error: "Origem inválida." }, 403); }
+    catch { return response({ error: "Origem inválida." }, 403); }
+  }
+
+  let current;
+  try { current = await createAuth(env).api.getSession({ headers: request.headers }); } catch { /* unsigned request */ }
+  if (!current?.user?.id) return response({ error: "Entre na conta administrativa." }, 401);
+  if (String(current.user.email || "").toLowerCase() !== env.PLATFORM_ADMIN_EMAIL.toLowerCase()) return response({ error: "Acesso restrito ao administrador Volup." }, 403);
+
+  if (request.method === "GET") {
+    const mode = await getBillingMode(env);
+    return response({ mode, configured: billingConfigured(env, mode), sandboxConfigured: billingConfigured(env, "sandbox"), productionConfigured: billingConfigured(env, "production") });
+  }
+  if (request.method !== "POST") return response({ error: "Método não permitido." }, 405);
+  if (!env.PLATFORM_ADMIN_TOKEN || !equalSecret(request.headers.get("X-Platform-Admin-Token") || "", env.PLATFORM_ADMIN_TOKEN)) return response({ error: "Chave operacional inválida." }, 401);
+  if (request.headers.get("Content-Type") !== "application/json") return response({ error: "Envie JSON com Content-Type application/json." }, 415);
+
+  let input;
+  try {
+    const raw = await readBoundedText(request, 1024);
+    input = JSON.parse(raw);
+    if (!input || Array.isArray(input) || typeof input !== "object" || Object.keys(input).some((key) => key !== "mode") || !["sandbox", "production"].includes(input.mode)) throw new Error();
+  } catch (error) {
+    return response({ error: error?.code === "body_too_large" ? "Requisição muito grande." : "Modo inválido." }, error?.code === "body_too_large" ? 413 : 400);
+  }
+  if (!billingConfigured(env, input.mode)) return response({ error: `Credenciais de ${input.mode === "sandbox" ? "sandbox" : "produção"} incompletas; o modo não foi alterado.` }, 409);
+  const now = new Date().toISOString();
+  await env.APP.prepare("INSERT INTO platform_setting (id,value,updated_at,updated_by) VALUES ('billing_mode',?,?,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at,updated_by=excluded.updated_by")
+    .bind(input.mode, now, current.user.id).run();
+  return response({ mode: input.mode, configured: true });
+}

@@ -1,6 +1,7 @@
 import { assets as bundledAssets } from "./.worker-assets.mjs";
 import { createAuth } from "./auth.mjs";
-import { abacateWebhook, billingConfigured, cancelSubscription, createCheckout } from "./billing.mjs";
+import { abacateWebhook, billingConfigured, cancelSubscription, createCheckout, getBillingMode } from "./billing.mjs";
+import { platformBillingMode } from "./platform-admin.mjs";
 import { aiFeature } from "./ai.mjs";
 import { acceptCurrentLegal, hasCurrentLegalAcceptance, PRIVACY_VERSION, TERMS_VERSION } from "./legal.mjs";
 import { readBoundedBytes, readBoundedText } from "./request-body.mjs";
@@ -137,22 +138,25 @@ async function workspaceApi(request, env, url) {
   if (!current?.user?.id) return noStoreJson({ error: "Entre na sua conta para continuar." }, 401);
 
   if (url.pathname === "/api/workspace" && request.method === "GET") {
+    const billingMode = await getBillingMode(env);
+    const devMode = billingMode === "sandbox" ? 1 : 0;
     const { results = [] } = await env.APP.prepare(
       "SELECT o.id, o.name, o.slug, m.role FROM organization o JOIN member m ON m.organizationId = o.id WHERE m.userId = ? ORDER BY o.createdAt ASC LIMIT 100",
     ).bind(current.user.id).all();
     const organizations = [];
     for (const org of results) {
       const subscriptions = await env.APP.prepare(
-        "SELECT plan, status, current_period_start AS currentPeriodStart, period_end AS periodEnd, cancel_at_period_end AS cancelAtPeriodEnd FROM abacate_subscription WHERE organization_id = ? ORDER BY created_at DESC LIMIT 1",
-      ).bind(org.id).first();
+        "SELECT plan, status, current_period_start AS currentPeriodStart, period_end AS periodEnd, cancel_at_period_end AS cancelAtPeriodEnd, dev_mode AS devMode FROM abacate_subscription WHERE organization_id = ? AND status IN ('creating','pending','active','past_due') AND (dev_mode = 0 OR (dev_mode = 1 AND ? = 1)) ORDER BY CASE WHEN status IN ('active','past_due') THEN 0 ELSE 1 END, dev_mode ASC, created_at DESC LIMIT 1",
+      ).bind(org.id, devMode).first();
       const aiUsed = subscriptions?.status === "active" && subscriptions?.currentPeriodStart
-        ? await env.APP.prepare("SELECT COUNT(*) AS used FROM usage_ledger WHERE organization_id = ? AND feature = 'ai' AND created_at >= ?").bind(org.id, subscriptions.currentPeriodStart).first()
+        ? await env.APP.prepare("SELECT COUNT(*) AS used FROM usage_ledger WHERE organization_id = ? AND feature = 'ai' AND dev_mode = ? AND created_at >= ?").bind(org.id, subscriptions.devMode, subscriptions.currentPeriodStart).first()
         : null;
       organizations.push({ ...org, subscription: subscriptions || { plan: "free", status: "free" }, aiUsage: { used: Number(aiUsed?.used || 0), limit: 100, remaining: Math.max(0, 100 - Number(aiUsed?.used || 0)) } });
     }
-    const billingEnabled = billingConfigured(env);
+    const billingEnabled = billingConfigured(env, billingMode);
+    const platformAdmin = String(current.user.email || "").toLowerCase() === String(env.PLATFORM_ADMIN_EMAIL || "").toLowerCase();
     const legalAccepted = await hasCurrentLegalAcceptance(env, current.user.id);
-    return noStoreJson({ user: { id: current.user.id, name: current.user.name, email: current.user.email }, organizations, billingEnabled, legalAccepted, termsVersion: TERMS_VERSION, privacyVersion: PRIVACY_VERSION });
+    return noStoreJson({ user: { id: current.user.id, name: current.user.name, email: current.user.email }, organizations, billingEnabled, billingMode, platformAdmin, legalAccepted, termsVersion: TERMS_VERSION, privacyVersion: PRIVACY_VERSION });
   }
 
   if (url.pathname !== "/api/workspace/data" || !["GET", "PUT"].includes(request.method)) return error("Método não permitido.", 405);
@@ -370,6 +374,7 @@ export default {
         return createAuth(env).handler(request);
       }
       if (url.pathname === "/api/legal/accept") return await acceptCurrentLegal(request, env, url);
+      if (url.pathname === "/api/admin/billing-mode") return await platformBillingMode(request, env, url);
       if (url.pathname === "/api/webhooks/abacatepay") return await abacateWebhook(request, env, url);
       if (url.pathname === "/api/billing/checkout" && request.method === "POST") return await createCheckout(request, env, url);
       if (url.pathname === "/api/billing/cancel" && request.method === "POST") return await cancelSubscription(request, env, url);

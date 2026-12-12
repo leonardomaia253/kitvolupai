@@ -1,9 +1,10 @@
-const apiKey = process.env.ABACATEPAY_API_KEY;
-const webhookSecret = process.env.ABACATEPAY_WEBHOOK_SECRET;
+const mode = process.env.ABACATEPAY_MODE === "sandbox" ? "sandbox" : "production";
+const apiKey = mode === "sandbox" ? process.env.ABACATEPAY_API_KEY_SANDBOX : process.env.ABACATEPAY_API_KEY;
+const webhookSecret = mode === "sandbox" ? process.env.ABACATEPAY_WEBHOOK_SECRET_SANDBOX : process.env.ABACATEPAY_WEBHOOK_SECRET;
 const endpoint = `${(process.env.APP_ORIGIN || "https://kitvolupai.volup-gerencia.workers.dev").replace(/\/$/, "")}/api/webhooks/abacatepay`;
 
 if (!apiKey || !webhookSecret) {
-  console.error("Defina ABACATEPAY_API_KEY e ABACATEPAY_WEBHOOK_SECRET no ambiente.");
+  console.error(`Defina as credenciais AbacatePay de ${mode} no ambiente.`);
   process.exit(1);
 }
 if (!/^https:\/\/[a-z0-9.-]+\.workers\.dev\/api\/webhooks\/abacatepay$/i.test(endpoint)) {

@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { abacateWebhook, addCycle, subscriptionStatusForEvent } from "./billing.mjs";
+import { abacateWebhook, addCycle, billingConfigured, subscriptionStatusForEvent } from "./billing.mjs";
+
+test("sandbox billing requires the explicitly named sandbox credentials", () => {
+  assert.equal(billingConfigured({ ABACATEPAY_API_KEY_SANDBOX: "abc_dev_test", ABACATEPAY_WEBHOOK_SECRET_SANDBOX: "secret", ABACATEPAY_PRO_PRODUCT_ID_SANDBOX: "prod_sandbox" }, "sandbox"), true);
+  assert.equal(billingConfigured({ ABACATEPAY_API_KEY: "abc_dev_test", ABACATEPAY_WEBHOOK_SECRET: "secret", ABACATEPAY_PRO_PRODUCT_ID: "prod_sandbox" }, "sandbox"), false);
+});
 
 test("a signed sandbox webhook reaches the D1 update path", async () => {
   const event = {
@@ -27,18 +32,18 @@ test("a signed sandbox webhook reaches the D1 update path", async () => {
   const signature = Buffer.from(await crypto.subtle.sign("HMAC", signingKey, new TextEncoder().encode(raw))).toString("base64");
   let batchCalled = false;
   const env = {
-    ABACATEPAY_API_KEY: "abc_dev_test",
-    ABACATEPAY_WEBHOOK_SECRET: "local-secret",
+    ABACATEPAY_MODE: "sandbox",
+    ABACATEPAY_API_KEY_SANDBOX: "abc_dev_test",
+    ABACATEPAY_WEBHOOK_SECRET_SANDBOX: "local-secret",
     APP: {
       prepare(sql) {
-        return {
-          bind(...values) {
-            return {
-              first: async () => sql.startsWith("SELECT") ? { id: "subscription_test", status: "pending", provider_updated_at: null, cycle: null, period_end: null } : null,
-              run: async () => ({ success: true, meta: { changes: 1 }, values }),
-            };
-          },
+        const statement = {
+          values: [],
+          bind(...values) { this.values = values; return this; },
+          first: async () => sql.includes("platform_setting") ? { value: "sandbox" } : sql.startsWith("SELECT") ? { id: "subscription_test", status: "pending", provider_updated_at: null, cycle: null, period_end: null } : null,
+          run: async () => ({ success: true, meta: { changes: 1 }, values: statement.values }),
         };
+        return statement;
       },
       batch: async (statements) => { batchCalled = statements.length === 2; return []; },
     },

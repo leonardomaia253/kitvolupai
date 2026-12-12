@@ -12,7 +12,9 @@
   },
   "vars": {
     "APP_ORIGIN": "https://kitvolupai.volup-gerencia.workers.dev",
-    "ABACATEPAY_PRO_PRODUCT_ID": "prod_5RUyQabgy1gUECrZRtJzuKKP"
+    "ABACATEPAY_PRO_PRODUCT_ID": "prod_5RUyQabgy1gUECrZRtJzuKKP",
+    "ABACATEPAY_PRO_PRODUCT_ID_SANDBOX": "prod_cgxu2UE3424S3AzfkjHpRtCu",
+    "PLATFORM_ADMIN_EMAIL": "leonardomaia253@gmail.com"
   },
   "ai": { "binding": "AI" },
   "d1_databases": [
