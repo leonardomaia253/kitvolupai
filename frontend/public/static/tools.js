@@ -16,6 +16,125 @@ const validISODate = (value) => {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 };
 
+// Turn the tool directory into a focused workspace instead of a grid of accordions.
+function initToolWorkspace() {
+  const grid = document.querySelector('.tool-grid');
+  if (!grid) return;
+
+  const cards = [...grid.querySelectorAll('.tool-card')];
+  if (!cards.length) return;
+
+  const groups = {
+    'tool-discount': 'Receita', 'tool-commission': 'Receita', 'tool-goals': 'Receita', 'tool-stale': 'Receita',
+    'tool-cnpj': 'Prospecção', 'tool-lead': 'Prospecção', 'tool-crm': 'Prospecção',
+    'tool-followup': 'Relacionamento', 'tool-meeting': 'Relacionamento', 'tool-messages': 'Relacionamento', 'tool-calendar': 'Relacionamento',
+    'tool-csv': 'Operação', 'tool-search': 'Operação', 'tool-short': 'Operação',
+  };
+
+  const shell = document.createElement('section');
+  shell.className = 'tool-workspace';
+  const sidebar = document.createElement('aside');
+  sidebar.className = 'tool-sidebar';
+  sidebar.setAttribute('aria-label', 'Navegação das ferramentas');
+  const search = document.createElement('input');
+  search.className = 'tool-filter';
+  search.type = 'search';
+  search.placeholder = 'Filtrar ferramentas';
+  search.setAttribute('aria-label', 'Filtrar ferramentas');
+  sidebar.append(search);
+  const nav = document.createElement('nav');
+  nav.className = 'tool-nav';
+  nav.setAttribute('aria-label', 'Ferramentas comerciais');
+  sidebar.append(nav);
+
+  const stage = document.createElement('div');
+  stage.className = 'tool-stage';
+  const stageHeader = document.createElement('header');
+  stageHeader.className = 'tool-stage-header';
+  const stageLabel = document.createElement('p');
+  stageLabel.className = 'tool-stage-group';
+  const stageTitle = document.createElement('h2');
+  const stageDescription = document.createElement('p');
+  stageHeader.append(stageLabel, stageTitle, stageDescription);
+  const panels = document.createElement('div');
+  panels.className = 'tool-panels';
+  const emptyState = document.createElement('p');
+  emptyState.className = 'tool-empty-state';
+  emptyState.textContent = 'Nenhuma ferramenta corresponde à busca.';
+  emptyState.hidden = true;
+  stage.append(stageHeader, panels, emptyState);
+  shell.append(sidebar, stage);
+
+  const entries = cards.map((card, index) => {
+    const summary = card.querySelector('summary');
+    const title = summary.querySelector('b')?.textContent.trim() || `Ferramenta ${index + 1}`;
+    const description = summary.querySelector('small')?.textContent.trim() || '';
+    const group = groups[card.id] || 'Ferramentas';
+    const content = card.querySelector('.tool-content');
+    let groupSection = nav.querySelector(`[data-tool-group="${CSS.escape(group)}"]`);
+    if (!groupSection) {
+      groupSection = document.createElement('div');
+      groupSection.className = 'tool-nav-group';
+      groupSection.dataset.toolGroup = group;
+      const heading = document.createElement('p');
+      heading.textContent = group;
+      groupSection.append(heading);
+      nav.append(groupSection);
+    }
+    const button = document.createElement('button');
+    button.className = 'tool-nav-item';
+    button.type = 'button';
+    button.innerHTML = `<span class="tool-nav-index">${String(index + 1).padStart(2, '0')}</span><span class="tool-nav-copy"><b>${esc(title)}</b><small>${esc(description)}</small></span>`;
+    button.setAttribute('aria-pressed', 'false');
+    const panel = document.createElement('section');
+    panel.className = 'tool-panel';
+    panel.hidden = true;
+    panel.setAttribute('aria-label', title);
+    if (content) panel.append(content);
+    button.addEventListener('click', () => activate(entry));
+    groupSection.append(button);
+    panels.append(panel);
+    card.remove();
+    const entry = { id: card.id, title, description, group, button, panel };
+    return entry;
+  });
+  grid.replaceWith(shell);
+
+  function activate(entry) {
+    emptyState.hidden = true;
+    panels.hidden = false;
+    for (const item of entries) {
+      const active = item === entry;
+      item.button.classList.toggle('is-active', active);
+      item.button.setAttribute('aria-pressed', String(active));
+      item.panel.hidden = !active;
+    }
+    stageLabel.textContent = entry.group;
+    stageTitle.textContent = entry.title;
+    stageDescription.textContent = entry.description;
+    if (history.replaceState) history.replaceState(null, '', `#${entry.id}`);
+  }
+
+  search.addEventListener('input', () => {
+    const query = search.value.trim().toLocaleLowerCase('pt-BR');
+    for (const item of entries) {
+      item.button.hidden = query && !`${item.title} ${item.description} ${item.group}`.toLocaleLowerCase('pt-BR').includes(query);
+    }
+    const visible = entries.find((item) => !item.button.hidden);
+    if (!visible) {
+      panels.hidden = true;
+      emptyState.hidden = false;
+    } else {
+      panels.hidden = false;
+      if (visible.panel.hidden) activate(visible);
+    }
+  });
+
+  const hashEntry = entries.find((entry) => `#${entry.id}` === location.hash);
+  activate(hashEntry || entries[0]);
+}
+initToolWorkspace();
+
 // Calculadora de desconto e margem
 $('d-calc').addEventListener('click', () => {
   const [price, rate, limit] = readNumbers(['d-price', 'd-rate', 'd-limit']) || [];
