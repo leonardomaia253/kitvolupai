@@ -2,12 +2,12 @@
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#f7f6f2">
-  <meta name="description" content="Kit de ferramentas comerciais open source da Volup AI."><title>Volup AI — Kit Comercial</title><link rel="stylesheet" href="/static/style.css"><link rel="stylesheet" href="/static/tools.css"><link rel="stylesheet" href="/static/volup-brand.css">
+  <meta name="description" content="14 ferramentas comerciais gratuitas e open source da Volup AI para propostas, leads, follow-up e rotina de vendas."><link rel="canonical" href="https://kitvolupai.volup-gerencia.workers.dev/ferramentas/"><title>Ferramentas Comerciais Gratuitas — Kit Volup AI</title><link rel="stylesheet" href="/static/style.css"><link rel="stylesheet" href="/static/tools.css"><link rel="stylesheet" href="/static/volup-brand.css">
 </head>
 <body class="tools-page">
-  <header class="topbar"><a class="brand brand-logo" href="https://volupai.com" aria-label="Volup AI" target="_blank" rel="noopener noreferrer"><span class="logo-window"><img src="/static/volup-logo-cropped.png" alt="Volup AI"></span></a><nav class="top-nav"><a class="nav-active" href="/ferramentas">Ferramentas</a><a href="/">Gerador de propostas</a></nav></header>
+  <header class="topbar"><a class="brand brand-logo" href="/" aria-label="Kit Comercial Volup AI"><span class="logo-window"><img src="/static/volup-logo-cropped.png" alt="Volup AI"></span></a><nav class="top-nav"><a href="/">Início</a><a class="nav-active" href="/ferramentas/">Ferramentas</a><a href="/proposta/">Gerar proposta</a></nav></header>
   <main class="tools-wrap">
-    <div class="tools-intro"><p class="eyebrow">KIT COMERCIAL</p><h1>Seu dia de vendas,<br>mais organizado.</h1><p>Ferramentas rápidas para fazer o trabalho comercial acontecer. A consulta de CNPJ envia o número à BrasilAPI; as outras ferramentas não enviam dados a serviços externos.</p></div>
+    <div class="tools-intro"><p class="eyebrow">KIT COMERCIAL</p><h1>Seu dia de vendas,<br>mais organizado.</h1><p>Ferramentas rápidas para fazer o trabalho comercial acontecer. A consulta de CNPJ envia o número à BrasilAPI ou, como alternativa, à CNPJ.ws; as outras ferramentas não enviam dados a serviços externos.</p></div>
     <div class="tool-grid">
       <details class="tool-card" id="tool-discount" open><summary><span class="tool-icon">%</span><span><b>Preço e desconto</b><small>Margem e aprovação</small></span><span class="chevron">⌄</span></summary><div class="tool-content"><div class="tool-fields"><label>Preço base<input id="d-price" type="number" min="0" step="0.01" value="10000"></label><label>Desconto pedido (%)<input id="d-rate" type="number" min="0" max="100" step="0.1" value="15"></label><label>Limite sem aprovação (%)<input id="d-limit" type="number" min="0" max="100" step="0.1" value="10"></label><label>Custo (opcional)<input id="d-cost" type="number" min="0" step="0.01" value="6000"></label></div><button class="tool-button" id="d-calc">Calcular</button><div class="tool-result" id="d-result" aria-live="polite"></div></div></details>
 
@@ -37,6 +37,6 @@
 
       <details class="tool-card" id="tool-crm"><summary><span class="tool-icon">CRM</span><span><b>Bot de consulta ao CRM</b><small>Pergunte sobre seu CSV</small></span><span class="chevron">⌄</span></summary><div class="tool-content"><p class="tool-help">Importe um CSV com cabeçalhos como nome, empresa, status, responsável, valor e próximo_contato. A consulta permanece no navegador.</p><label class="file-drop">Carregar exportação CSV<input id="crm-file" type="file" accept=".csv,text/csv"></label><div class="tool-result" id="crm-loaded"></div><label>Pergunta<input id="crm-question" placeholder="Quais oportunidades estão em negociação?"></label><button class="tool-button" id="crm-ask">Consultar dados</button><div class="tool-result" id="crm-result"></div></div></details>
     </div>
-    <div class="tools-bottom"><span>Uma solução open source da Volup AI · Follow-ups ficam no navegador, links curtos na memória do servidor.</span><a href="https://volupai.com" target="_blank" rel="noopener noreferrer">Conheça a Volup AI ↗</a></div>
+    <div class="tools-bottom"><span>Uma solução open source da Volup AI · Follow-ups ficam no navegador; links curtos são persistidos no Cloudflare D1.</span><a href="https://volupai.com" target="_blank" rel="noopener noreferrer">Conheça a Volup AI ↗</a></div>
   </main><script src="/static/tools.js" defer></script>
 </body></html>

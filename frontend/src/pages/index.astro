@@ -3,58 +3,75 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#F9FAFB">
-  <meta name="description" content="Ferramentas comerciais open source desenvolvidas pela Volup AI.">
-  <title>Volup AI — Gerador de propostas</title>
+  <meta name="theme-color" content="#f7f9fc">
+  <meta name="description" content="Conheça o Kit Comercial da Volup AI: 14 ferramentas gratuitas e open source para propostas, leads, follow-up e rotina de vendas.">
+  <meta name="robots" content="index,follow">
+  <link rel="canonical" href="https://kitvolupai.volup-gerencia.workers.dev/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Kit Comercial Volup AI — ferramentas para vender melhor">
+  <meta property="og:description" content="14 ferramentas gratuitas e open source para simplificar a rotina comercial.">
+  <meta property="og:url" content="https://kitvolupai.volup-gerencia.workers.dev/">
+  <title>Kit Comercial Volup AI — ferramentas para vender melhor</title>
   <link rel="stylesheet" href="/static/style.css">
-  <link rel="stylesheet" href="/static/tools.css">
   <link rel="stylesheet" href="/static/volup-brand.css">
+  <link rel="stylesheet" href="/static/home.css">
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Kit Comercial Volup AI","applicationCategory":"BusinessApplication","operatingSystem":"Web","description":"Kit gratuito e open source com ferramentas práticas para times comerciais.","offers":{"@type":"Offer","price":"0","priceCurrency":"BRL"},"publisher":{"@type":"Organization","name":"Volup AI","url":"https://volupai.com"}}</script>
 </head>
-<body>
-  <header class="topbar"><a class="brand brand-logo" href="https://volupai.com" aria-label="Volup AI" target="_blank" rel="noopener noreferrer"><span class="logo-window"><img src="/static/volup-logo-cropped.png" alt="Volup AI"></span></a><nav class="top-nav"><a href="/ferramentas/">Kit comercial</a><span class="top-note">VOLUP AI · KIT COMERCIAL</span></nav></header>
-  <main class="layout">
-    <section class="intro">
-      <p class="eyebrow">VENDAS, SEM ATRITO</p>
-      <h1>Uma boa proposta<br>abre conversas.</h1>
-      <p class="lead">Organize o escopo, mostre o valor e envie uma proposta profissional em poucos minutos.</p>
-      <div class="steps"><span><b>01</b> Preencha os dados</span><span><b>02</b> Revise o documento</span><span><b>03</b> Imprima ou salve em PDF</span></div>
-      <div class="privacy"><span class="privacy-dot"></span> Seus dados ficam nesta sessão. Nada é enviado para terceiros.</div>
+<body class="home-page">
+  <header class="topbar home-topbar">
+    <a class="brand brand-logo" href="/" aria-label="Kit Comercial Volup AI"><span class="logo-window"><img src="/static/volup-logo-cropped.png" alt="Volup AI"></span></a>
+    <nav class="home-nav" aria-label="Navegação principal">
+      <a href="#recursos">O que tem no kit</a>
+      <a href="/ferramentas/">Todas as ferramentas</a>
+      <a class="nav-cta" href="/proposta/">Criar proposta <span aria-hidden="true">↗</span></a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="home-hero">
+      <div class="hero-copy">
+        <p class="home-eyebrow"><span></span> VOLUP AI · KIT COMERCIAL OPEN SOURCE</p>
+        <h1>O trabalho comercial<br><em>flui melhor</em> com as<br>ferramentas certas.</h1>
+        <p class="hero-lead">Um conjunto simples e gratuito para organizar oportunidades, preparar propostas e manter as vendas em movimento.</p>
+        <div class="hero-actions">
+          <a class="button-primary" href="/ferramentas/">Explorar ferramentas <span aria-hidden="true">→</span></a>
+          <a class="button-secondary" href="/proposta/">Criar uma proposta</a>
+        </div>
+        <div class="hero-proof"><span class="proof-check" aria-hidden="true">✓</span> Sem cadastro <i></i> Gratuito <i></i> Código aberto</div>
+      </div>
+      <div class="hero-board" aria-label="Exemplos de ferramentas comerciais">
+        <div class="board-top"><div class="board-brand"><span class="board-mark">V</span><span>Kit Comercial</span></div><span class="board-status"><b></b> pronto para usar</span></div>
+        <div class="board-title"><span>SEU ESPAÇO DE VENDAS</span><h2>Menos tarefas soltas.<br>Mais conversas que avançam.</h2></div>
+        <div class="board-grid">
+          <a class="board-card board-feature" href="/proposta/"><span class="board-icon">↗</span><span><b>Propostas</b><small>Monte e apresente seu valor</small></span><span class="board-arrow">↗</span></a>
+          <a class="board-card" href="/ferramentas/#tool-discount"><span class="board-icon pale">%</span><span><b>Preço e desconto</b><small>Proteja sua margem</small></span></a>
+          <a class="board-card" href="/ferramentas/#tool-cnpj"><span class="board-icon pale">BR</span><span><b>Consulta de CNPJ</b><small>Confira o cadastro</small></span></a>
+          <a class="board-card" href="/ferramentas/#tool-followup"><span class="board-icon pale">↻</span><span><b>Follow-up</b><small>Não deixe o contato esfriar</small></span></a>
+        </div>
+        <div class="board-footer"><span><b>14</b> ferramentas comerciais</span><a href="/ferramentas/">Ver o kit completo <span aria-hidden="true">→</span></a></div>
+      </div>
     </section>
-    <section class="form-card">
-      <div class="form-heading"><div><p class="eyebrow">NOVA PROPOSTA</p><h2>Vamos começar</h2></div><span class="required-note">* obrigatório</span></div>
-      <form action="/proposta" method="post">
-        <div class="section-title"><span>01</span><h3>Quem está envolvido?</h3></div>
-        <div class="fields two-col">
-          <label>Empresa proponente *<input name="seller" required maxlength="120" placeholder="Ex.: Volup AI"></label>
-          <label>Nome do cliente *<input name="client" required maxlength="120" placeholder="Ex.: Empresa cliente"></label>
-          <label>Seu e-mail<input type="email" name="seller_email" maxlength="160" placeholder="voce@empresa.com"></label>
-          <label>E-mail do cliente<input type="email" name="client_email" maxlength="160" placeholder="cliente@empresa.com"></label>
-        </div>
-        <div class="section-title section-gap"><span>02</span><h3>O que você está propondo?</h3></div>
-        <div class="fields">
-          <label>Título da proposta *<input name="title" required maxlength="160" placeholder="Ex.: Estratégia de marca e identidade visual"></label>
-          <label>Resumo do projeto<textarea name="summary" rows="3" maxlength="2000" placeholder="Contexto, objetivos e resultados esperados..."></textarea></label>
-        </div>
-        <div class="items-heading"><span>Itens e investimento</span><button class="text-button" type="button" id="add-item">+ Adicionar item</button></div>
-        <div id="items" class="items">
-          <div class="item-row"><label>Descrição<input name="item_description" required maxlength="180" placeholder="Serviço ou produto"></label><label class="quantity">Qtd.<input name="item_quantity" required type="number" min="1" step="1" value="1"></label><label class="price">Preço unitário<input name="item_price" required type="number" min="0" step="0.01" placeholder="0,00"></label><button class="remove-item" type="button" aria-label="Remover item" title="Remover item">×</button></div>
-        </div>
-        <div class="fields three-col fee-fields">
-          <label>Desconto (%)<input name="discount" type="number" min="0" max="100" step="0.01" value="0"></label>
-          <label>Imposto (%)<input name="tax" type="number" min="0" max="100" step="0.01" value="0"></label>
-          <label>Moeda<select name="currency"><option value="BRL">BRL — Real</option><option value="USD">USD — Dólar</option><option value="EUR">EUR — Euro</option></select></label>
-        </div>
-        <div class="section-title section-gap"><span>03</span><h3>Prazo e condições</h3></div>
-        <div class="fields two-col">
-          <label>Válida até *<input name="valid_until" type="date" required></label>
-          <label>Condições comerciais<textarea name="terms" rows="2" maxlength="2000" placeholder="Pagamento, prazos, escopo e observações..."></textarea></label>
-        </div>
-        <button class="submit-button" type="submit">Gerar proposta <span aria-hidden="true">↗</span></button>
-        <p class="form-foot">O documento abre em uma página pronta para imprimir ou salvar como PDF.</p>
-      </form>
+
+    <section class="home-stats" aria-label="Sobre o kit">
+      <div><strong>14</strong><span>ferramentas úteis</span></div><div><strong>R$ 0</strong><span>para começar</span></div><div><strong>Seu</strong><span>ritmo, suas vendas</span></div><div class="stats-note">Feito para simplificar<br>o dia de quem vende.</div>
+    </section>
+
+    <section class="home-features" id="recursos">
+      <div class="section-heading"><div><p class="home-eyebrow">UM KIT, VÁRIOS MOMENTOS</p><h2>Do primeiro contato<br>ao próximo passo.</h2></div><p>Recursos rápidos para o trabalho que acontece entre uma conversa e outra — sem implantar um CRM ou trocar o jeito do seu time trabalhar.</p></div>
+      <div class="feature-grid">
+        <article class="feature-card"><span class="feature-number">01</span><span class="feature-icon">✳</span><h3>Prepare uma proposta</h3><p>Organize escopo, valores e condições em um documento pronto para apresentar.</p><a href="/proposta/">Criar proposta <span aria-hidden="true">→</span></a></article>
+        <article class="feature-card"><span class="feature-number">02</span><span class="feature-icon">◎</span><h3>Priorize oportunidades</h3><p>Qualifique leads, calcule descontos e acompanhe suas metas com ferramentas objetivas.</p><a href="/ferramentas/#tool-lead">Ver ferramentas <span aria-hidden="true">→</span></a></article>
+        <article class="feature-card"><span class="feature-number">03</span><span class="feature-icon">↻</span><h3>Mantenha o ritmo</h3><p>Organize follow-ups, notas de reunião e propostas que estão esperando retorno.</p><a href="/ferramentas/#tool-followup">Ver ferramentas <span aria-hidden="true">→</span></a></article>
+      </div>
+    </section>
+
+    <section class="home-open">
+      <div class="open-symbol" aria-hidden="true">V</div>
+      <div><p class="home-eyebrow">UMA INICIATIVA VOLUP AI</p><h2>Feito para ajudar.<br>Aberto para evoluir.</h2><p>O Kit Comercial é gratuito e open source. Use as ferramentas no seu dia a dia, conheça o código e adapte ao seu contexto.</p></div>
+      <div class="open-actions"><a class="button-light" href="/ferramentas/">Conhecer o kit <span aria-hidden="true">→</span></a><a href="https://github.com/leonardomaia253/kitvolupai" target="_blank" rel="noopener noreferrer">Ver projeto no GitHub ↗</a></div>
     </section>
   </main>
-  <footer class="footer"><span>Ferramentas comerciais open source da Volup AI.</span><a href="https://volupai.com" target="_blank" rel="noopener noreferrer">Conheça a Volup AI ↗</a></footer>
-  <script src="/static/proposal-form.js" defer></script>
+
+  <footer class="home-footer"><a class="brand brand-logo" href="https://volupai.com" target="_blank" rel="noopener noreferrer" aria-label="Conheça a Volup AI"><span class="logo-window"><img src="/static/volup-logo-cropped.png" alt="Volup AI"></span></a><span>Ferramentas comerciais abertas para todos.</span><a href="https://volupai.com" target="_blank" rel="noopener noreferrer">Conheça a Volup AI ↗</a></footer>
 </body>
 </html>

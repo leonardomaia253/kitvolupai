@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#F9FAFB">
+  <meta name="description" content="Ferramentas comerciais open source desenvolvidas pela Volup AI.">
+  <title>Volup AI — Gerador de propostas</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/tools.css">
+  <link rel="stylesheet" href="/static/volup-brand.css">
+</head>
+<body>
+  <header class="topbar"><a class="brand brand-logo" href="/" aria-label="Kit Comercial Volup AI"><span class="logo-window"><img src="/static/volup-logo-cropped.png" alt="Volup AI"></span></a><nav class="top-nav"><a href="/">Início</a><a href="/ferramentas/">Ferramentas</a><span class="top-note">VOLUP AI · KIT COMERCIAL</span></nav></header>
+  <main class="layout">
+    <section class="intro">
+      <p class="eyebrow">VENDAS, SEM ATRITO</p>
+      <h1>Uma boa proposta<br>abre conversas.</h1>
+      <p class="lead">Organize o escopo, mostre o valor e envie uma proposta profissional em poucos minutos.</p>
+      <div class="steps"><span><b>01</b> Preencha os dados</span><span><b>02</b> Revise o documento</span><span><b>03</b> Imprima ou salve em PDF</span></div>
+      <div class="privacy"><span class="privacy-dot"></span> Seus dados ficam nesta sessão. Nada é enviado para terceiros.</div>
+    </section>
+    <section class="form-card">
+      <div class="form-heading"><div><p class="eyebrow">NOVA PROPOSTA</p><h2>Vamos começar</h2></div><span class="required-note">* obrigatório</span></div>
+      <form action="/proposta" method="post">
+        <div class="section-title"><span>01</span><h3>Quem está envolvido?</h3></div>
+        <div class="fields two-col">
+          <label>Empresa proponente *<input name="seller" required maxlength="120" placeholder="Ex.: Volup AI"></label>
+          <label>Nome do cliente *<input name="client" required maxlength="120" placeholder="Ex.: Empresa cliente"></label>
+          <label>Seu e-mail<input type="email" name="seller_email" maxlength="160" placeholder="voce@empresa.com"></label>
+          <label>E-mail do cliente<input type="email" name="client_email" maxlength="160" placeholder="cliente@empresa.com"></label>
+        </div>
+        <div class="section-title section-gap"><span>02</span><h3>O que você está propondo?</h3></div>
+        <div class="fields">
+          <label>Título da proposta *<input name="title" required maxlength="160" placeholder="Ex.: Estratégia de marca e identidade visual"></label>
+          <label>Resumo do projeto<textarea name="summary" rows="3" maxlength="2000" placeholder="Contexto, objetivos e resultados esperados..."></textarea></label>
+        </div>
+        <div class="items-heading"><span>Itens e investimento</span><button class="text-button" type="button" id="add-item">+ Adicionar item</button></div>
+        <div id="items" class="items">
+          <div class="item-row"><label>Descrição<input name="item_description" required maxlength="180" placeholder="Serviço ou produto"></label><label class="quantity">Qtd.<input name="item_quantity" required type="number" min="1" step="1" value="1"></label><label class="price">Preço unitário<input name="item_price" required type="number" min="0" step="0.01" placeholder="0,00"></label><button class="remove-item" type="button" aria-label="Remover item" title="Remover item">×</button></div>
+        </div>
+        <div class="fields three-col fee-fields">
+          <label>Desconto (%)<input name="discount" type="number" min="0" max="100" step="0.01" value="0"></label>
+          <label>Imposto (%)<input name="tax" type="number" min="0" max="100" step="0.01" value="0"></label>
+          <label>Moeda<select name="currency"><option value="BRL">BRL — Real</option><option value="USD">USD — Dólar</option><option value="EUR">EUR — Euro</option></select></label>
+        </div>
+        <div class="section-title section-gap"><span>03</span><h3>Prazo e condições</h3></div>
+        <div class="fields two-col">
+          <label>Válida até *<input name="valid_until" type="date" required></label>
+          <label>Condições comerciais<textarea name="terms" rows="2" maxlength="2000" placeholder="Pagamento, prazos, escopo e observações..."></textarea></label>
+        </div>
+        <button class="submit-button" type="submit">Gerar proposta <span aria-hidden="true">↗</span></button>
+        <p class="form-foot">O documento abre em uma página pronta para imprimir ou salvar como PDF.</p>
+      </form>
+    </section>
+  </main>
+  <footer class="footer"><span>Ferramentas comerciais open source da Volup AI.</span><a href="https://volupai.com" target="_blank" rel="noopener noreferrer">Conheça a Volup AI ↗</a></footer>
+  <script src="/static/proposal-form.js" defer></script>
+</body>
+</html>

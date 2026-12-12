@@ -87,7 +87,7 @@ function error(message, status) {
 
 function bundledAssetResponse(request) {
   const url = new URL(request.url);
-  let path = decodeURIComponent(url.pathname);
+  let path = decodeURIComponent(url.pathname).replace(/\/+$/, "") || "/";
   if (path === "/") path = "/index.html";
   else if (!path.split("/").at(-1).includes(".")) path += "/index.html";
   const asset = bundledAssets[path];
@@ -245,7 +245,8 @@ export default {
           return new Response(proposalHtml(p), { headers: { ...headersFor(request, "text/html; charset=utf-8"), "Content-Disposition": `inline; filename=proposta-${p.number}.html` } });
         } catch (e) {
           const escaped = enc(e.message || "Confira os dados da proposta.");
-          const asset = await env.ASSETS.fetch(new Request(new URL("/", url)));
+          const formUrl = new URL("/proposta/", url);
+          const asset = env.ASSETS ? await env.ASSETS.fetch(new Request(formUrl)) : bundledAssetResponse(new Request(formUrl));
           const html = await asset.text();
           const formPage = html.replace("</body>", `<div class="form-error" role="alert">${escaped}</div></body>`);
           return new Response(formPage, { status: 422, headers: headersFor(request, "text/html; charset=utf-8") });
