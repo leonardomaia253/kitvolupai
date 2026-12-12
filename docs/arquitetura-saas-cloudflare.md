@@ -54,6 +54,12 @@
 5. Execute `pnpm run deploy`.
 6. Para cobranças, configure os dois secrets e a variável do produto AbacatePay descritos acima, registre o webhook e publique novamente.
 
+## Publicação contínua no repositório oficial
+
+- O workflow `.github/workflows/production.yml` executa testes e build em pull requests para `main`. Pushes e execução manual em `main` publicam o Worker depois da validação.
+- Configure o secret de repositório `CLOUDFLARE_API_TOKEN` no GitHub usando o modelo **Edit Cloudflare Workers**, restrito à conta deste Worker. O workflow define `CLOUDFLARE_ACCOUNT_ID`; nunca grave o token no repositório.
+- Pull requests não recebem o secret nem publicam em produção. Depois que o secret estiver cadastrado e a branch aprovada, um push em `main` executará o deploy.
+
 ## Pendências para lançamento SaaS completo
 
 - Configurar e validar um remetente de e-mail transacional para confirmação, recuperação de senha e convites. O domínio genérico de Worker não fornece esse remetente.
