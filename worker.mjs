@@ -2,6 +2,7 @@ import { assets as bundledAssets } from "./.worker-assets.mjs";
 import { createAuth } from "./auth.mjs";
 import { abacateWebhook, billingConfigured, cancelSubscription, createCheckout } from "./billing.mjs";
 import { aiFeature } from "./ai.mjs";
+import { acceptCurrentLegal, hasCurrentLegalAcceptance, PRIVACY_VERSION, TERMS_VERSION } from "./legal.mjs";
 
 const encoder = new TextEncoder();
 const memory = new Map();
@@ -149,7 +150,8 @@ async function workspaceApi(request, env, url) {
       organizations.push({ ...org, subscription: subscriptions || { plan: "free", status: "free" }, aiUsage: { used: Number(aiUsed?.used || 0), limit: 100, remaining: Math.max(0, 100 - Number(aiUsed?.used || 0)) } });
     }
     const billingEnabled = billingConfigured(env);
-    return noStoreJson({ user: { id: current.user.id, name: current.user.name, email: current.user.email }, organizations, billingEnabled });
+    const legalAccepted = await hasCurrentLegalAcceptance(env, current.user.id);
+    return noStoreJson({ user: { id: current.user.id, name: current.user.name, email: current.user.email }, organizations, billingEnabled, legalAccepted, termsVersion: TERMS_VERSION, privacyVersion: PRIVACY_VERSION });
   }
 
   if (url.pathname !== "/api/workspace/data" || !["GET", "PUT"].includes(request.method)) return error("Método não permitido.", 405);
@@ -362,6 +364,7 @@ export default {
         if (!env.APP || !env.AUTH_SECRET) return error("Autenticação ainda não configurada.", 503);
         return createAuth(env).handler(request);
       }
+      if (url.pathname === "/api/legal/accept") return await acceptCurrentLegal(request, env, url);
       if (url.pathname === "/api/webhooks/abacatepay") return await abacateWebhook(request, env, url);
       if (url.pathname === "/api/billing/checkout" && request.method === "POST") return await createCheckout(request, env, url);
       if (url.pathname === "/api/billing/cancel" && request.method === "POST") return await cancelSubscription(request, env, url);

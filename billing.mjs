@@ -1,4 +1,5 @@
 import { createAuth } from "./auth.mjs";
+import { hasCurrentLegalAcceptance, recordCurrentLegalAcceptance } from "./legal.mjs";
 
 const API = "https://api.abacatepay.com/v2";
 const encoder = new TextEncoder();
@@ -33,12 +34,12 @@ async function getContext(request, env, url) {
     const raw = await request.text();
     if (encoder.encode(raw).byteLength > 4096) return { response: failure("Requisição muito grande.", 413) };
     input = JSON.parse(raw);
-    if (!input || Array.isArray(input) || typeof input !== "object" || Object.keys(input).some(k => k !== "organizationId") || typeof input.organizationId !== "string" || input.organizationId.length > 128) throw new Error();
+    if (!input || Array.isArray(input) || typeof input !== "object" || Object.keys(input).some(k => !["organizationId", "acceptLegal"].includes(k)) || typeof input.organizationId !== "string" || input.organizationId.length > 128 || (input.acceptLegal !== undefined && typeof input.acceptLegal !== "boolean")) throw new Error();
   } catch { return { response: failure("Organização inválida.", 400) }; }
   const member = await env.APP.prepare("SELECT o.id, o.name, m.role FROM organization o JOIN member m ON m.organizationId=o.id WHERE o.id=? AND m.userId=? LIMIT 1").bind(input.organizationId, current.user.id).first();
   if (!member) return { response: failure("Você não tem acesso a esta organização.", 403) };
   if (!["owner", "admin"].includes(member.role)) return { response: failure("Somente proprietários e administradores podem gerenciar a assinatura.", 403) };
-  return { member };
+  return { member, userId: current.user.id, acceptLegal: input.acceptLegal === true };
 }
 
 async function api(env, path, body) {
@@ -64,7 +65,12 @@ export async function createCheckout(request, env, url) {
   const context = await getContext(request, env, url);
   if (context.response) return context.response;
   if (!billingConfigured(env)) return failure("Assinaturas ainda não estão configuradas.", 503);
-  const { member } = context;
+  const { member, userId, acceptLegal } = context;
+  if (!await hasCurrentLegalAcceptance(env, userId)) {
+    if (!acceptLegal) return failure("Leia e aceite os Termos de Uso e a Política de Privacidade atuais antes de assinar.", 428);
+    try { await recordCurrentLegalAcceptance(env, userId); }
+    catch { return failure("Não foi possível registrar o aceite. Tente novamente.", 503); }
+  }
   const existing = await env.APP.prepare("SELECT id,status,checkout_url FROM abacate_subscription WHERE organization_id=? AND status IN ('creating','pending','active','past_due') ORDER BY created_at DESC LIMIT 1").bind(member.id).first();
   if (existing?.status === "active" || existing?.status === "past_due") return failure("Esta organização já tem uma assinatura ativa.", 409);
   if (existing?.status === "pending" && existing.checkout_url) return json({ checkoutUrl: existing.checkout_url });

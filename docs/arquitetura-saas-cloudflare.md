@@ -42,6 +42,7 @@
 - O binding `AI` usa `@cf/google/gemma-4-26b-a4b-it` para resumir notas de reuniões e adaptar rascunhos de mensagens. O texto enviado é processado pelo Cloudflare Workers AI e não é persistido pelo Kit; a interface informa isso antes do uso. Os resultados são validados e continuam editáveis; a IA não envia mensagens nem cria tarefas sem confirmação.
 - O produto Pro e o webhook de produção foram cadastrados na AbacatePay. O Worker de produção publica as rotas de IA e só habilita o checkout quando a chave, o segredo de webhook e o identificador do produto estão presentes.
 - As páginas `/privacidade/` e `/termos/` documentam o controlador, categorias de dados, fornecedores, retenção, direitos e condições do plano. O contato indicado para suporte e privacidade é `contato@volupai.com`; o site e os links continuam no domínio genérico do Worker.
+- O D1 guarda o aceite versionado dos Termos e da Política. O cadastro exige confirmação no formulário; o Worker de cobrança confere o aceite atual e só cria checkout depois dele.
 
 ## Implantar em outra conta Cloudflare
 
