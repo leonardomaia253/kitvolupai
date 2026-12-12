@@ -100,7 +100,9 @@
       $("billing-upgrade").hidden = !workspace.billingEnabled || !canManageBilling || Boolean(subscription && ["active", "past_due"].includes(subscription.status));
       if (subscription && subscription.status !== "free") {
         const usage = org?.aiUsage;
-        $("subscription-status").textContent = `Plano ${subscription.plan} · status ${subscription.status}${subscription.status === "active" && usage ? ` · ${usage.remaining}/${usage.limit} gerações de IA restantes neste ciclo` : ""}`;
+        const statusLabels = { creating: "iniciando", pending: "aguardando pagamento", active: "ativa", past_due: "pagamento pendente", cancelled: "cancelada", failed: "falhou" };
+        const paymentNotice = subscription.status === "past_due" ? " · recursos Pro suspensos até a regularização" : "";
+        $("subscription-status").textContent = `Plano ${subscription.plan} · ${statusLabels[subscription.status] || subscription.status}${paymentNotice}${subscription.status === "active" && usage ? ` · ${usage.remaining}/${usage.limit} gerações de IA restantes neste ciclo` : ""}`;
       }
       window.dispatchEvent(new CustomEvent("kit:organization-changed", { detail: { id } }));
     }

@@ -8,6 +8,14 @@ export function billingConfigured(env) {
   return Boolean(env.ABACATEPAY_API_KEY && env.ABACATEPAY_WEBHOOK_SECRET && env.ABACATEPAY_PRO_PRODUCT_ID);
 }
 
+export function subscriptionStatusForEvent(eventType, currentStatus) {
+  if (currentStatus === "cancelled") return "cancelled";
+  if (eventType === "subscription.payment_failed") return "past_due";
+  if (eventType === "subscription.cancelled") return "cancelled";
+  if (["subscription.completed", "subscription.trial_started", "subscription.renewed"].includes(eventType)) return "active";
+  return currentStatus;
+}
+
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "Vary": "Cookie" } });
 }
@@ -112,7 +120,7 @@ export async function cancelSubscription(request, env, url) {
   try {
     await api(env, "/subscriptions/cancel", { id: active.provider_subscription_id });
     const now = new Date().toISOString();
-    await env.APP.prepare("UPDATE abacate_subscription SET status='cancelled',cancel_at_period_end=0,canceled_at=?,updated_at=? WHERE id=?").bind(now, now, active.id).run();
+    await env.APP.prepare("UPDATE abacate_subscription SET status='cancelled',cancel_at_period_end=0,canceled_at=?,provider_updated_at=?,updated_at=? WHERE id=?").bind(now, now, now, active.id).run();
     return json({ ok: true, status: "cancelled" });
   } catch (error) {
     console.error("AbacatePay cancellation failed:", error?.message || "unknown error");
@@ -191,7 +199,7 @@ export async function abacateWebhook(request, env, url) {
   const cycle = String(sub.frequency || row.cycle || "").toUpperCase();
   const paidAt = payment.updatedAt || now;
   const periodEnd = addCycle(paidAt, cycle) || row.period_end;
-  const status = event.event === "subscription.payment_failed" ? row.status : event.event === "subscription.cancelled" ? "cancelled" : "active";
+  const status = subscriptionStatusForEvent(event.event, row.status);
   const statements = [
     env.APP.prepare("INSERT OR IGNORE INTO abacate_billing_event (event_id,event_type,received_at) VALUES (?,?,?)").bind(event.id, event.event, now),
     env.APP.prepare("UPDATE abacate_subscription SET provider_subscription_id=COALESCE(?,provider_subscription_id),provider_customer_id=COALESCE(?,provider_customer_id),method=COALESCE(?,method),cycle=COALESCE(?,cycle),status=?,current_period_start=CASE WHEN ? IN ('subscription.completed','subscription.trial_started','subscription.renewed') THEN ? ELSE current_period_start END,period_end=CASE WHEN ? IN ('subscription.completed','subscription.trial_started','subscription.renewed') THEN ? ELSE period_end END,canceled_at=CASE WHEN ?='subscription.cancelled' THEN ? ELSE canceled_at END,provider_updated_at=?,updated_at=? WHERE id=? AND changes()=1 AND (provider_updated_at IS NULL OR provider_updated_at<=?)")

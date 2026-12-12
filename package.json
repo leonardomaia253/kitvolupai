@@ -10,6 +10,7 @@
     "dev": "astro dev",
     "build": "astro build",
     "preview": "astro preview",
+    "test": "node --test",
     "billing:webhook:register": "node scripts/register-abacatepay-webhook.mjs",
     "deploy": "pnpm run build && node scripts/embed-worker-assets.mjs && pnpm exec wrangler deploy",
     "cf:dev": "pnpm run build && node scripts/embed-worker-assets.mjs && pnpm exec wrangler dev"
