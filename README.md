@@ -81,7 +81,7 @@ O projeto usa Cloudflare Workers para executar as rotas do aplicativo e entregar
 5. Gere e defina `AUTH_SECRET` com `pnpm exec wrangler secret put AUTH_SECRET` antes de publicar.
 6. Publique com `pnpm run deploy`.
 
-O acesso por e-mail e senha não exige verificação de endereço porque o domínio genérico `workers.dev` não envia mensagens de recuperação. Oriente cada usuário a adicionar chaves de acesso em dois dispositivos e usar uma senha exclusiva. Cobranças só aparecem depois de configurar `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` e `STRIPE_PRO_MONTHLY_PRICE_ID` como secrets/variáveis no Worker; não há checkout ativo sem esses valores.
+O acesso por e-mail e senha não exige verificação de endereço porque o domínio genérico `workers.dev` não envia mensagens de recuperação. Oriente cada usuário a adicionar chaves de acesso em dois dispositivos e usar uma senha exclusiva. A cobrança usa AbacatePay e só aparece depois de configurar `ABACATEPAY_API_KEY`, `ABACATEPAY_WEBHOOK_SECRET` e `ABACATEPAY_PRO_PRODUCT_ID` no Worker. Cadastre primeiro um produto recorrente na AbacatePay e registre o webhook com `pnpm run billing:webhook:register`; instruções completas estão em [docs/arquitetura-saas-cloudflare.md](docs/arquitetura-saas-cloudflare.md). Sem essas configurações não há checkout ativo.
 
 O Worker público desta implantação está em [https://kitvolupai.volup-gerencia.workers.dev](https://kitvolupai.volup-gerencia.workers.dev). Em desenvolvimento sem o binding D1, `worker.mjs` mantém links temporários em memória.
 

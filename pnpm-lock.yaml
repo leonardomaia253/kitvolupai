@@ -11,15 +11,9 @@ importers:
       '@better-auth/passkey':
         specifier: 1.7.30
         version: 1.7.30(@better-auth/core@1.7.30(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.9)(nanostores@1.5.5))(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(better-auth@1.7.30(@prisma/client@5.22.0)(pg@8.23.1))(better-call@1.4.6(zod@4.6.7))(nanostores@1.5.5)
-      '@better-auth/stripe':
-        specifier: 1.7.30
-        version: 1.7.30(@better-auth/core@1.7.30(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.9)(nanostores@1.5.5))(better-auth@1.7.30(@prisma/client@5.22.0)(pg@8.23.1))(better-call@1.4.6(zod@4.6.7))(stripe@23.0.0(@types/node@26.6.12))
       better-auth:
         specifier: 1.7.30
         version: 1.7.30(@prisma/client@5.22.0)(pg@8.23.1)
-      stripe:
-        specifier: 23.0.0
-        version: 23.0.0(@types/node@26.6.12)
     devDependencies:
       astro:
         specifier: 7.4.6
@@ -204,14 +198,6 @@ packages:
         optional: true
       prisma:
         optional: true
-
-  '@better-auth/stripe@1.7.30':
-    resolution: {integrity: sha512-+7HVgFmHM1yhBHvQxVV0yZ8X06kqjv3ohXVDnZ0xy1MY+i954rPHae+KQXupjNT68eOQACYvXVv6IS3jAT9e8w==}
-    peerDependencies:
-      '@better-auth/core': ^1.7.30
-      better-auth: ^1.7.30
-      better-call: ~1.4.5
-      stripe: ^18 || ^19 || ^20 || ^21 || ^22 || ^23
 
   '@better-auth/telemetry@1.7.30':
     resolution: {integrity: sha512-lTHM9/lDjzJ8qXgYH6TxcrPJ0yPKOZuQxFwNjTt7aaKi6iv4yP7szc/tHycswieg+ePhiSjBkqmzJLI5QbGllA==}
@@ -1894,15 +1880,6 @@ packages:
   stringify-entities@4.0.5:
     resolution: {integrity: sha512-jNuI2fNNw5ecxrWmgm90R3iH0Kc/94AQwoQWoSUYphWzvmUA2pjFG34H56Z7Z3FkvH3FpYwwewKAa97oQnPFhw==}
 
-  stripe@23.0.0:
-    resolution: {integrity: sha512-MDE2A5ZVVluYURORaZEVghSmnLJc3w6aHAlZSxDQMsOjOb3V0O6ro/CiaeFlJS4N7uIVmsg98ocRsPmUK6YfyA==}
-    engines: {node: '>=20'}
-    peerDependencies:
-      '@types/node': '>=20'
-    peerDependenciesMeta:
-      '@types/node':
-        optional: true
-
   supports-color@10.2.2:
     resolution: {integrity: sha512-SS+jx45GF1QjgEXQx4NJZV9ImqmO2NPz5FNsIHrsDjh2YsHnawpan7SNQ1o8NuhrbHZy9AZhIoCUiCeaW/C80g==}
     engines: {node: '>=18'}
@@ -2329,15 +2306,6 @@ snapshots:
       '@better-auth/utils': 0.5.2
     optionalDependencies:
       '@prisma/client': 5.22.0
-
-  '@better-auth/stripe@1.7.30(@better-auth/core@1.7.30(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.9)(nanostores@1.5.5))(better-auth@1.7.30(@prisma/client@5.22.0)(pg@8.23.1))(better-call@1.4.6(zod@4.6.7))(stripe@23.0.0(@types/node@26.6.12))':
-    dependencies:
-      '@better-auth/core': 1.7.30(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.9)(nanostores@1.5.5)
-      better-auth: 1.7.30(@prisma/client@5.22.0)(pg@8.23.1)
-      better-call: 1.4.6(zod@4.6.7)
-      defu: 6.1.7
-      stripe: 23.0.0(@types/node@26.6.12)
-      zod: 4.6.7
 
   '@better-auth/telemetry@1.7.30(@better-auth/core@1.7.30(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.9)(nanostores@1.5.5))(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)':
     dependencies:
@@ -3873,10 +3841,6 @@ snapshots:
     dependencies:
       character-entities-html4: 2.1.0
       character-entities-legacy: 3.0.0
-
-  stripe@23.0.0(@types/node@26.6.12):
-    optionalDependencies:
-      '@types/node': 26.6.12
 
   supports-color@10.2.2: {}
 

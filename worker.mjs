@@ -1,5 +1,6 @@
 import { assets as bundledAssets } from "./.worker-assets.mjs";
 import { createAuth } from "./auth.mjs";
+import { abacateWebhook, billingConfigured, cancelSubscription, createCheckout } from "./billing.mjs";
 
 const encoder = new TextEncoder();
 const memory = new Map();
@@ -139,11 +140,11 @@ async function workspaceApi(request, env, url) {
     const organizations = [];
     for (const org of results) {
       const subscriptions = await env.APP.prepare(
-        "SELECT plan, status, periodEnd, cancelAtPeriodEnd FROM subscription WHERE referenceId = ? ORDER BY periodStart DESC LIMIT 1",
+        "SELECT plan, status, period_end AS periodEnd, cancel_at_period_end AS cancelAtPeriodEnd FROM abacate_subscription WHERE organization_id = ? ORDER BY created_at DESC LIMIT 1",
       ).bind(org.id).first();
       organizations.push({ ...org, subscription: subscriptions || { plan: "free", status: "free" } });
     }
-    const billingEnabled = Boolean(env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET && env.STRIPE_PRO_MONTHLY_PRICE_ID);
+    const billingEnabled = billingConfigured(env);
     return noStoreJson({ user: { id: current.user.id, name: current.user.name, email: current.user.email }, organizations, billingEnabled });
   }
 
@@ -357,6 +358,9 @@ export default {
         if (!env.APP || !env.AUTH_SECRET) return error("Autenticação ainda não configurada.", 503);
         return createAuth(env).handler(request);
       }
+      if (url.pathname === "/api/webhooks/abacatepay") return await abacateWebhook(request, env, url);
+      if (url.pathname === "/api/billing/checkout" && request.method === "POST") return await createCheckout(request, env, url);
+      if (url.pathname === "/api/billing/cancel" && request.method === "POST") return await cancelSubscription(request, env, url);
       if (url.pathname === "/api/workspace" || url.pathname === "/api/workspace/data") {
         return await workspaceApi(request, env, url);
       }

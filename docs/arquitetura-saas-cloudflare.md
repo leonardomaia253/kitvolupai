@@ -14,7 +14,7 @@
 - Limites de requisição de CNPJ e criação de links são persistidos em D1 com atualização atômica; a cota da API de fallback de CNPJ também fica centralizada em D1.
 - A API confere a sessão e a associação ao workspace no servidor. Um teste de produção com duas contas descartáveis confirmou gravação, leitura e rejeição de acesso entre organizações; os dados de teste foram removidos.
 - As ferramentas que ainda usam `localStorage` permanecem locais até serem incluídas na sincronização. O cadastro não converte nem envia seus dados existentes automaticamente.
-- A integração de checkout Stripe está no código, mas fica inativa sem credenciais e um preço. Não há cobrança ou limites pagos ativos nesta implantação.
+- O checkout AbacatePay fica oculto até a API key, o segredo de webhook e o produto recorrente estarem configurados. O retorno do checkout não concede acesso; somente webhooks autenticados atualizam a assinatura.
 
 ## Componentes
 
@@ -35,8 +35,10 @@
 
 ### Cobranças
 
-- O plugin Stripe cria checkout hospedado, portal do cliente e webhooks assinados quando as variáveis `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` e `STRIPE_PRO_MONTHLY_PRICE_ID` forem configuradas como secrets/variáveis do Worker.
-- Sem as credenciais, a interface oculta as ações de cobrança. Ainda é necessário cadastrar produto e preço na conta Stripe, validar eventos e testar cancelamento, inadimplência, idempotência e direitos de acesso antes de cobrar.
+- A integração usa a API REST da AbacatePay. Configure `ABACATEPAY_API_KEY` e `ABACATEPAY_WEBHOOK_SECRET` como secrets e `ABACATEPAY_PRO_PRODUCT_ID` como variável do Worker. Cadastre na AbacatePay um produto recorrente com ciclo e use seu ID.
+- O endpoint de webhook é `https://kitvolupai.volup-gerencia.workers.dev/api/webhooks/abacatepay`; registre nele os eventos de assinatura (`subscription.completed`, `subscription.trial_started`, `subscription.renewed`, `subscription.payment_failed`, `subscription.plan_changed`, `subscription.cancelled`) e use o mesmo segredo do Worker. O handler valida `X-Webhook-Secret`, HMAC-SHA256 do corpo bruto, modo teste/produção, limites de tamanho e idempotência. O script `pnpm run billing:webhook:register` registra o webhook com as variáveis locais `ABACATEPAY_API_KEY` e `ABACATEPAY_WEBHOOK_SECRET` sem imprimir esses valores.
+- Checkout hospedado usa cartão, uma URL HTTPS validada do domínio AbacatePay e identificadores opacos. O cancelamento está configurado para ser imediato; não há portal do cliente. Confirme no painel do provedor o ciclo, valor e política do produto antes de habilitar cobranças.
+- Até os três valores de configuração estarem presentes, a interface oculta ações de cobrança. As integrações ainda precisam passar por eventos de teste e validação ponta a ponta na conta AbacatePay antes da cobrança real.
 - Não há recursos de IA pagos nem consumo variável habilitados. O ledger de uso existe no schema, mas não é usado para cobrar operações.
 
 ## Implantar em outra conta Cloudflare
@@ -46,12 +48,12 @@
 3. Aplique as migrações de cada binding: `pnpm exec wrangler d1 migrations apply kitvolupai-links --remote` e `pnpm exec wrangler d1 migrations apply kitvolupai-app --remote`.
 4. Configure um `AUTH_SECRET` aleatório com `pnpm exec wrangler secret put AUTH_SECRET`.
 5. Execute `pnpm run deploy`.
-6. Para cobranças, configure as três variáveis Stripe listadas acima e publique novamente.
+6. Para cobranças, configure os dois secrets e a variável do produto AbacatePay descritos acima, registre o webhook e publique novamente.
 
 ## Pendências para lançamento SaaS completo
 
 - Configurar e validar um remetente de e-mail transacional para confirmação, recuperação de senha e convites. O domínio genérico de Worker não fornece esse remetente.
-- Ativar e validar Stripe em modo de teste e produção, com produtos, preço, webhooks, entitlements e regras para falha de pagamento.
+- Configurar e validar AbacatePay em modo de teste e produção, incluindo produto recorrente, webhooks, renovação, falha de pagamento, cancelamento e direitos de acesso.
 - Migrar as demais ferramentas para armazenamento por organização, com exportação/importação explícita e auditoria.
 - Definir e publicar os textos finais de privacidade/termos, os prazos de retenção e o canal de suporte ao titular com os dados legais de contato da empresa. A política de privacidade ainda não está pronta para lançamento comercial.
 - Revalidar fluxo mobile, recuperação de backup e limites de conta antes de anunciar disponibilidade geral.
@@ -60,6 +62,8 @@
 
 - [Better Auth para Cloudflare](https://better-auth.com/docs/guides/cloudflare)
 - [Suporte nativo a D1 no Better Auth](https://better-auth.com/blog/1-5)
-- [Plugin Stripe do Better Auth](https://better-auth.com/docs/plugins/stripe)
+- [Criar checkout de assinatura AbacatePay](https://docs.abacatepay.com/pages/subscriptions/create)
+- [Eventos de assinatura AbacatePay](https://docs.abacatepay.com/pages/webhooks/events/subscriptions)
+- [Segurança de webhooks AbacatePay](https://docs.abacatepay.com/pages/notificacoes/seguranca)
 - [Cloudflare Email Sending](https://developers.cloudflare.com/email-service/api/send-emails/workers-api/)
 - [Bindings de envio de e-mail](https://developers.cloudflare.com/email-service/configuration/send-bindings/)

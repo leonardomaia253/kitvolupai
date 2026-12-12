@@ -33,7 +33,7 @@
         <h2>Seu espaço de trabalho</h2><p id="account-identity" class="account-muted"></p>
         <label>Organização<select id="organization-select"></select></label>
         <form id="organization-form" class="inline-form"><label>Adicionar organização<input name="organization" maxlength="120" placeholder="Empresa ou time" required></label><button class="account-secondary" type="submit">Criar</button></form>
-        <div class="account-action-list"><button id="add-passkey" class="account-secondary" type="button">Adicionar chave de acesso</button><button id="account-export" class="account-secondary" type="button">Baixar dados da organização</button><button id="billing-upgrade" class="account-secondary" type="button" hidden>Assinar plano Pro</button><button id="billing-portal" class="account-secondary" type="button" hidden>Gerenciar assinatura</button><button id="account-logout" class="account-logout" type="button">Sair da conta</button></div>
+        <div class="account-action-list"><button id="add-passkey" class="account-secondary" type="button">Adicionar chave de acesso</button><button id="account-export" class="account-secondary" type="button">Baixar dados da organização</button><button id="billing-upgrade" class="account-secondary" type="button" hidden>Assinar plano Pro</button><button id="billing-cancel" class="account-secondary" type="button" hidden>Cancelar assinatura</button><button id="account-logout" class="account-logout" type="button">Sair da conta</button></div>
         <p id="subscription-status" class="account-muted"></p>
         <p class="account-muted">A exportação inclui registros ativos e excluídos desta organização. Guarde o arquivo em local protegido: ele pode conter informações de clientes.</p>
         <section class="account-danger-zone" aria-labelledby="delete-account-title">
@@ -55,9 +55,7 @@
     import { createAuthClient } from "better-auth/client";
     import { organizationClient } from "better-auth/client/plugins";
     import { passkeyClient } from "@better-auth/passkey/client";
-    import { stripeClient } from "@better-auth/stripe/client";
-
-    const auth = createAuthClient({ baseURL: window.location.origin, plugins: [organizationClient(), passkeyClient(), stripeClient({ subscription: true })] });
+    const auth = createAuthClient({ baseURL: window.location.origin, plugins: [organizationClient(), passkeyClient()] });
     const $ = (id) => document.getElementById(id);
     const alertBox = $("account-alert");
     let workspace = null;
@@ -81,7 +79,7 @@
         $("account-export").hidden = false;
         await chooseOrganization(select.value || workspace.organizations[0].id);
       }
-      if (!workspace.billingEnabled) $("subscription-status").textContent = "Assinaturas aguardam configuração segura do Stripe.";
+      if (!workspace.billingEnabled) $("subscription-status").textContent = "Assinaturas ainda não estão configuradas.";
       $("billing-upgrade").hidden = !workspace.billingEnabled;
     }
 
@@ -92,8 +90,9 @@
       sessionStorage.setItem("kit:active-organization", id);
       const org = workspace.organizations.find((item) => item.id === id);
       const subscription = org?.subscription;
-      $("billing-portal").hidden = !workspace.billingEnabled || !subscription || !["active", "trialing", "past_due"].includes(subscription.status);
-      $("billing-upgrade").hidden = !workspace.billingEnabled || (subscription && ["active", "trialing"].includes(subscription.status));
+      const canManageBilling = ["owner", "admin"].includes(org?.role);
+      $("billing-cancel").hidden = !workspace.billingEnabled || !canManageBilling || !subscription || !["active", "past_due"].includes(subscription.status);
+      $("billing-upgrade").hidden = !workspace.billingEnabled || !canManageBilling || Boolean(subscription && ["active", "past_due"].includes(subscription.status));
       if (subscription && subscription.status !== "free") $("subscription-status").textContent = `Plano ${subscription.plan} · status ${subscription.status}`;
       window.dispatchEvent(new CustomEvent("kit:organization-changed", { detail: { id } }));
     }
@@ -189,8 +188,14 @@
     });
     $("passkey-login").addEventListener("click", async () => { message("Aguardando a chave de acesso…"); const result = await auth.signIn.passkey(); if (result.error) return message(result.error.message || "A chave de acesso não foi reconhecida.", true); try { await loadWorkspace(); message("Você entrou com sua chave de acesso."); } catch (error) { message(error.message, true); } });
     $("account-logout").addEventListener("click", async () => { await auth.signOut(); sessionStorage.removeItem("kit:active-organization"); location.reload(); });
-    $("billing-upgrade").addEventListener("click", async () => { const organizationId = $("organization-select").value; const result = await auth.subscription.upgrade({ plan: "pro", referenceId: organizationId, customerType: "organization", successUrl: `${location.origin}/conta/?billing=success`, cancelUrl: `${location.origin}/conta/?billing=cancelled` }); if (result.error) return message(result.error.message || "Não foi possível abrir o checkout.", true); if (result.data?.url) location.assign(result.data.url); });
-    $("billing-portal").addEventListener("click", async () => { const result = await auth.subscription.billingPortal({ referenceId: $("organization-select").value, customerType: "organization", returnUrl: `${location.origin}/conta/` }); if (result.error) return message(result.error.message || "Não foi possível abrir o portal de cobrança.", true); if (result.data?.url) location.assign(result.data.url); });
+    async function billingRequest(path) {
+      const response = await fetch(path, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ organizationId: $("organization-select").value }) });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "Não foi possível concluir a operação de cobrança.");
+      return data;
+    }
+    $("billing-upgrade").addEventListener("click", async () => { try { const result = await billingRequest("/api/billing/checkout"); if (result.checkoutUrl) location.assign(result.checkoutUrl); } catch (error) { message(error.message, true); } });
+    $("billing-cancel").addEventListener("click", async () => { if (!confirm("O cancelamento da AbacatePay é imediato e interrompe o acesso ao plano Pro. Deseja continuar?")) return; try { await billingRequest("/api/billing/cancel"); message("Assinatura cancelada."); await loadWorkspace(); } catch (error) { message(error.message, true); } });
     try { await loadWorkspace(); } catch { /* Signed-out state remains visible. */ }
   </script>
 </body>

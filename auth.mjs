@@ -2,8 +2,6 @@ import { betterAuth } from "better-auth";
 import { APIError } from "better-auth/api";
 import { organization } from "better-auth/plugins";
 import { passkey } from "@better-auth/passkey";
-import { stripe } from "@better-auth/stripe";
-import Stripe from "stripe";
 
 export const APP_ORIGIN = "https://kitvolupai.volup-gerencia.workers.dev";
 
@@ -22,31 +20,6 @@ export function createAuth(env) {
       origin: appOrigin,
     }),
   ];
-
-  const billingEnabled = Boolean(env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET && env.STRIPE_PRO_MONTHLY_PRICE_ID);
-  if (billingEnabled) {
-    const stripeClient = new Stripe(env.STRIPE_SECRET_KEY, { apiVersion: "2026-09-30.endive" });
-    plugins.push(stripe({
-      stripeClient,
-      stripeWebhookSecret: env.STRIPE_WEBHOOK_SECRET,
-      subscription: {
-        enabled: true,
-        requireEmailVerification: false,
-        plans: [{ name: "pro", priceId: env.STRIPE_PRO_MONTHLY_PRICE_ID, limits: { seats: 5, monthlyAiCredits: 100 } }],
-        authorizeReference: async ({ user, referenceId, action }) => {
-          const membership = await env.APP.prepare(
-            "SELECT role FROM member WHERE organizationId = ? AND userId = ? LIMIT 1",
-          ).bind(referenceId, user.id).first();
-          if (!membership) return false;
-          if (["upgrade-subscription", "cancel-subscription", "restore-subscription"].includes(action)) {
-            return membership.role === "owner" || membership.role === "admin";
-          }
-          return true;
-        },
-      },
-      organization: { enabled: true },
-    }));
-  }
 
   return betterAuth({
     appName: "Kit Comercial Volup AI",
@@ -72,7 +45,10 @@ export function createAuth(env) {
               const { results: subscriptions = [] } = await env.APP.prepare(
                 "SELECT status FROM subscription WHERE referenceId = ?",
               ).bind(org.id).all();
-              if (subscriptions.some((subscription) => ["active", "trialing", "past_due", "incomplete", "unpaid", "paused"].includes(subscription.status))) {
+              const { results: abacateSubscriptions = [] } = await env.APP.prepare(
+                "SELECT status FROM abacate_subscription WHERE organization_id = ?",
+              ).bind(org.id).all();
+              if (subscriptions.some((subscription) => ["active", "trialing", "past_due", "incomplete", "unpaid", "paused"].includes(subscription.status)) || abacateSubscriptions.some((subscription) => ["creating", "pending", "active", "past_due"].includes(subscription.status))) {
                 throw APIError.from("CONFLICT", { message: "Cancele a assinatura deste espaço antes de excluir a conta." });
               }
               decisions.push({ organizationId: org.id, solo: true });
@@ -103,7 +79,6 @@ export function createAuth(env) {
           ).bind(user.id).all();
           const changes = [];
           for (const workspace of pending) {
-            changes.push(env.APP.prepare("DELETE FROM subscription WHERE referenceId = ?").bind(workspace.organization_id));
             changes.push(env.APP.prepare("DELETE FROM organization WHERE id = ?").bind(workspace.organization_id));
           }
           changes.push(env.APP.prepare("DELETE FROM pending_user_workspace_deletion WHERE user_id = ?").bind(user.id));

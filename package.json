@@ -10,6 +10,7 @@
     "dev": "astro dev",
     "build": "astro build",
     "preview": "astro preview",
+    "billing:webhook:register": "node scripts/register-abacatepay-webhook.mjs",
     "deploy": "pnpm run build && node scripts/embed-worker-assets.mjs && pnpm exec wrangler deploy",
     "cf:dev": "pnpm run build && node scripts/embed-worker-assets.mjs && pnpm exec wrangler dev"
   },
@@ -19,9 +20,7 @@
   },
   "dependencies": {
     "@better-auth/passkey": "1.7.30",
-    "@better-auth/stripe": "1.7.30",
-    "better-auth": "1.7.30",
-    "stripe": "23.0.0"
+    "better-auth": "1.7.30"
   },
   "packageManager": "pnpm@11.25.0"
 }

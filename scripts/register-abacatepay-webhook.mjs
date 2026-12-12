@@ -1,0 +1,43 @@
+const apiKey = process.env.ABACATEPAY_API_KEY;
+const webhookSecret = process.env.ABACATEPAY_WEBHOOK_SECRET;
+const endpoint = `${(process.env.APP_ORIGIN || "https://kitvolupai.volup-gerencia.workers.dev").replace(/\/$/, "")}/api/webhooks/abacatepay`;
+
+if (!apiKey || !webhookSecret) {
+  console.error("Defina ABACATEPAY_API_KEY e ABACATEPAY_WEBHOOK_SECRET no ambiente.");
+  process.exit(1);
+}
+if (!/^https:\/\/[a-z0-9.-]+\.workers\.dev\/api\/webhooks\/abacatepay$/i.test(endpoint)) {
+  console.error("APP_ORIGIN deve ser o domínio HTTPS workers.dev usado pelo Worker.");
+  process.exit(1);
+}
+if (webhookSecret.length < 32) {
+  console.error("ABACATEPAY_WEBHOOK_SECRET deve ter pelo menos 32 caracteres.");
+  process.exit(1);
+}
+
+const response = await fetch("https://api.abacatepay.com/v2/webhooks/create", {
+  method: "POST",
+  headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+  body: JSON.stringify({
+    name: "Kit Comercial Volup AI",
+    endpoint,
+    secret: webhookSecret,
+    events: [
+      "subscription.completed",
+      "subscription.trial_started",
+      "subscription.renewed",
+      "subscription.payment_failed",
+      "subscription.plan_changed",
+      "subscription.cancelled",
+    ],
+  }),
+  signal: AbortSignal.timeout(15000),
+});
+const raw = await response.text();
+let result;
+try { result = JSON.parse(raw); } catch { result = null; }
+if (!response.ok || !result || result.success === false || result.error) {
+  console.error(`Não foi possível registrar o webhook (HTTP ${response.status}). Confira a resposta e as configurações na AbacatePay.`);
+  process.exit(1);
+}
+console.log(`Webhook AbacatePay registrado para ${endpoint}.`);
