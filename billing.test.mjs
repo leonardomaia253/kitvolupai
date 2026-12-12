@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { abacateWebhook, addCycle, billingConfigured, subscriptionStatusForEvent } from "./billing.mjs";
+import { abacateWebhook, addCycle, billingConfigured, subscriptionStatusForEvent, subscriptionStatusForProvider } from "./billing.mjs";
 
 test("sandbox billing requires the explicitly named sandbox credentials", () => {
   assert.equal(billingConfigured({ ABACATEPAY_API_KEY_SANDBOX: "abc_dev_test", ABACATEPAY_WEBHOOK_SECRET_SANDBOX: "secret", ABACATEPAY_PRO_PRODUCT_ID_SANDBOX: "prod_sandbox" }, "sandbox"), true);
@@ -30,7 +30,7 @@ test("a signed sandbox webhook reaches the D1 update path", async () => {
     ["sign"],
   );
   const signature = Buffer.from(await crypto.subtle.sign("HMAC", signingKey, new TextEncoder().encode(raw))).toString("base64");
-  let batchCalled = false;
+  let providerQueried = false, eventRecorded = false;
   const env = {
     ABACATEPAY_MODE: "sandbox",
     ABACATEPAY_API_KEY_SANDBOX: "abc_dev_test",
@@ -41,11 +41,10 @@ test("a signed sandbox webhook reaches the D1 update path", async () => {
           values: [],
           bind(...values) { this.values = values; return this; },
           first: async () => sql.includes("platform_setting") ? { value: "sandbox" } : sql.startsWith("SELECT") ? { id: "subscription_test", status: "pending", provider_updated_at: null, cycle: null, period_end: null } : null,
-          run: async () => ({ success: true, meta: { changes: 1 }, values: statement.values }),
+          run: async () => { if (sql.startsWith("INSERT OR IGNORE INTO abacate_billing_event")) eventRecorded = true; return { success: true, meta: { changes: 1 }, values: statement.values }; },
         };
         return statement;
       },
-      batch: async (statements) => { batchCalled = statements.length === 2; return []; },
     },
   };
   const request = new Request("https://example.test/api/webhooks/abacatepay", {
@@ -53,9 +52,17 @@ test("a signed sandbox webhook reaches the D1 update path", async () => {
     headers: { "Content-Type": "application/json", "X-Webhook-Secret": "local-secret", "X-Webhook-Signature": signature },
     body: raw,
   });
-  const response = await abacateWebhook(request, env, new URL(request.url));
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    providerQueried = String(input).includes("/subscriptions/get?id=sub_test");
+    return Response.json({ success: true, data: { id: "sub_test", devMode: true, status: "ACTIVE", method: "CARD", updatedAt: "2026-12-12T10:00:00.000Z" }, error: null });
+  };
+  let response;
+  try { response = await abacateWebhook(request, env, new URL(request.url)); }
+  finally { globalThis.fetch = originalFetch; }
   assert.equal(response.status, 200);
-  assert.equal(batchCalled, true);
+  assert.equal(providerQueried, true);
+  assert.equal(eventRecorded, true);
 });
 
 test("a failed recurring payment pauses Pro access", () => {
@@ -89,4 +96,15 @@ test("annual cycle aliases handle leap day without overflowing", () => {
 test("unknown or invalid subscription cycles do not create a period end", () => {
   assert.equal(addCycle("2026-01-01T00:00:00.000Z", "SUBSCRIPTION"), null);
   assert.equal(addCycle("invalid", "MONTHLY"), null);
+});
+
+test("provider reconciliation maps canonical subscription statuses", () => {
+  assert.equal(subscriptionStatusForProvider("ACTIVE", "past_due"), "active");
+  assert.equal(subscriptionStatusForProvider("CANCELLED", "active"), "cancelled");
+  assert.equal(subscriptionStatusForProvider("CANCELED", "active"), "cancelled");
+  assert.equal(subscriptionStatusForProvider("PAST_DUE", "active"), "past_due");
+});
+
+test("unknown provider statuses preserve the last known state", () => {
+  assert.equal(subscriptionStatusForProvider("NEW_PROVIDER_STATE", "active"), "active");
 });

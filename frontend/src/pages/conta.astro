@@ -97,7 +97,17 @@
       const result = await auth.organization.setActive({ organizationId: id });
       if (result.error) throw new Error(result.error.message || "Não foi possível selecionar a organização.");
       sessionStorage.setItem("kit:active-organization", id);
-      const org = workspace.organizations.find((item) => item.id === id);
+      let org = workspace.organizations.find((item) => item.id === id);
+      if (workspace.billingEnabled && ["owner", "admin"].includes(org?.role)) {
+        try {
+          await billingRequest("/api/billing/reconcile", { organizationId: id });
+          const refreshed = await fetch("/api/workspace", { credentials: "same-origin", cache: "no-store" });
+          if (refreshed.ok) {
+            workspace = await refreshed.json();
+            org = workspace.organizations.find((item) => item.id === id);
+          }
+        } catch { /* A falha de reconciliação não impede o acesso ao workspace. */ }
+      }
       const subscription = org?.subscription;
       const canManageBilling = ["owner", "admin"].includes(org?.role);
       $("billing-cancel").hidden = !workspace.billingEnabled || !canManageBilling || !subscription || !["active", "past_due"].includes(subscription.status);
@@ -204,8 +214,8 @@
     });
     $("passkey-login").addEventListener("click", async () => { message("Aguardando a chave de acesso…"); const result = await auth.signIn.passkey(); if (result.error) return message(result.error.message || "A chave de acesso não foi reconhecida.", true); try { await loadWorkspace(); message("Você entrou com sua chave de acesso."); } catch (error) { message(error.message, true); } });
     $("account-logout").addEventListener("click", async () => { await auth.signOut(); sessionStorage.removeItem("kit:active-organization"); location.reload(); });
-    async function billingRequest(path) {
-      const payload = { organizationId: $("organization-select").value };
+    async function billingRequest(path, suppliedPayload) {
+      const payload = suppliedPayload || { organizationId: $("organization-select").value };
       if (path === "/api/billing/checkout" && !workspace.legalAccepted) {
         if (!$("billing-legal-checkbox").checked) throw new Error("Leia e aceite os Termos de Uso e a Política de Privacidade para continuar.");
         payload.acceptLegal = true;
