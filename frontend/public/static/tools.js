@@ -1,7 +1,11 @@
 const $ = (id) => document.getElementById(id);
 const say = (id, value) => { $(id).textContent = value; };
 const brl = (value) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(value) || 0);
-const readStore = (key) => { try { const value = JSON.parse(localStorage.getItem(`kit:${key}`) || '[]'); return Array.isArray(value) ? value.filter((item) => item && typeof item === 'object' && !Array.isArray(item)).slice(0, 1000) : []; } catch { return []; } };
+const activeOrganizationForStorage = () => { try { return sessionStorage.getItem('kit:active-organization') || ''; } catch { return ''; } };
+const localStoreKey = (key, organizationId = activeOrganizationForStorage()) => organizationId ? `kit:org:${organizationId}:${key}` : `kit:${key}`;
+const localTombstoneKey = (key, organizationId = activeOrganizationForStorage()) => organizationId ? `kit:org:${organizationId}:tombstones:${key}` : `kit:tombstones:${key}`;
+const storageDescription = () => activeOrganizationForStorage() ? 'no espaço desta organização' : 'neste navegador';
+const readStore = (key) => { try { const value = JSON.parse(localStorage.getItem(localStoreKey(key)) || '[]'); return Array.isArray(value) ? value.filter((item) => item && typeof item === 'object' && !Array.isArray(item)).slice(0, 1000) : []; } catch { return []; } };
 const storeRecordId = (item) => String(item?.id || item?.cnpj || item?.code || '');
 const writeStore = (key, value) => {
   try {
@@ -18,12 +22,13 @@ const writeStore = (key, value) => {
       const previous = beforeById.get(storeRecordId(item));
       return !previous || previous.updatedAt !== item.updatedAt;
     }).map((record) => ({ id: storeRecordId(record), record, updatedAt: record.updatedAt })) : [];
-    const tombstones = (() => { try { return JSON.parse(localStorage.getItem(`kit:tombstones:${key}`) || '{}'); } catch { return {}; } })();
+    const tombstoneKey = localTombstoneKey(key), storeKey = localStoreKey(key);
+    const tombstones = (() => { try { return JSON.parse(localStorage.getItem(tombstoneKey) || '{}'); } catch { return {}; } })();
     const deletedIds = before.filter((item) => !afterIds.has(storeRecordId(item))).map((item) => ({ id: storeRecordId(item), updatedAt: now }));
     for (const deleted of deletedIds) tombstones[deleted.id] = deleted.updatedAt;
     for (const record of stored || []) delete tombstones[storeRecordId(record)];
-    localStorage.setItem(`kit:tombstones:${key}`, JSON.stringify(tombstones));
-    localStorage.setItem(`kit:${key}`, JSON.stringify(stored));
+    localStorage.setItem(tombstoneKey, JSON.stringify(tombstones));
+    localStorage.setItem(storeKey, JSON.stringify(stored));
     if (!window.kitSyncSuspended) window.kitSyncStore?.(key, { changes, deletedIds });
     return true;
   }
@@ -293,7 +298,7 @@ function renderCompanyResult(company) {
 function renderCompanies() {
   const companies = readStore('companies').filter((item) => typeof item.cnpj === 'string' && typeof item.legalName === 'string').slice(0, 1000);
   $('cnpj-count').textContent = String(companies.length);
-  $('cnpj-saved').innerHTML = companies.length ? companies.map((item) => `<div class="saved-row"><span><b>${esc(item.tradeName || item.legalName)}</b><small>${esc(item.legalName)} · ${esc(formatCnpj(item.cnpj))} · ${esc(item.status || 'situação não informada')}</small></span><span class="row-actions"><button class="text-button" data-company-use="${esc(item.cnpj)}">Avaliar como lead</button><button class="text-button" data-company-delete="${esc(item.cnpj)}">Remover</button></span></div>`).join('') : '<p class="tool-empty-state">Nenhuma empresa salva. Ao enviar um cadastro para o qualificador, ele ficará disponível aqui neste navegador.</p>';
+  $('cnpj-saved').innerHTML = companies.length ? companies.map((item) => `<div class="saved-row"><span><b>${esc(item.tradeName || item.legalName)}</b><small>${esc(item.legalName)} · ${esc(formatCnpj(item.cnpj))} · ${esc(item.status || 'situação não informada')}</small></span><span class="row-actions"><button class="text-button" data-company-use="${esc(item.cnpj)}">Avaliar como lead</button><button class="text-button" data-company-delete="${esc(item.cnpj)}">Remover</button></span></div>`).join('') : `<p class="tool-empty-state">Nenhuma empresa salva. Ao enviar um cadastro para o qualificador, ela ficará disponível ${storageDescription()}.</p>`;
 }
 $('cnpj-input').addEventListener('input', (event) => { event.currentTarget.value = formatCnpj(event.currentTarget.value); });
 $('cnpj-search').addEventListener('click', async () => {
@@ -318,7 +323,7 @@ $('cnpj-fill-lead').addEventListener('click', () => {
   if (!companies.some((x) => x.cnpj === queriedCompany.cnpj)) companies.unshift({ ...queriedCompany, checkedAt: new Date().toISOString() });
   writeStore('companies', companies.slice(0, 1000)); renderCompanies();
   $('l-name').value = ''; $('l-company').value = queriedCompany.tradeName || queriedCompany.legalName;
-  $('l-source').value = 'Outbound'; $('l-result').textContent = `Empresa ${formatCnpj(queriedCompany.cnpj)} salva neste navegador. O cadastro não identifica uma pessoa de contato: preencha os dados da conversa antes de avaliar o lead.`;
+  $('l-source').value = 'Outbound'; $('l-result').textContent = `Empresa ${formatCnpj(queriedCompany.cnpj)} salva ${storageDescription()}. O cadastro não identifica uma pessoa de contato: preencha os dados da conversa antes de avaliar o lead.`;
   window.kitNavigateToTool?.('tool-lead'); $('l-name').focus();
 });
 $('cnpj-saved').addEventListener('click', (event) => {
@@ -351,7 +356,7 @@ function leadRecommendation(fit, urgency, decision, budget) {
 function renderLeads() {
   const leads = readStore('leads').filter((x) => typeof x.id === 'string' && typeof x.name === 'string' && typeof x.company === 'string' && Number.isFinite(x.score));
   $('l-count').textContent = String(leads.length);
-  $('l-list').innerHTML = leads.length ? leads.map((x) => `<div class="saved-row"><span><b>${esc(x.company)}</b> · ${esc(x.name)}${x.role ? ` · ${esc(x.role)}` : ''}<small>${esc(x.source)} · ${x.score}/100 · ${x.value ? brl(x.value) : 'valor não estimado'}${x.need ? ` · Necessidade: ${esc(x.need)}` : ''} · Próximo passo: ${esc(x.nextStep)}</small></span><span class="row-actions"><button class="text-button" data-lead-followup="${esc(x.id)}">Levar próximo passo à agenda</button><button class="text-button" data-lead-delete="${esc(x.id)}" aria-label="Excluir avaliação">Excluir</button></span></div>`).join('') : '<p class="tool-empty-state">As avaliações que você salvar ficam neste navegador e podem virar uma tarefa de follow-up.</p>';
+  $('l-list').innerHTML = leads.length ? leads.map((x) => `<div class="saved-row"><span><b>${esc(x.company)}</b> · ${esc(x.name)}${x.role ? ` · ${esc(x.role)}` : ''}<small>${esc(x.source)} · ${x.score}/100 · ${x.value ? brl(x.value) : 'valor não estimado'}${x.need ? ` · Necessidade: ${esc(x.need)}` : ''} · Próximo passo: ${esc(x.nextStep)}</small></span><span class="row-actions"><button class="text-button" data-lead-followup="${esc(x.id)}">Levar próximo passo à agenda</button><button class="text-button" data-lead-delete="${esc(x.id)}" aria-label="Excluir avaliação">Excluir</button></span></div>`).join('') : `<p class="tool-empty-state">As avaliações ficam ${storageDescription()} e podem virar uma tarefa de follow-up.</p>`;
 }
 $('l-score').addEventListener('click', () => {
   const name = $('l-name').value.trim(), role = $('l-role').value.trim(), email = $('l-email').value.trim(), company = $('l-company').value.trim(), need = $('l-need').value.trim(), valueText = $('l-value').value.trim();
@@ -376,7 +381,7 @@ $('l-save').addEventListener('click', () => {
   else if (leads.length >= 1000) return say('l-result', 'Limite de 1.000 leads atingido. Exporte e remova alguns registros para continuar.');
   else leads.unshift(evaluatedLead);
   writeStore('leads', leads); renderLeads(); $('l-save').hidden = true;
-  say('l-result', 'Avaliação salva neste navegador. Use “Levar próximo passo à agenda” para criar um retorno com a ação sugerida.');
+  say('l-result', `Avaliação salva ${storageDescription()}. Use “Levar próximo passo à agenda” para criar um retorno com a ação sugerida.`);
 });
 $('l-list').addEventListener('click', (event) => {
   const id = event.target.dataset.leadDelete;
@@ -901,7 +906,7 @@ $('backup-file').addEventListener('change', async (event) => {
   if (backup?.format !== 'kitvolupai-backup' || backup?.version !== 1 || !backup.data || !backupKeys.every((key) => Array.isArray(backup.data[key]) && backup.data[key].length <= 1000)) return say('backup-status', 'Formato de backup incompatível ou dados incompletos.');
   for (const key of backupKeys) if (!backup.data[key].every((item) => validBackupRecord(key, item))) return say('backup-status', `O backup contém um registro inválido em “${key}”; nenhum dado foi alterado.`);
   if (!confirm('Os registros do arquivo serão mesclados com os deste navegador. Registros com o mesmo ID serão atualizados. Continuar?')) return;
-  const previous = Object.fromEntries(backupKeys.map((key) => [key, localStorage.getItem(`kit:${key}`)]));
+  const previous = Object.fromEntries(backupKeys.map((key) => [key, localStorage.getItem(localStoreKey(key))]));
   try {
     for (const key of backupKeys) {
       const merged = new Map(readStore(key).map((item) => [item.id || item.cnpj, item]));
@@ -911,7 +916,7 @@ $('backup-file').addEventListener('change', async (event) => {
     renderLeads(); renderFollowups(); renderStale(); renderGoalScenarios();
     say('backup-status', 'Backup importado e mesclado. Seus registros continuam armazenados neste navegador.');
   } catch {
-    for (const key of backupKeys) { try { const value = previous[key]; if (value === null) localStorage.removeItem(`kit:${key}`); else localStorage.setItem(`kit:${key}`, value); } catch { /* preserve other data when rollback itself cannot finish */ } }
+    for (const key of backupKeys) { try { const value = previous[key], storageKey = localStoreKey(key); if (value === null) localStorage.removeItem(storageKey); else localStorage.setItem(storageKey, value); } catch { /* preserve other data when rollback itself cannot finish */ } }
     say('backup-status', 'Não foi possível salvar o backup; a tentativa foi revertida. O armazenamento deste navegador pode estar cheio.');
   }
 });

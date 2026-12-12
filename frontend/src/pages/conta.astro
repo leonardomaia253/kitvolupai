@@ -61,7 +61,7 @@
       $("account-home").hidden = false;
       $("account-identity").textContent = `${workspace.user.name} · ${workspace.user.email}`;
       const select = $("organization-select");
-      select.replaceChildren(...workspace.organizations.map((org) => { const option = document.createElement("option"); option.value = org.id; option.textContent = org.name; option.selected = org.id === sessionStorage.getItem("kit-active-organization"); return option; }));
+      select.replaceChildren(...workspace.organizations.map((org) => { const option = document.createElement("option"); option.value = org.id; option.textContent = org.name; option.selected = org.id === sessionStorage.getItem("kit:active-organization"); return option; }));
       if (!workspace.organizations.length) {
         $("organization-form").hidden = false;
         $("subscription-status").textContent = "Crie uma organização para começar a sincronizar seus dados.";
@@ -76,7 +76,7 @@
       if (!id) return;
       const result = await auth.organization.setActive({ organizationId: id });
       if (result.error) throw new Error(result.error.message || "Não foi possível selecionar a organização.");
-      sessionStorage.setItem("kit-active-organization", id);
+      sessionStorage.setItem("kit:active-organization", id);
       const org = workspace.organizations.find((item) => item.id === id);
       const subscription = org?.subscription;
       $("billing-portal").hidden = !workspace.billingEnabled || !subscription || !["active", "trialing", "past_due"].includes(subscription.status);
@@ -108,7 +108,7 @@
         const created = await auth.organization.create({ name: values.get("organization"), slug: slugify(values.get("organization")) });
         if (created.error) throw new Error(created.error.message || "A conta foi criada, mas faltou criar a organização.");
         await auth.organization.setActive({ organizationId: created.data.id });
-        sessionStorage.setItem("kit-active-organization", created.data.id);
+        sessionStorage.setItem("kit:active-organization", created.data.id);
         await loadWorkspace(); message("Conta criada. Adicione pelo menos duas chaves de acesso para proteger a recuperação.");
       } catch (error) { message(error.message, true); }
     });
@@ -122,7 +122,7 @@
     $("organization-select").addEventListener("change", (event) => chooseOrganization(event.currentTarget.value).catch((e) => message(e.message, true)));
     $("add-passkey").addEventListener("click", async () => { const result = await auth.passkey.addPasskey({ name: `Chave ${new Date().toLocaleDateString("pt-BR")}` }); message(result.error?.message || (result.data ? "Chave de acesso adicionada." : "Não foi possível adicionar a chave."), Boolean(result.error)); });
     $("passkey-login").addEventListener("click", async () => { message("Aguardando a chave de acesso…"); const result = await auth.signIn.passkey(); if (result.error) return message(result.error.message || "A chave de acesso não foi reconhecida.", true); try { await loadWorkspace(); message("Você entrou com sua chave de acesso."); } catch (error) { message(error.message, true); } });
-    $("account-logout").addEventListener("click", async () => { await auth.signOut(); sessionStorage.removeItem("kit-active-organization"); location.reload(); });
+    $("account-logout").addEventListener("click", async () => { await auth.signOut(); sessionStorage.removeItem("kit:active-organization"); location.reload(); });
     $("billing-upgrade").addEventListener("click", async () => { const organizationId = $("organization-select").value; const result = await auth.subscription.upgrade({ plan: "pro", referenceId: organizationId, customerType: "organization", successUrl: `${location.origin}/conta/?billing=success`, cancelUrl: `${location.origin}/conta/?billing=cancelled` }); if (result.error) return message(result.error.message || "Não foi possível abrir o checkout.", true); if (result.data?.url) location.assign(result.data.url); });
     $("billing-portal").addEventListener("click", async () => { const result = await auth.subscription.billingPortal({ referenceId: $("organization-select").value, customerType: "organization", returnUrl: `${location.origin}/conta/` }); if (result.error) return message(result.error.message || "Não foi possível abrir o portal de cobrança.", true); if (result.data?.url) location.assign(result.data.url); });
     try { await loadWorkspace(); } catch { /* Signed-out state remains visible. */ }

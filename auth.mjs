@@ -14,7 +14,7 @@ export function createAuth(env) {
   const appOrigin = configuredOrigin.origin;
   const relyingPartyId = configuredOrigin.hostname;
   const plugins = [
-    organization({ allowUserToCreateOrganization: true }),
+    organization({ allowUserToCreateOrganization: true, requireEmailVerificationOnInvitation: true }),
     passkey({
       rpID: relyingPartyId,
       rpName: "Kit Comercial Volup AI",

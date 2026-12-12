@@ -194,3 +194,4 @@
 .flow-step-heading p{margin:5px 0 0;color:#7a867d;font-size:10px;line-height:1.55}
 .lead-criteria-help{margin-top:-4px}
 @media(max-width:520px){.flow-step-heading h2{font-size:15px}.flow-step-heading p{font-size:11px}}
+html.workspace-auth-pending .tool-grid{display:none}
