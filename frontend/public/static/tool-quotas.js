@@ -1,0 +1,107 @@
+(() => {
+  const policy = {
+    'tool-discount': { tool: 'pricing', free: 100, pro: 1000, actions: ['d-calc'] },
+    'tool-cnpj': { tool: 'cnpj', free: 20, pro: 200, actions: ['cnpj-search'] },
+    'tool-lead': { tool: 'leads', free: 50, pro: 500, actions: ['l-score'] },
+    'tool-csv': { tool: 'csv', free: 10, pro: 100, changes: ['csv-file'] },
+    'tool-followup': { tool: 'followups', free: 50, pro: 500, actions: ['f-add'] },
+    'tool-meeting': { tool: 'meetings', free: 20, pro: 200, actions: ['m-summarize'] },
+    'tool-messages': { tool: 'messages', free: 20, pro: 200, actions: ['msg-generate'] },
+    'tool-goals': { tool: 'goals', free: 20, pro: 200, actions: ['g-calc'] },
+    'tool-search': { tool: 'materials', free: 20, pro: 200, actions: ['materials-search', 'materials-search-shared', 'materials-share'] },
+    'tool-short': { tool: 'links', free: 20, pro: 500, actions: ['short-create'] },
+    'tool-commission': { tool: 'commission', free: 50, pro: 500, actions: ['c-calc'] },
+    'tool-calendar': { tool: 'calendar', free: 5, pro: 100, actions: ['cal-create', 'cal-check-availability', 'cal-create-connected'] },
+    'tool-crm': { tool: 'crm', free: 20, pro: 200, actions: ['crm-load-provider', 'crm-ask'], changes: ['crm-file'] },
+  };
+  const proposalPolicy = { tool: 'proposal', free: 10, pro: 100 };
+  const pending = new Map();
+  const activeOrg = () => { try { return sessionStorage.getItem('kit:active-organization') || ''; } catch { return ''; } };
+  const monthLabel = 'por mês';
+  const ensureBadge = (card, item) => {
+    let badge = card.querySelector('.tool-quota');
+    if (!badge) {
+      badge = document.createElement('p'); badge.className = 'tool-quota'; badge.setAttribute('role', 'status');
+      const content = card.querySelector('.tool-content'); content?.prepend(badge);
+    }
+    badge.textContent = `Free ${item.free} usos ${monthLabel} · Pro ${item.pro} usos ${monthLabel}`;
+    return badge;
+  };
+  const cards = new Map();
+  for (const [id, item] of Object.entries(policy)) {
+    const card = document.getElementById(id);
+    if (!card) continue;
+    cards.set(item.tool, { card, item }); ensureBadge(card, item);
+  }
+  const proposalForm = document.querySelector('form[action="/proposta"]');
+  if (proposalForm) {
+    const badge = document.createElement('p'); badge.className = 'tool-quota'; badge.setAttribute('role', 'status');
+    badge.textContent = `Free ${proposalPolicy.free} propostas ${monthLabel} · Pro ${proposalPolicy.pro} propostas ${monthLabel}`;
+    proposalForm.prepend(badge);
+  }
+  const tell = (card, message) => {
+    let notice = card.querySelector('.tool-quota-notice');
+    if (!notice) { notice = document.createElement('p'); notice.className = 'tool-quota-notice'; notice.setAttribute('role', 'alert'); card.querySelector('.tool-content')?.prepend(notice); }
+    notice.textContent = message;
+  };
+  async function reserve(card, item) {
+    const prior = pending.get(item.tool);
+    if (prior) return prior;
+    const task = (async () => {
+      const response = await fetch('/api/tools/usage', {
+        method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tool: item.tool, ...(activeOrg() ? { organizationId: activeOrg() } : {}) }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw Object.assign(new Error(data.error || 'Não foi possível validar sua cota.'), { upgrade: data.upgradeRequired });
+      const badge = ensureBadge(card, item);
+      badge.textContent = `${data.tier === 'pro' ? 'Pro' : 'Free'} · ${data.remaining} de ${data.limit} usos restantes neste mês`;
+      const notice = card.querySelector('.tool-quota-notice'); if (notice) notice.remove();
+      return true;
+    })().catch((error) => { tell(card, `${error.message}${error.upgrade ? ' Assine o Pro em Minha conta.' : ''}`); return false; })
+      .finally(() => pending.delete(item.tool));
+    pending.set(item.tool, task); return task;
+  }
+  const byElement = new Map();
+  for (const { card, item } of cards.values()) {
+    for (const id of item.actions) { const node = document.getElementById(id); if (node) byElement.set(node, { card, item }); }
+    for (const id of item.changes || []) { const node = document.getElementById(id); if (node) byElement.set(node, { card, item, change: true }); }
+  }
+  const replay = new WeakSet();
+  document.addEventListener('click', (event) => {
+    const node = event.target instanceof Element ? event.target.closest('button') : null;
+    const entry = node && byElement.get(node);
+    if (!entry || entry.change || replay.has(node)) { if (node && replay.has(node)) replay.delete(node); return; }
+    event.preventDefault(); event.stopImmediatePropagation();
+    if (node.disabled) return;
+    node.disabled = true;
+    void reserve(entry.card, entry.item).then((ok) => {
+      node.disabled = false;
+      if (ok) { replay.add(node); node.click(); }
+    }).catch(() => { node.disabled = false; });
+  }, true);
+  document.addEventListener('change', (event) => {
+    const node = event.target;
+    if (node instanceof Element && replay.has(node)) { replay.delete(node); return; }
+    const entry = node instanceof Element ? byElement.get(node) : null;
+    if (!entry?.change) return;
+    event.stopImmediatePropagation();
+    const files = [...(node.files || [])]; if (!files.length) return;
+    void reserve(entry.card, entry.item).then((ok) => {
+      if (!ok) { node.value = ''; return; }
+      replay.add(node);
+      const transfer = new DataTransfer(); files.forEach((file) => transfer.items.add(file)); node.files = transfer.files;
+      node.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  }, true);
+  document.addEventListener('submit', (event) => {
+    const form = event.target;
+    if (form !== proposalForm) return;
+    if (replay.has(form)) { replay.delete(form); return; }
+    event.preventDefault(); event.stopImmediatePropagation();
+    const submitter = event.submitter;
+    void reserve(proposalForm, proposalPolicy).then((ok) => {
+      if (ok) { replay.add(proposalForm); proposalForm.requestSubmit(submitter || undefined); }
+    });
+  }, true);
+})();

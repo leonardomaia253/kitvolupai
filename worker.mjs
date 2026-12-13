@@ -260,6 +260,60 @@ async function workspaceApi(request, env, url) {
   return noStoreJson({ ok: true, updatedAt: now });
 }
 
+const toolQuotas = {
+  pricing: [100, 1000], cnpj: [20, 200], leads: [50, 500], csv: [10, 100],
+  followups: [50, 500], meetings: [20, 200], messages: [20, 200], goals: [20, 200],
+  materials: [20, 200], links: [20, 500], commission: [50, 500],
+  calendar: [5, 100], crm: [20, 200], proposal: [10, 100],
+};
+
+async function toolUsage(request, env, url) {
+  if (request.method !== "POST" || !safeSameOrigin(request, url) || request.headers.get("Content-Type") !== "application/json") return error("Origem ou formato inválido.", 403);
+  if (!env.LINKS) return noStoreJson({ code: "quota_unavailable", error: "Não foi possível validar a cota agora." }, 503);
+  let body;
+  try { body = JSON.parse(await readBoundedText(request, 4096)); } catch { return error("Solicitação inválida.", 400); }
+  const tool = String(body?.tool || ""), policy = toolQuotas[tool];
+  if (!policy || Object.keys(body).some((key) => key !== "tool" && key !== "organizationId")) return error("Ferramenta inválida.", 400);
+  const current = env.APP && env.AUTH_SECRET ? await currentSession(createAuth(env), request) : null;
+  const calendarStart = new Date();
+  let organizationId = "", tier = "free", limit = policy[0], periodStart = new Date(Date.UTC(calendarStart.getUTCFullYear(), calendarStart.getUTCMonth(), 1)), devMode = 0;
+  if (current?.user?.id && body.organizationId) {
+    const member = await organizationMembership(env, String(body.organizationId), current.user.id);
+    if (!member) return noStoreJson({ error: "Organização inválida." }, 403);
+    organizationId = member.id;
+    const mode = await getBillingMode(env); devMode = mode === "sandbox" ? 1 : 0;
+    const now = new Date();
+    const subscription = await env.APP.prepare("SELECT current_period_start AS periodStart, period_end AS periodEnd FROM abacate_subscription WHERE organization_id=? AND status='active' AND dev_mode=? AND current_period_start<=? AND period_end>? ORDER BY created_at DESC LIMIT 1")
+      .bind(organizationId, devMode, now.toISOString(), now.toISOString()).first();
+    if (subscription) { tier = "pro"; limit = policy[1]; periodStart = new Date(subscription.periodStart); }
+  }
+  const now = new Date();
+  if (organizationId) {
+    try {
+      const result = await env.APP.prepare("INSERT INTO usage_ledger (id,organization_id,user_id,feature,units,idempotency_key,created_at,dev_mode) SELECT ?,?,?,?,1,?,?,? WHERE COALESCE((SELECT SUM(units) FROM usage_ledger WHERE organization_id=? AND feature=? AND dev_mode=? AND created_at>=?),0)<?")
+        .bind(crypto.randomUUID(), organizationId, current.user.id, `tool:${tool}`, crypto.randomUUID(), now.toISOString(), devMode, organizationId, `tool:${tool}`, devMode, periodStart.toISOString(), limit).run();
+      if (Number(result?.meta?.changes || 0) !== 1) {
+        const count = await env.APP.prepare("SELECT COALESCE(SUM(units),0) AS used FROM usage_ledger WHERE organization_id=? AND feature=? AND dev_mode=? AND created_at>=?").bind(organizationId, `tool:${tool}`, devMode, periodStart.toISOString()).first();
+        const used = Number(count?.used || limit);
+        return noStoreJson({ code: "usage_limit_reached", error: tier === "free" ? "A cota gratuita desta ferramenta acabou. O plano Pro amplia seu limite." : "A cota Pro desta ferramenta foi atingida neste ciclo.", tier, used, limit, remaining: 0, upgradeRequired: tier === "free", planUrl: "/conta/" }, 429);
+      }
+      const count = await env.APP.prepare("SELECT COALESCE(SUM(units),0) AS used FROM usage_ledger WHERE organization_id=? AND feature=? AND dev_mode=? AND created_at>=?").bind(organizationId, `tool:${tool}`, devMode, periodStart.toISOString()).first();
+      const used = Number(count?.used || 0);
+      return noStoreJson({ tier, used, limit, remaining: Math.max(0, limit - used) });
+    } catch { return noStoreJson({ code: "quota_unavailable", error: "Não foi possível reservar o uso agora." }, 503); }
+  }
+  const ip = request.headers.get("CF-Connecting-IP") || "unknown", digest = new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(ip)));
+  const ipHash = [...digest.slice(0, 16)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  const key = `tool-quota:${tool}:${ipHash}`, windowStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).getTime();
+  try {
+    const row = await env.LINKS.prepare("INSERT INTO durable_rate_limits (key,window_start,hits) VALUES (?, ?, 1) ON CONFLICT(key) DO UPDATE SET hits=CASE WHEN durable_rate_limits.window_start<? THEN 1 ELSE MIN(durable_rate_limits.hits+1,?) END, window_start=CASE WHEN durable_rate_limits.window_start<? THEN excluded.window_start ELSE durable_rate_limits.window_start END RETURNING hits")
+      .bind(key, windowStart, windowStart, limit + 1, windowStart).first();
+    const used = Number(row?.hits || 0);
+    if (used > limit) return noStoreJson({ code: "usage_limit_reached", error: "A cota gratuita desta ferramenta neste mês foi atingida. Entre na conta e assine o Pro para ampliar o limite.", tier: "free", used: limit, limit, remaining: 0, upgradeRequired: true, planUrl: "/conta/" }, 429);
+    return noStoreJson({ tier: "free", used, limit, remaining: limit - used });
+  } catch { return noStoreJson({ code: "quota_unavailable", error: "Não foi possível validar a cota agora." }, 503); }
+}
+
 function bundledAssetResponse(request) {
   const url = new URL(request.url);
   let path = decodeURIComponent(url.pathname).replace(/\/+$/, "") || "/";
@@ -491,6 +545,7 @@ export default {
       if (url.pathname === "/api/ai/meeting-summary") return await aiFeature(request, env, url, "meeting-summary");
       if (url.pathname === "/api/ai/message-draft") return await aiFeature(request, env, url, "message-draft");
       if (url.pathname === "/api/documents/usage") return await documentUsage(request, env, url);
+      if (url.pathname === "/api/tools/usage") return await toolUsage(request, env, url);
       if (url.pathname === "/api/seo/pagespeed") return await pagespeedApi(request, env, url);
       if (url.pathname === "/api/workspace" || url.pathname === "/api/workspace/data") {
         return await workspaceApi(request, env, url);

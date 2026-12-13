@@ -49,16 +49,15 @@
     'tool-cnpj':[['Identifique a empresa','Consulte o cadastro e confira os dados públicos antes de prospectar.']],
     'tool-lead':[['Contato e empresa','Registre quem é a pessoa e de qual empresa ela faz parte.'],['Origem e potencial','Use a origem real; valor estimado é opcional.'],['Problema e prazo','Avalie a aderência e o prazo com base no que o cliente disse.'],['Compra e orçamento','Registre apenas o que foi confirmado na conversa.']],
     'tool-csv':[['Escolha e revise o arquivo','Confira os registros separados antes de baixar os CSVs.']],
-    'tool-followup':[['Contato e data','Registre o retorno que ficou combinado.'],['Ação concreta','Descreva o que você fará nesse retorno.']],
+    'tool-followup':[['Oportunidade','Informe contato, empresa, etapa e valor estimado se conhecer.'],['Contato e retorno','A agenda sinaliza falta de retorno com base no último contato.'],['Próxima ação','Registre a ação combinada e quando ela deve acontecer.']],
     'tool-meeting':[['Notas da conversa','Use os rótulos de ação, decisão e risco para separar os pontos.']],
-    'tool-messages':[['Canal, objetivo e destinatário','Escolha o tipo de mensagem e para quem ela será escrita.'],['Assinatura, contexto e próximo passo','Inclua detalhes reais para evitar um texto genérico.']],
+    'tool-messages':[['Canal, objetivo e destinatário','Escolha o canal e defina para quem a mensagem será escrita.'],['Contexto e próximo passo','Use o contexto real da conversa para criar uma mensagem útil.'],['Revisão do rascunho','Escolha o modelo local ou adapte com IA Pro; revise antes de enviar.']],
     'tool-goals':[['Meta e realizado','Informe os valores do mesmo time e período.'],['Pipeline e conversão','A projeção usa a taxa que você informar.'],['Período de análise','Defina as datas usadas para calcular o ritmo.']],
-    'tool-stale':[['Oportunidade e último contato','Registre valor e data do contato mais recente.'],['Revisão e próxima ação','Defina após quantos dias revisar e como retomar.']],
     'tool-search':[['Materiais e consulta','Selecione os arquivos e procure termos específicos.']],
     'tool-short':[['Destino e identificação','Informe o endereço e os marcadores da campanha.'],['Gerar e acompanhar','Revise o destino com UTM antes de criar o link.']],
     'tool-commission':[['Vendas e meta','Use valores do mesmo período e política.'],['Taxas da regra','Informe as taxas base e o acelerador aprovados pela empresa.']],
     'tool-calendar':[['Participantes','Defina cliente, contato e responsável.'],['Data e duração','Escolha o horário do convite e o tempo previsto.'],['Pauta e arquivo','Revise os detalhes que irão no convite.']],
-    'tool-crm':[['Exportação do CRM','Carregue um CSV exportado para consulta local.'],['Filtros e busca','Escolha quais oportunidades quer revisar.'],['Resultados e retorno','Confira os registros e leve um follow-up para a agenda.']],
+    'tool-crm':[['Fonte dos negócios','Conecte um CRM ou carregue uma exportação de oportunidades. O CSV de contatos fica na ferramenta de limpeza.'],['Filtros e busca','Revise o pipeline pela etapa, responsável, prazo e valor.'],['Acompanhamento','Adicione negócios à agenda unificada do Kit; a conexão externa continua somente leitura.']],
     'tool-documents':[['Escolha a operação','Selecione o que quer fazer e informe os intervalos quando for separar páginas.'],['Adicione arquivos compatíveis','Confira os nomes e a ordem dos arquivos antes de processar. Os documentos ficam no seu dispositivo.']],
     'tool-seo':[['Página e dispositivo','Informe a URL pública e selecione a estratégia de análise.'],['Relatório e plano de ação','Compare a pontuação, os achados técnicos e os próximos ajustes.']],
   };
@@ -153,12 +152,17 @@
     const entry=entries.find((item)=>item.link===link);if(entry){event.preventDefault();openTool(entry,true);}
   });
   window.addEventListener('popstate',()=>{
-    const path=decodeURIComponent(location.pathname.split('/').filter(Boolean).at(-1)||'');
+    let path=decodeURIComponent(location.pathname.split('/').filter(Boolean).at(-1)||'');
+    if(path==='propostas-paradas')path='follow-ups';
     const entry=entries.find((item)=>item.slug===path);if(entry)openTool(entry,false);else showDirectory(false);
   });
   window.kitNavigateToTool=(id)=>openTool(entries.find((entry)=>entry.id===id||entry.slug===id),true);
-  const path=decodeURIComponent(location.pathname.split('/').filter(Boolean).at(-1)||'');
-  const legacy=location.hash.replace(/^#/,'');
+  let path=decodeURIComponent(location.pathname.split('/').filter(Boolean).at(-1)||'');
+  const originalPath=path;
+  if(path==='propostas-paradas')path='follow-ups';
+  if(path!==originalPath)history.replaceState({kitTool:path},'','/ferramentas/'+path+'/');
+  let legacy=location.hash.replace(/^#/,'');
+  if(legacy==='tool-stale')legacy='tool-followup';
   const initial=entries.find((entry)=>entry.slug===path||entry.id===path||entry.id===legacy);
   if(initial)openTool(initial,false);else{history.replaceState({kitDirectory:true},'','/ferramentas/');showDirectory(false);}
 })();

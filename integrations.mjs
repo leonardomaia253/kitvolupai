@@ -156,9 +156,9 @@ async function disconnect(request, env, url, provider) {
 async function dealList(env, orgId, provider) {
   let response, results;
   if (provider === "hubspot") {
-    response = await apiFetch(env, orgId, provider, "https://api.hubapi.com/crm/v3/objects/deals?limit=100&properties=dealname,amount,dealstage,hubspot_owner_id,hs_lastmodifieddate,notes_last_contacted,closedate");
+    response = await apiFetch(env, orgId, provider, "https://api.hubapi.com/crm/v3/objects/deals?limit=100&properties=dealname,amount,dealstage,hubspot_owner_id,hs_lastmodifieddate,hs_next_activity_date,closedate");
     if (!response) return null;
-    const data = await response.json(); results = (data.results || []).map((x) => ({ id: x.id, company: "", name: x.properties?.dealname || "Negócio", status: x.properties?.dealstage || "", owner: x.properties?.hubspot_owner_id || "", value: x.properties?.amount || "", next: x.properties?.notes_last_contacted || "", url: "" }));
+    const data = await response.json(); results = (data.results || []).map((x) => ({ id: x.id, company: "", name: x.properties?.dealname || "Negócio", status: x.properties?.dealstage || "", owner: x.properties?.hubspot_owner_id || "", value: x.properties?.amount || "", next: x.properties?.hs_next_activity_date || "", url: "" }));
   } else {
     response = await apiFetch(env, orgId, provider, "https://api.pipedrive.com/api/v2/deals?limit=100&sort_by=update_time&sort_direction=desc");
     if (!response) return null;

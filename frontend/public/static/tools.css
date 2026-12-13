@@ -200,3 +200,5 @@
 .lead-criteria-help{margin-top:-4px}
 @media(max-width:520px){.flow-step-heading h2{font-size:15px}.flow-step-heading p{font-size:11px}}
 html.workspace-auth-pending .tool-grid{display:none}
+
+.tool-quota{margin:0 0 1rem;padding:.65rem .8rem;background:#f1f3ee;color:#435247;font-size:.86rem;border-left:2px solid #657a67}.tool-quota-notice{margin:0 0 1rem;padding:.75rem .85rem;background:#fff3e8;color:#713d17;font-size:.9rem}.tool-quota-notice a{color:inherit}

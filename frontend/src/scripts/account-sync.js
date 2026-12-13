@@ -158,6 +158,7 @@ if (status && loadButton && sendButton) {
     const marker = cacheKey(organizationId);
     if (changed && !sessionStorage.getItem(marker)) { sessionStorage.setItem(marker, "1"); location.reload(); }
     status.textContent = "Dados desta organização sincronizados neste navegador.";
+    window.dispatchEvent(new CustomEvent("kit:workspace-synced"));
   }
 
   async function sendLocal() {

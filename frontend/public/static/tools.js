@@ -57,7 +57,7 @@ function initToolWorkspace() {
   if (!cards.length) return;
 
   const groups = {
-    'tool-discount': 'Receita', 'tool-commission': 'Receita', 'tool-goals': 'Receita', 'tool-stale': 'Receita',
+    'tool-discount': 'Receita', 'tool-commission': 'Receita', 'tool-goals': 'Receita',
     'tool-cnpj': 'Prospecção', 'tool-lead': 'Prospecção', 'tool-crm': 'Prospecção',
     'tool-followup': 'Relacionamento', 'tool-meeting': 'Relacionamento', 'tool-messages': 'Relacionamento', 'tool-calendar': 'Relacionamento',
     'tool-csv': 'Operação', 'tool-search': 'Operação', 'tool-short': 'Operação', 'tool-documents': 'Operação',
@@ -66,7 +66,7 @@ function initToolWorkspace() {
   const slugs = {
     'tool-discount':'precos-e-descontos','tool-cnpj':'consulta-cnpj','tool-lead':'qualificar-leads',
     'tool-csv':'limpar-planilha','tool-followup':'follow-ups','tool-meeting':'notas-de-reuniao',
-    'tool-messages':'mensagens','tool-goals':'metas','tool-stale':'propostas-paradas',
+    'tool-messages':'mensagens','tool-goals':'metas',
     'tool-search':'materiais','tool-short':'links-rastreaveis','tool-commission':'comissoes',
     'tool-calendar':'demonstracoes','tool-crm':'pipeline-crm',
     'tool-documents':'documentos',
@@ -399,9 +399,26 @@ function leadRecommendation(fit, urgency, decision, budget) {
   return 'Aderência, prazo, decisão e orçamento têm sinais fortes. Combine uma reunião de escopo e registre o próximo compromisso.';
 }
 function renderLeads() {
-  const leads = readStore('leads').filter((x) => typeof x.id === 'string' && typeof x.name === 'string' && typeof x.company === 'string' && Number.isFinite(x.score));
+  const leads = readStore('followups').filter((x) => typeof x.id === 'string' && typeof x.name === 'string' && typeof x.company === 'string' && Number.isFinite(x.leadScore));
   $('l-count').textContent = String(leads.length);
-  $('l-list').innerHTML = leads.length ? leads.map((x) => `<div class="saved-row"><span><b>${esc(x.company)}</b> · ${esc(x.name)}${x.role ? ` · ${esc(x.role)}` : ''}<small>${esc(x.source)} · ${x.score}/100 · ${x.value ? brl(x.value) : 'valor não estimado'}${x.need ? ` · Necessidade: ${esc(x.need)}` : ''} · Próximo passo: ${esc(x.nextStep)}</small></span><span class="row-actions"><button class="text-button" data-lead-followup="${esc(x.id)}">Levar próximo passo à agenda</button><button class="text-button" data-lead-delete="${esc(x.id)}" aria-label="Excluir avaliação">Excluir</button></span></div>`).join('') : `<p class="tool-empty-state">As avaliações ficam ${storageDescription()} e podem virar uma tarefa de follow-up.</p>`;
+  $('l-list').innerHTML = leads.length ? leads.map((x) => `<div class="saved-row"><span><b>${esc(x.company)}</b> · ${esc(x.name)}${x.role ? ` · ${esc(x.role)}` : ''}<small>${esc(x.leadSource || x.source || '')} · ${x.leadScore}/100 · ${x.opportunityValue ? brl(x.opportunityValue) : 'valor não estimado'}${x.need ? ` · Necessidade: ${esc(x.need)}` : ''} · Próximo passo: ${esc(x.action)}</small></span><span class="row-actions"><button class="text-button" data-lead-open="${esc(x.id)}">Ver na agenda</button></span></div>`).join('') : `<p class="tool-empty-state">Ao salvar a qualificação, ela entra diretamente na agenda única como uma oportunidade em etapa de qualificação.</p>`;
+}
+function leadStableKey(lead) {
+  const normalize = (value) => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-BR').replace(/[^a-z0-9]+/g, ' ').trim();
+  const identity = `${normalize(lead.email) || normalize(lead.name)}|${normalize(lead.company)}`;
+  let hash = 2166136261; for (const char of identity) { hash ^= char.charCodeAt(0); hash = Math.imul(hash, 16777619); }
+  return `q_${(hash >>> 0).toString(36)}`;
+}
+function migrateLegacyLeads() {
+  const oldLeads = readStore('leads'); if (!oldLeads.length) return;
+  const entries = readStore('followups');
+  for (const lead of oldLeads) {
+    const leadKey = leadStableKey(lead);
+    if (entries.some((item) => item.leadId === lead.id || item.leadKey === leadKey || item.id === lead.opportunityId)) continue;
+    const score = Number.isFinite(lead.score) ? lead.score : 0;
+    entries.push({ id: lead.opportunityId || `lead_${leadKey}`, leadId: lead.id, leadKey, name: lead.name || lead.company || 'Lead importado', company: lead.company || '', role: lead.role || '', email: lead.email || '', need: lead.need || '', leadSource: lead.source || '', leadScore: score, fit: lead.fit, urgency: lead.urgency, decision: lead.decision, budget: lead.budget, opportunityValue: Number(lead.value) || 0, stage: 'Qualificação', action: lead.nextStep || 'Confirmar necessidade e combinar o próximo passo.', date: addDaysISO(todayISO(), score >= 75 ? 1 : 3), lastContactDate: validISODate(lead.createdAt?.slice?.(0, 10)) ? lead.createdAt.slice(0, 10) : todayISO(), staleAfterDays: 7, priority: score < 50 ? 'alta' : 'normal', done: false, source: 'legacy-lead', createdAt: lead.createdAt || new Date().toISOString() });
+  }
+  writeStore('followups', entries); writeStore('leads', []);
 }
 $('l-score').addEventListener('click', () => {
   const name = $('l-name').value.trim(), role = $('l-role').value.trim(), email = $('l-email').value.trim(), company = $('l-company').value.trim(), need = $('l-need').value.trim(), valueText = $('l-value').value.trim();
@@ -420,26 +437,17 @@ $('l-score').addEventListener('click', () => {
 });
 $('l-save').addEventListener('click', () => {
   if (!evaluatedLead) return;
-  const leads = readStore('leads');
-  const existing = leads.findIndex((x) => String(x.company || '').toLocaleLowerCase('pt-BR') === evaluatedLead.company.toLocaleLowerCase('pt-BR') && String(x.name || '').toLocaleLowerCase('pt-BR') === evaluatedLead.name.toLocaleLowerCase('pt-BR'));
-  if (existing >= 0) leads[existing] = { ...leads[existing], ...evaluatedLead, id: leads[existing].id, updatedAt: new Date().toISOString() };
-  else if (leads.length >= 1000) return say('l-result', 'Limite de 1.000 leads atingido. Exporte e remova alguns registros para continuar.');
-  else leads.unshift(evaluatedLead);
-  writeStore('leads', leads); renderLeads(); $('l-save').hidden = true;
-  say('l-result', `Avaliação salva ${storageDescription()}. Use “Levar próximo passo à agenda” para criar um retorno com a ação sugerida.`);
+  const leadKey = leadStableKey(evaluatedLead);
+  const record = { id: `lead_${leadKey}`, leadId: leadKey, leadKey, name: evaluatedLead.name, company: evaluatedLead.company, role: evaluatedLead.role, email: evaluatedLead.email, need: evaluatedLead.need, leadSource: evaluatedLead.source, leadScore: evaluatedLead.score, fit: evaluatedLead.fit, urgency: evaluatedLead.urgency, decision: evaluatedLead.decision, budget: evaluatedLead.budget, opportunityValue: evaluatedLead.value, stage: 'Qualificação', action: evaluatedLead.nextStep, date: addDaysISO(todayISO(), evaluatedLead.score >= 75 ? 1 : 3), lastContactDate: todayISO(), staleAfterDays: 7, priority: evaluatedLead.score < 50 ? 'alta' : 'normal', source: 'lead-qualification' };
+  const result = createOpportunity(record);
+  $('l-save').hidden = true;
+  say('l-result', `Qualificação salva na agenda única ${storageDescription()} como oportunidade em etapa de qualificação. Próximo passo: ${result.entry.action}`);
+  renderLeads(); window.kitNavigateToTool?.('tool-followup');
 });
 $('l-list').addEventListener('click', (event) => {
-  const id = event.target.dataset.leadDelete;
-  if (id) { writeStore('leads', readStore('leads').filter((x) => x.id !== id)); renderLeads(); return; }
-  const followupId = event.target.dataset.leadFollowup;
-  if (!followupId) return;
-  const lead = readStore('leads').find((x) => x.id === followupId);
-  if (!lead) return;
-  $('f-name').value = lead.company;
-  $('f-action').value = lead.nextStep;
-  $('f-date').value = addDaysISO(todayISO(), lead.score >= 75 ? 1 : 3);
-  window.kitNavigateToTool?.('tool-followup');
+  if (event.target.dataset.leadOpen) window.kitNavigateToTool?.('tool-followup');
 });
+migrateLegacyLeads();
 renderLeads();
 
 // CSV parser with quoted fields and escaped quotes.
@@ -521,24 +529,63 @@ $('csv-download-rejected').addEventListener('click', () => { if (rejectedRows) d
 function renderFollowups() {
   const entries = readStore('followups').filter((x) => typeof x.name === 'string' && typeof x.action === 'string' && typeof x.id === 'string' && validISODate(x.date) && ['normal', 'alta', 'baixa'].includes(x.priority || 'normal'));
   const filter = $('f-filter').value, today = todayISO();
-  const visible = entries.filter((x) => filter === 'all' || (filter === 'done' ? x.done : filter === 'today' ? !x.done && x.date <= today : !x.done)).sort((a, b) => Number(Boolean(a.done)) - Number(Boolean(b.done)) || a.date.localeCompare(b.date) || (a.priority === 'alta' ? -1 : b.priority === 'alta' ? 1 : 0));
+  const daysSinceContact = (item) => item.lastContactDate && validISODate(item.lastContactDate) ? Math.floor((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${item.lastContactDate}T00:00:00Z`)) / 86400000) : 0;
+  const isStale = (item) => !item.done && Number.isInteger(Number(item.staleAfterDays)) && daysSinceContact(item) >= Number(item.staleAfterDays);
+  const visible = entries.filter((x) => filter === 'all' || (filter === 'done' ? x.done : filter === 'today' ? !x.done && x.date <= today : filter === 'stale' ? isStale(x) : !x.done)).sort((a, b) => Number(Boolean(a.done)) - Number(Boolean(b.done)) || a.date.localeCompare(b.date) || (a.priority === 'alta' ? -1 : b.priority === 'alta' ? 1 : 0));
   if (!visible.length) return say('f-list', entries.length ? 'Nenhuma tarefa nesta visualização.' : 'Sua agenda está vazia. Adicione aqui um retorno combinado ou uma ação com data definida.');
   $('f-list').innerHTML = visible.map((x) => {
-    const status = x.done ? 'concluída' : x.date < today ? 'atrasada' : x.date === today ? 'hoje' : 'agendada';
-    return `<div class="saved-row task-row ${x.done ? 'is-done' : x.date < today ? 'is-overdue' : ''}"><span><b>${esc(x.name)}</b> · ${esc(x.action)}<small>${esc(x.date)} · ${status} · prioridade ${esc(x.priority || 'normal')}</small></span><span class="row-actions">${x.done ? '' : `<button class="text-button" data-complete-followup="${esc(x.id)}">Concluir</button>`}<button class="text-button" data-delete-followup="${esc(x.id)}" aria-label="Excluir tarefa">Excluir</button></span></div>`;
+    const days = daysSinceContact(x), stale = isStale(x), status = x.done ? (x.outcome === 'won' ? 'ganha' : x.outcome === 'lost' ? 'perdida' : 'concluída') : stale ? `sem retorno há ${days} dias` : x.date < today ? 'retorno atrasado' : x.date === today ? 'retorno hoje' : 'retorno agendado';
+    const deal = x.opportunityValue ? `${brl(x.opportunityValue)} · ` : '';
+    const isOpportunity = Boolean(x.stage || x.crmProvider || x.opportunityValue || x.leadId);
+    return `<div class="saved-row task-row opportunity-row ${x.done ? 'is-done' : stale || x.date < today ? 'is-overdue' : ''}"><span><b>${esc(x.name)}</b>${x.company ? ` · ${esc(x.company)}` : ''}<small>${deal}${esc(x.stage || 'Relacionamento')} · último contato ${esc(x.lastContactDate || 'não informado')} · ${status} · próximo passo: ${esc(x.action)} · ${esc(x.date)} · prioridade ${esc(x.priority || 'normal')}${Number.isFinite(Number(x.leadScore)) ? ` · qualificação ${Number(x.leadScore)}/100` : ''}${x.crmProvider ? ` · origem ${esc(x.crmProvider)}` : ''}</small></span><span class="row-actions">${x.done ? `<button class="text-button" data-followup-reopen="${esc(x.id)}">Reabrir</button>` : `<button class="text-button" data-contact-followup="${esc(x.id)}">Registrar contato</button><button class="text-button" data-complete-followup="${esc(x.id)}">Concluir</button>${isOpportunity ? `<button class="text-button" data-followup-outcome="won" data-followup-id="${esc(x.id)}">Marcar ganha</button><button class="text-button" data-followup-outcome="lost" data-followup-id="${esc(x.id)}">Marcar perdida</button>` : ''}` }<button class="text-button" data-delete-followup="${esc(x.id)}" aria-label="Excluir oportunidade">Excluir</button></span></div>`;
   }).join('');
 }
+$('f-last-contact').value ||= todayISO();
+function migrateLegacyStaleOpportunities() {
+  const legacy = readStore('stale'); if (!legacy.length) return;
+  const entries = readStore('followups');
+  for (const old of legacy) {
+    if (entries.some((item) => item.legacyStaleId === old.id)) continue;
+    const date = validISODate(old.date) ? old.date : todayISO(), threshold = Number.isInteger(old.threshold) && old.threshold > 0 && old.threshold <= 3650 ? old.threshold : 7;
+    const outcome = ['won', 'lost'].includes(old.status) ? old.status : '';
+    entries.push({ id: `stale_${String(old.id).replace(/[^A-Za-z0-9_-]/g, '_')}`, legacyStaleId: old.id, name: old.name || 'Oportunidade importada', action: old.action || 'Retomar contato e confirmar o próximo passo.', date: addDaysISO(date, threshold), priority: 'normal', done: Boolean(outcome), outcome, opportunityValue: Number(old.value) || 0, stage: old.stage || 'Descoberta', lastContactDate: date, staleAfterDays: threshold, createdAt: old.createdAt || new Date().toISOString(), source: 'legacy-stale' });
+  }
+  writeStore('followups', entries); writeStore('stale', []);
+}
+function createOpportunity(record) {
+  const entries = readStore('followups');
+  const index = entries.findIndex((item) => item.id === record.id || (record.leadKey && item.leadKey === record.leadKey) || (record.crmProvider && item.crmProvider === record.crmProvider && item.crmDealId === record.crmDealId));
+  if (index >= 0) {
+    if (record.crmProvider) entries[index] = { ...entries[index], company: record.company || entries[index].company, opportunityValue: record.opportunityValue ?? entries[index].opportunityValue, stage: record.stage || entries[index].stage, lastContactDate: record.lastContactDate || entries[index].lastContactDate, crmSnapshotAt: new Date().toISOString() };
+    if (record.leadKey) {
+      const current = entries[index], advanced = current.stage !== 'Qualificação';
+      entries[index] = { ...current, ...record, id: current.id, stage: advanced ? current.stage : record.stage, action: advanced ? current.action : record.action, date: advanced ? current.date : record.date, done: current.done, outcome: current.outcome || '' };
+    }
+    writeStore('followups', entries); renderFollowups(); return { entry: entries[index], created: false };
+  }
+  const entry = { ...record, done: Boolean(record.done), outcome: record.outcome || '', createdAt: new Date().toISOString() };
+  entries.unshift(entry); writeStore('followups', entries); renderFollowups(); return { entry, created: true };
+}
+function onWorkspaceSynced() { migrateLegacyStaleOpportunities(); migrateLegacyLeads(); renderFollowups(); renderLeads(); }
+window.addEventListener('kit:workspace-synced', onWorkspaceSynced);
+migrateLegacyStaleOpportunities();
 $('f-filter').addEventListener('change', renderFollowups);
 $('f-add').addEventListener('click', () => {
-  const name = $('f-name').value.trim(), action = $('f-action').value.trim(), date = $('f-date').value;
+  const name = $('f-name').value.trim(), company = $('f-company').value.trim(), action = $('f-action').value.trim(), date = $('f-date').value, lastContactDate = $('f-last-contact').value, valueText = $('f-value').value.trim(), opportunityValue = valueText ? Number(valueText) : 0, staleAfterDays = Number($('f-stale-days').value), stage = $('f-stage').value;
   if (!name || !action || !date) return say('f-list', 'Preencha cliente, ação e data.');
-  if (name.length > 120 || action.length > 500 || !validISODate(date)) return say('f-list', 'Confira os limites de texto e informe uma data válida.');
-  const entries = readStore('followups'); if (entries.length >= 1000) return say('f-list', 'Limite de 1.000 tarefas atingido. Exporte ou remova algumas para continuar.'); entries.push({ id: crypto.randomUUID(), name, action, date, priority: $('f-priority').value, done: false, createdAt: new Date().toISOString() }); writeStore('followups', entries);
-  $('f-name').value = ''; $('f-action').value = ''; $('f-filter').value = 'open'; renderFollowups();
+  if (name.length > 120 || company.length > 160 || action.length > 500 || !validISODate(date) || !validISODate(lastContactDate) || !Number.isInteger(staleAfterDays) || staleAfterDays < 1 || staleAfterDays > 3650 || !Number.isFinite(opportunityValue) || opportunityValue < 0 || opportunityValue > 1e12) return say('f-list', 'Confira os campos, os limites de valor e as datas.');
+  const entries = readStore('followups'); if (entries.length >= 1000) return say('f-list', 'Limite de 1.000 oportunidades e próximos passos atingido. Exporte ou remova alguns registros.'); entries.push({ id: crypto.randomUUID(), name, company, action, date, lastContactDate, staleAfterDays, opportunityValue, stage, priority: $('f-priority').value, done: false, createdAt: new Date().toISOString() }); writeStore('followups', entries);
+  $('f-name').value = ''; $('f-company').value = ''; $('f-action').value = ''; $('f-value').value = ''; $('f-last-contact').value = todayISO(); $('f-filter').value = 'open'; renderFollowups();
 });
 $('f-list').addEventListener('click', (e) => {
   const id = e.target.dataset.deleteFollowup;
-  if (id) { writeStore('followups', readStore('followups').filter((x) => x.id !== id)); renderFollowups(); return; }
+  if (id) { writeStore('followups', readStore('followups').filter((x) => x.id !== id)); renderFollowups(); renderLeads(); return; }
+  const contactId = e.target.dataset.contactFollowup;
+  if (contactId) { writeStore('followups', readStore('followups').map((x) => x.id === contactId ? { ...x, lastContactDate: todayISO(), date: addDaysISO(todayISO(), 3) } : x)); renderFollowups(); return; }
+  const reopenId = e.target.dataset.followupReopen;
+  if (reopenId) { writeStore('followups', readStore('followups').map((x) => x.id === reopenId ? { ...x, done: false, outcome: '', lastContactDate: todayISO(), date: addDaysISO(todayISO(), 1) } : x)); renderFollowups(); return; }
+  const outcomeId = e.target.dataset.followupId, outcome = e.target.dataset.followupOutcome;
+  if (outcomeId && ['won', 'lost'].includes(outcome)) { writeStore('followups', readStore('followups').map((x) => x.id === outcomeId ? { ...x, done: true, outcome, closedAt: new Date().toISOString() } : x)); renderFollowups(); return; }
   const doneId = e.target.dataset.completeFollowup;
   if (doneId) { writeStore('followups', readStore('followups').map((x) => x.id === doneId ? { ...x, done: true, completedAt: new Date().toISOString() } : x)); renderFollowups(); }
 });
@@ -700,47 +747,6 @@ $('g-export').addEventListener('click', () => {
   downloadCSV([['cenario', 'periodo', 'meta', 'vendido', 'pipeline_aberto', 'conversao_pct', 'atingimento_pct', 'pipeline_ponderado', 'projecao'], ...rows.map((x) => [x.name, x.period, x.goal, x.sold, x.pipeline, x.conversion, x.percent.toFixed(1), x.weighted, x.forecast])], 'cenarios-de-metas.csv');
 });
 renderGoalScenarios();
-
-// Stale proposals are tracked and flagged by elapsed days.
-function renderStale() {
-  const items = readStore('stale').filter((x) => typeof x.name === 'string' && x.name.length <= 120 && typeof x.id === 'string' && validISODate(x.date) && Number.isFinite(x.value) && x.value >= 0 && x.value <= 1e12 && Number.isInteger(x.threshold) && x.threshold >= 1 && x.threshold <= 3650).sort((a, b) => a.date.localeCompare(b.date));
-  const openItems = items.filter((x) => (x.status || 'open') === 'open'), staleItems = openItems.filter((x) => Math.floor((Date.parse(`${todayISO()}T00:00:00Z`) - Date.parse(`${x.date}T00:00:00Z`)) / 86400000) >= x.threshold);
-  const openValue = openItems.reduce((sum, x) => sum + x.value, 0);
-  $('s-summary').innerHTML = `<div><small>Em aberto</small><b>${openItems.length}</b></div><div><small>Sem retorno</small><b>${staleItems.length}</b></div><div><small>Pipeline aberto</small><b>${brl(openValue)}</b></div>`;
-  if (!items.length) return say('s-list', 'Cadastre oportunidades ativas para acompanhar há quantos dias não recebem contato e definir como retomá-las.');
-  $('s-list').innerHTML = items.map((x) => {
-    const days = Math.floor((Date.parse(`${todayISO()}T00:00:00Z`) - Date.parse(`${x.date}T00:00:00Z`)) / 86400000);
-    const status = x.status || 'open', overdue = days >= x.threshold && status === 'open';
-    const suggestion = x.action || (x.stage === 'Negociação' ? 'Confirmar a objeção restante e combinar data de decisão.' : x.stage === 'Proposta enviada' ? 'Perguntar se escopo e investimento estão claros.' : x.stage === 'Decisão' ? 'Confirmar participantes e prazo para decisão.' : 'Retomar o problema prioritário e validar o próximo passo.');
-    const statusLabel = status === 'won' ? 'Ganha' : status === 'lost' ? 'Perdida' : 'Em aberto';
-    return `<div class="saved-row opportunity-row ${overdue ? 'is-overdue' : ''}"><span><b>${esc(x.name)}</b> · ${brl(x.value)}<small>${esc(x.stage || 'Descoberta')} · último contato ${esc(x.date)} · ${overdue ? `${days} dias sem retorno` : `revisar em ${Math.max(0, x.threshold - days)} dias`} · ${statusLabel}</small><small>Próxima ação: ${esc(suggestion)}</small></span><span class="row-actions">${status === 'open' ? `<button class="text-button" data-stale-followup="${esc(x.id)}">Criar tarefa</button><button class="text-button" data-stale-status="won" data-stale-id="${esc(x.id)}">Marcar ganha</button><button class="text-button" data-stale-status="lost" data-stale-id="${esc(x.id)}">Marcar perdida</button>` : `<button class="text-button" data-stale-status="open" data-stale-id="${esc(x.id)}">Reabrir</button>`}<button class="text-button" data-delete-stale="${esc(x.id)}" aria-label="Remover oportunidade">Remover</button></span></div>`;
-  }).join('');
-}
-$('s-add').addEventListener('click', () => {
-  const name = $('s-name').value.trim(), date = $('s-date').value, valueText = $('s-value').value.trim(), value = Number(valueText), threshold = Number($('s-days').value), stage = $('s-stage').value, action = $('s-action').value.trim();
-  if (!name || name.length > 120 || !valueText || !validISODate(date) || !Number.isFinite(value) || value < 0 || value > 1e12 || !Number.isInteger(threshold) || threshold < 1 || threshold > 3650 || action.length > 300) return say('s-list', 'Informe cliente e valor e confira data, próximo passo e limite de dias.');
-  const items = readStore('stale');
-  if (items.length >= 1000) return say('s-list', 'Limite de 1.000 oportunidades atingido. Exporte ou remova algumas para continuar.');
-  items.unshift({ id: crypto.randomUUID(), name, date, value, threshold, stage, action, status: 'open', createdAt: new Date().toISOString() });
-  writeStore('stale', items); $('s-name').value = ''; $('s-action').value = ''; renderStale();
-});
-$('s-list').addEventListener('click', (e) => {
-  const id = e.target.dataset.deleteStale;
-  if (id) { writeStore('stale', readStore('stale').filter((x) => x.id !== id)); renderStale(); return; }
-  const status = e.target.dataset.staleStatus, statusId = e.target.dataset.staleId;
-  if (status && statusId) { writeStore('stale', readStore('stale').map((x) => x.id === statusId ? { ...x, status, closedAt: status === 'open' ? null : new Date().toISOString() } : x)); renderStale(); return; }
-  const followupId = e.target.dataset.staleFollowup;
-  if (!followupId) return;
-  const item = readStore('stale').find((x) => x.id === followupId);
-  if (!item) return;
-  $('f-name').value = item.name; $('f-action').value = item.action || 'Retomar ' + (item.stage || 'oportunidade').toLocaleLowerCase('pt-BR') + ' e combinar próximo passo.'; $('f-date').value = addDaysISO(todayISO(), 1); $('f-priority').value = 'alta';
-  window.kitNavigateToTool?.('tool-followup');
-});
-$('s-export').addEventListener('click', () => {
-  const rows = readStore('stale'); if (!rows.length) return say('s-list', 'Cadastre uma oportunidade antes de exportar.');
-  downloadCSV([['cliente', 'valor', 'etapa', 'ultimo_contato', 'alerta_dias', 'proxima_acao', 'status'], ...rows.map((x) => [x.name, x.value, x.stage, x.date, x.threshold, x.action, x.status])], 'oportunidades-em-acompanhamento.csv');
-});
-renderStale();
 
 // In-browser text index for selected sales materials.
 let materials = [];
@@ -1009,7 +1015,7 @@ function filterCRM() {
       const value = key === 'company' ? row.company : key === 'name' ? row.name : key === 'status' ? row.status : key === 'owner' ? row.owner : key === 'value' ? (row.value ? (row.amount === null ? 'Valor não reconhecido' : brl(row.amount)) : '') : key === 'next' ? row.next : row.fields[key] || '';
       return `<td>${esc(value)}</td>`;
     }).join('');
-    return `<tr>${cells}<td><button class="text-button" data-crm-followup="${row.id}">Agendar retorno</button></td></tr>`;
+    return `<tr>${cells}<td><button class="text-button" data-crm-followup="${row.id}">Adicionar à agenda única</button></td></tr>`;
   }).join('');
   $('crm-result').innerHTML = crmViewRows.length ? `<div class="table-scroll"><table class="data-preview"><thead><tr>${head}<th>Ação</th></tr></thead><tbody>${body}</tbody></table></div>${crmViewRows.length > 200 ? `<p class="tool-help">Exibindo 200 de ${crmViewRows.length}. A exportação contém todos os resultados.</p>` : ''}` : 'Nenhuma oportunidade corresponde a esses filtros.';
   $('crm-export').hidden = crmViewRows.length === 0;
@@ -1046,8 +1052,8 @@ $('crm-load-provider').addEventListener('click', async () => {
     if (!response.ok) throw new Error(data.error || 'Não foi possível consultar o CRM.');
     const deals = data.deals || [];
     crmHeaders = ['Empresa','Contato','Etapa','Responsável','Valor','Próximo contato'];
-    crmRows = deals.map((deal,index) => { const raw=[deal.company || '',deal.name || '',deal.status || '',deal.owner || '',deal.value || '',deal.next || '']; return { id:index, raw, fields:Object.fromEntries(crmHeaders.map((header,i)=>[header,raw[i]])), company:raw[0],name:raw[1],status:raw[2],owner:raw[3],value:raw[4],next:raw[5],date:normalizeCRMDate(raw[5]),amount:crmValue(raw[4]) }; });
-    fillCRMFilters(); say('crm-loaded', `${deals.length} negócios recebidos do ${provider === 'hubspot' ? 'HubSpot' : 'Pipedrive'}. A consulta é somente leitura; o retorno é mantido nesta sessão.`); filterCRM();
+    crmRows = deals.map((deal,index) => { const raw=[deal.company || '',deal.name || '',deal.status || '',deal.owner || '',deal.value || '',deal.next || '']; return { id:index, externalId:String(deal.id || ''), provider, raw, fields:Object.fromEntries(crmHeaders.map((header,i)=>[header,raw[i]])), company:raw[0],name:raw[1],status:raw[2],owner:raw[3],value:raw[4],next:raw[5],date:normalizeCRMDate(raw[5]),amount:crmValue(raw[4]) }; });
+    fillCRMFilters(); say('crm-loaded', `${deals.length} negócios recebidos do ${provider === 'hubspot' ? 'HubSpot' : 'Pipedrive'}. Adicione à agenda única para acompanhar junto com os próximos passos do Kit; o CRM conectado continua somente leitura.`); filterCRM();
   } catch (error) { say('crm-loaded', error.message || 'Não foi possível consultar o CRM. Confira a conexão em Minha conta.'); }
   finally { $('crm-load-provider').disabled = false; }
 });
@@ -1069,10 +1075,15 @@ refreshProviderChoices();
 $('crm-result').addEventListener('click', (event) => {
   const button = event.target.closest('[data-crm-followup]'); if (!button) return;
   const row = crmRows.find((item) => item.id === Number(button.dataset.crmFollowup)); if (!row) return;
-  $('f-name').value = row.company || row.name || 'Oportunidade do CRM';
-  $('f-action').value = row.status ? `Retomar ${row.status.toLocaleLowerCase('pt-BR')} e confirmar o próximo passo.` : 'Retomar contato e confirmar o próximo passo.';
-  $('f-date').value = row.date && row.date < todayISO() ? todayISO() : row.date || todayISO();
-  $('f-priority').value = row.date && row.date < todayISO() ? 'alta' : 'normal';
+  const crmProvider = row.provider || 'csv';
+  const lastContactDate = row.date && row.date <= todayISO() ? row.date : todayISO();
+  const outcome = /ganh|won|fechado positivo/i.test(row.status) ? 'won' : /perdid|lost|fechado negativo/i.test(row.status) ? 'lost' : '';
+  const dealColumn = Object.entries(row.fields || {}).find(([key]) => /deal|neg[oó]cio|oportunidade|t[ií]tulo/i.test(key));
+  let hash = 2166136261; for (const char of `${row.company}|${dealColumn?.[1] || row.name}`) { hash ^= char.charCodeAt(0); hash = Math.imul(hash, 16777619); }
+  const stableId = row.provider ? row.externalId : `csv_${(hash >>> 0).toString(36)}`;
+  const stableKey = `crm_${crmProvider}_${stableId}`.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 120);
+  const result = createOpportunity({ id: stableKey, crmProvider, crmDealId: String(stableId), name: row.name || row.company || 'Oportunidade do CRM', company: row.company || '', action: row.status ? `Retomar ${row.status.toLocaleLowerCase('pt-BR')} e confirmar o próximo passo.` : 'Retomar contato e confirmar o próximo passo.', date: row.date && row.date >= todayISO() ? row.date : addDaysISO(todayISO(), 1), lastContactDate, staleAfterDays: 7, opportunityValue: row.amount || 0, stage: row.status || 'Importada do CRM', priority: row.date && row.date < todayISO() ? 'alta' : 'normal', source: row.provider ? 'crm-connected' : 'crm-csv', done: Boolean(outcome), outcome });
+  say('f-list', result.created ? `${result.entry.name} adicionada à agenda única. O registro mantém a referência do CRM/CSV para evitar criar cópias na próxima consulta.` : `${result.entry.name} já está na agenda única; nenhum duplicado foi criado.`);
   window.kitNavigateToTool?.('tool-followup');
 });
 
@@ -1136,7 +1147,7 @@ $('backup-file').addEventListener('change', async (event) => {
       for (const item of backup.data[key]) merged.set(item.id || item.cnpj, Object.fromEntries(backupFields[key].filter((field) => Object.hasOwn(item, field)).map((field) => [field, item[field]])));
       writeStore(key, [...merged.values()].slice(0, 1000));
     }
-    renderCompanies(); renderLeads(); renderFollowups(); renderStale(); renderGoalScenarios(); renderToolHistory();
+    migrateLegacyStaleOpportunities(); migrateLegacyLeads(); renderCompanies(); renderLeads(); renderFollowups(); renderGoalScenarios(); renderToolHistory();
     say('backup-status', 'Backup importado e mesclado. Seus registros continuam armazenados neste navegador.');
   } catch {
     for (const key of backupKeys) { try { const value = previous[key], storageKey = localStoreKey(key), tombstones = previousTombstones[key], tombstoneStorageKey = localTombstoneKey(key); if (value === null) localStorage.removeItem(storageKey); else localStorage.setItem(storageKey, value); if (tombstones === null) localStorage.removeItem(tombstoneStorageKey); else localStorage.setItem(tombstoneStorageKey, tombstones); } catch { /* preserve other data when rollback itself cannot finish */ } }
