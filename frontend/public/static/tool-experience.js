@@ -14,13 +14,15 @@
     return {id:button.dataset.toolId,slug:button.dataset.toolSlug,title:copy?.querySelector('b')?.textContent.trim()||('Ferramenta '+(index+1)),description:copy?.querySelector('small')?.textContent.trim()||'',group,content:panel.querySelector('.tool-content'),panel};
   });
   entries.splice(0,entries.length,...entries.filter(Boolean));
+  workspace.querySelectorAll('.tool-result').forEach((result)=>{if(!result.hasAttribute('aria-live'))result.setAttribute('aria-live','polite');});
   const app=document.createElement('section'); app.className='tool-app';
   const directory=document.createElement('div'); directory.className='tool-launcher';
   const intro=document.createElement('header'); intro.className='launcher-heading';
   intro.innerHTML='<h2>O que você precisa resolver?</h2><p>Escolha uma tarefa para abrir o fluxo correspondente.</p>';
   const search=document.createElement('label'); search.className='launcher-search';
   search.innerHTML='<span aria-hidden="true">⌕</span><input type="search" placeholder="Encontre uma ferramenta" aria-label="Encontre uma ferramenta">';
-  directory.append(intro,search);
+  const emptySearch=document.createElement('p'); emptySearch.className='launcher-empty';emptySearch.setAttribute('role','status');emptySearch.setAttribute('aria-live','polite');emptySearch.textContent='Nenhuma ferramenta encontrada. Tente outro termo.';emptySearch.hidden=true;
+  directory.append(intro,search,emptySearch);
   const sections=new Map();
   for(const group of ['Prospecção','Relacionamento','Receita','Operação']){
     const section=document.createElement('section'); section.className='launcher-group';
@@ -39,6 +41,7 @@
     const query=event.currentTarget.value.trim().toLocaleLowerCase('pt-BR');
     for(const entry of entries) entry.link.hidden=query&&!entry.link.dataset.search.includes(query);
     for(const item of sections.values()) item.section.hidden=![...item.list.children].some((link)=>!link.hidden);
+    emptySearch.hidden=entries.some((entry)=>!entry.link.hidden);
   });
   const focus=document.createElement('section'); focus.className='tool-focus'; focus.hidden=true;
   const flowCopy={
@@ -85,10 +88,10 @@
     const wrap=document.createElement('div'); wrap.className='flow-steps';
     if(anchor)content.insertBefore(wrap,anchor);else content.prepend(wrap);
     const steps=groups.map((group,index)=>{
-      const step=document.createElement('section'); step.className='flow-step'; step.hidden=index>0;
+      const step=document.createElement('section'); step.className='flow-step'; step.hidden=index>0;step.setAttribute('role','group');step.setAttribute('aria-label',`Etapa ${index+1}`);
       const copy=flowCopy[entry.id]?.[index];
       const heading=document.createElement('header'); heading.className='flow-step-heading';
-      const stepTitle=document.createElement('h2'); stepTitle.textContent=copy?.[0]||`Etapa ${String(index+1).padStart(2,'0')}`;
+      const stepTitle=document.createElement('h2');stepTitle.id=`${entry.id}-step-${index+1}-title`;stepTitle.tabIndex=-1;stepTitle.textContent=copy?.[0]||`Etapa ${String(index+1).padStart(2,'0')}`;step.setAttribute('aria-labelledby',stepTitle.id);
       heading.append(stepTitle);
       if(copy?.[1]){const stepDescription=document.createElement('p');stepDescription.textContent=copy[1];heading.append(stepDescription);}
       step.append(heading);
@@ -99,9 +102,9 @@
     fieldset?.remove();
     const nav=document.createElement('nav');nav.className='flow-controls';nav.setAttribute('aria-label','Etapas do fluxo');
     if(steps.length===1)nav.classList.add('is-single-step');
-    const progress=document.createElement('div');progress.className='flow-progress';
+    const progress=document.createElement('div');progress.className='flow-progress';progress.setAttribute('role','status');progress.setAttribute('aria-live','polite');
     const counter=document.createElement('span');counter.className='flow-step-text';
-    const tracks=document.createElement('div');tracks.className='flow-progress-tracks';steps.forEach(()=>tracks.append(document.createElement('i')));
+    const tracks=document.createElement('div');tracks.className='flow-progress-tracks';tracks.setAttribute('aria-hidden','true');steps.forEach(()=>tracks.append(document.createElement('i')));
     progress.append(counter,tracks);
     const buttonsBox=document.createElement('div');buttonsBox.className='flow-step-buttons';
     const prev=document.createElement('button');prev.type='button';prev.className='flow-prev';prev.textContent='Voltar etapa';
@@ -115,14 +118,19 @@
       next.textContent=active===steps.length-2?'Revisar informações →':'Próxima etapa →';
       content.classList.toggle('flow-not-ready',active!==steps.length-1);
     };
-    prev.addEventListener('click',()=>{if(active>0){active--;render();wrap.scrollIntoView({behavior:'smooth',block:'start'});}});
-    next.addEventListener('click',()=>{if(active<steps.length-1){active++;render();wrap.scrollIntoView({behavior:'smooth',block:'start'});}});
+    const moveTo=(index)=>{active=index;render();steps[active].querySelector('h2')?.focus({preventScroll:true});wrap.scrollIntoView({behavior:'smooth',block:'start'});};
+    prev.addEventListener('click',()=>{if(active>0)moveTo(active-1);});
+    next.addEventListener('click',()=>{
+      if(active>=steps.length-1)return;
+      const invalid=[...steps[active].querySelectorAll('input,select,textarea')].find((field)=>!field.checkValidity());
+      if(invalid){invalid.reportValidity();invalid.focus();return;}
+      moveTo(active+1);
+    });
     render();
   }
   entries.forEach(makeFlow);
   function showDirectory(push){
     document.body.classList.remove('focused-tool-page');directory.hidden=false;focus.hidden=true;
-    entries.forEach((item)=>{item.panel.hidden=true;});
     entries.forEach((item)=>{item.panel.hidden=true;});
     if(push)history.pushState({kitDirectory:true},'','/ferramentas/');
     window.scrollTo({top:0,behavior:'smooth'});
@@ -132,7 +140,6 @@
     document.body.classList.add('focused-tool-page');directory.hidden=true;focus.hidden=false;
     label.textContent=entry.group.toLocaleUpperCase('pt-BR')+' · KIT COMERCIAL';
     title.textContent=entry.title;desc.textContent=entry.description;stage.replaceChildren(entry.panel);
-    entries.forEach((item)=>{item.panel.hidden=item!==entry;});
     entries.forEach((item)=>{item.panel.hidden=item!==entry;});
     if(push&&location.pathname!=='/ferramentas/'+entry.slug+'/')history.pushState({kitTool:entry.slug},'','/ferramentas/'+entry.slug+'/');
     window.scrollTo({top:0,behavior:'smooth'});

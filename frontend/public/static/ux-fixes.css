@@ -1,0 +1,53 @@
+/* Shared accessibility and responsive fixes for the focused sales flows. */
+.tools-page [hidden],.account-page [hidden]{display:none!important}
+.tools-page .focus-stage .tool-panel[hidden],.tools-page .tool-focus[hidden],.tools-page .flow-step[hidden]{display:none!important}
+
+.tools-page .launcher-copy small{font-size:12px;line-height:1.5}
+.tools-page .launcher-group-title h3,.tools-page .launcher-group-title span{font-size:11px}
+.tools-page .launcher-search{min-height:48px}
+.tools-page .launcher-search input{min-height:44px;font-size:16px}
+.tools-page .top-nav a{min-height:44px;display:inline-flex;align-items:center;font-size:10px}
+.tools-page .launcher-empty{margin:22px 0;color:#58675c;font-size:14px;line-height:1.6}
+.tools-page .flow-back{min-height:44px;padding:8px 4px;font-size:12px}
+.tools-page .flow-brand{font-size:9px}
+.tools-page .flow-step-text{font-size:11px;letter-spacing:.04em}
+.tools-page .focus-stage .flow-prev,.tools-page .focus-stage .flow-next{min-height:44px;padding:0 17px;font-size:12px}
+.tools-page .focus-stage .tool-content>.tool-button{min-height:46px;font-size:13px}
+.tools-page .focus-stage .tool-fields label,.tools-page .focus-stage .tool-content>label,.tools-page .focus-stage .flow-step>label{font-size:12px}
+.tools-page .focus-stage .tool-help{font-size:12px;line-height:1.65}
+.tools-page .field-hint{font-size:11px;line-height:1.5}
+.tools-page .text-button{min-height:44px;padding:10px 8px;font-size:12px}
+.tools-page .saved-row button{min-width:44px;min-height:44px}
+.tools-page .history-panel>summary,.tools-page .cnpj-history>summary{min-height:44px;display:flex;align-items:center}
+.tools-page .tool-content input,.tools-page .tool-content select,.tools-page .tool-content textarea{min-height:44px}
+.tools-page .focus-stage :focus-visible,.tools-page .launcher-item:focus-visible,.tools-page .flow-back:focus-visible{outline:2px solid #315e42;outline-offset:3px}
+
+.account-tab{min-height:44px;min-width:88px;padding:0 10px 10px;font-size:13px}
+.account-primary,.account-secondary,.account-logout{min-height:46px;font-size:13px}
+.account-form input,.account-card select,.inline-form input{min-height:46px;font-size:16px}
+.account-card .text-button{min-height:44px;padding:10px 8px;font-size:13px}
+.account-nav a,.account-footer a{min-height:44px;display:inline-flex;align-items:center}
+.account-page :focus-visible{outline:2px solid #315e42;outline-offset:3px}
+.account-page button:disabled{opacity:.6;cursor:not-allowed}
+
+.layout .fields input,.layout .fields select,.layout .fields textarea,.layout .item-row input{min-height:46px;font-size:16px}
+.layout .items-heading .text-button{min-height:44px;padding:10px}
+.layout .item-row{grid-template-columns:minmax(0,1fr) 62px 115px 44px}
+.layout .remove-item{width:44px;min-width:44px;height:44px;min-height:44px;display:grid;place-items:center;font-size:22px}
+.layout :focus-visible{outline:2px solid #315e42;outline-offset:3px}
+
+@media(max-width:520px){
+  .tools-page .launcher-copy b{font-size:13px}
+  .tools-page .launcher-copy small{font-size:12px}
+  .tools-page .launcher-group-title h3,.tools-page .launcher-group-title span{font-size:11px}
+  .tools-page .launcher-heading>p,.tools-page .tools-intro>p:last-child,.tools-page .focus-heading>p:last-child{font-size:13px}
+  .tools-page .flow-back{font-size:12px}
+  .tools-page .flow-brand{font-size:8px}
+  .tools-page .focus-stage .tool-fields label,.tools-page .focus-stage .tool-content>label,.tools-page .focus-stage .flow-step>label{font-size:12px}
+  .tools-page .flow-step-text{font-size:11px}
+  .tools-page .focus-stage .flow-prev,.tools-page .focus-stage .flow-next{min-height:46px}
+  .tools-page .focus-stage .tool-content>.tool-button{min-height:48px}
+  .layout .item-row{grid-template-columns:minmax(0,1fr) 54px 100px 44px;gap:5px}
+  .layout .item-row input{font-size:16px}
+  .account-shell{width:min(1070px,calc(100% - 32px))}
+}
