@@ -118,8 +118,9 @@ if (operation) {
   }
 
   function supportedTypes() {
-    if (operation.value === 'docx-to-pdf') return { accept: '.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document', multiple: false };
-    if (operation.value === 'images-to-pdf') return { accept: '.png,.jpg,.jpeg,image/png,image/jpeg', multiple: true };
+    if (operation.value === 'docx-to-pdf' || operation.value.startsWith('docx-to-')) return { accept: '.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document', multiple: false };
+    if (operation.value.startsWith('text-to-')) return { accept: '.txt,.md,.markdown,.html,.htm,.rtf,text/plain,text/markdown,text/html,application/rtf', multiple: false };
+    if (operation.value === 'images-to-pdf') return { accept: '.png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp', multiple: true };
     if (operation.value === 'merge-pdf') return { accept: '.pdf,application/pdf', multiple: true };
     return { accept: '.pdf,application/pdf', multiple: false };
   }
@@ -133,7 +134,7 @@ if (operation) {
     const accepted = supportedTypes();
     fileInput.accept = accepted.accept;
     fileInput.multiple = accepted.multiple;
-    $('doc-drop').firstChild.textContent = operation.value === 'images-to-pdf' ? 'Selecionar imagens JPG ou PNG' : operation.value === 'docx-to-pdf' ? 'Selecionar documento Word (.docx)' : 'Selecionar arquivo(s) PDF';
+    $('doc-drop').firstChild.textContent = operation.value === 'images-to-pdf' ? 'Selecionar imagens JPG, PNG ou WEBP' : operation.value.startsWith('docx-to-') ? 'Selecionar documento Word (.docx)' : operation.value.startsWith('text-to-') ? 'Selecionar TXT, Markdown, HTML ou RTF' : 'Selecionar arquivo(s) PDF';
     if (selectedFiles.length) renderSelectedFiles();
     resetOutput();
     clearResult();
@@ -195,13 +196,14 @@ if (operation) {
     if (totalBytes > MAX_TOTAL_BYTES) throw new Error('O conjunto de arquivos pode ter no máximo 50 MB.');
     const expectsImages = selected === 'images-to-pdf';
     if (expectsImages) {
-      if (selectedFiles.length > 20 || selectedFiles.some((file) => !/\.(?:jpe?g|png)$/i.test(file.name))) throw new Error('Selecione de 1 a 20 imagens JPG ou PNG.');
+      if (selectedFiles.length > 20 || selectedFiles.some((file) => !/\.(?:jpe?g|png|webp)$/i.test(file.name))) throw new Error('Selecione de 1 a 20 imagens JPG, PNG ou WEBP.');
     } else if (selected === 'merge-pdf') {
       if (selectedFiles.length < 2 || selectedFiles.length > 15 || selectedFiles.some((file) => !/\.pdf$/i.test(file.name))) throw new Error('Para unir, selecione de 2 a 15 arquivos PDF.');
     } else {
       if (selectedFiles.length !== 1) throw new Error('Esta operação usa um arquivo por vez.');
-      const valid = selected === 'docx-to-pdf' ? /\.docx$/i.test(selectedFiles[0].name) : /\.pdf$/i.test(selectedFiles[0].name);
-      if (!valid) throw new Error(selected === 'docx-to-pdf' ? 'Selecione um documento .docx.' : 'Selecione um arquivo PDF.');
+      const extension = selectedFiles[0].name.split('.').pop().toLowerCase();
+      const valid = selected.startsWith('docx-to-') ? extension === 'docx' : selected.startsWith('text-to-') ? ['txt', 'md', 'markdown', 'html', 'htm', 'rtf'].includes(extension) : extension === 'pdf';
+      if (!valid) throw new Error(selected.startsWith('docx-to-') ? 'Selecione um documento .docx.' : selected.startsWith('text-to-') ? 'Selecione um arquivo .txt, .md, .html ou .rtf.' : 'Selecione um arquivo PDF.');
     }
     return totalBytes;
   }
@@ -308,13 +310,20 @@ if (operation) {
       let bitmap;
       try { bitmap = await createImageBitmap(file); } catch { throw new Error(`Não foi possível abrir a imagem “${file.name}”. Use um JPG ou PNG válido.`); }
       const pixels = bitmap.width * bitmap.height;
-      bitmap.close();
       if (pixels > MAX_IMAGE_PIXELS) throw new Error(`“${file.name}” é grande demais. Limite: 25 megapixels por imagem.`);
       const bytes = await file.arrayBuffer();
-      const isPng = /\.png$/i.test(file.name);
+      const extension = file.name.split('.').pop().toLowerCase();
       let embedded;
-      try { embedded = isPng ? await output.embedPng(bytes) : await output.embedJpg(bytes); }
-      catch { throw new Error(`“${file.name}” não é uma imagem JPG ou PNG válida.`); }
+      try {
+        if (extension === 'webp') {
+          const canvas = document.createElement('canvas'); canvas.width = bitmap.width; canvas.height = bitmap.height;
+          const context = canvas.getContext('2d'); if (!context) throw new Error('Este navegador não conseguiu preparar a imagem.'); context.drawImage(bitmap, 0, 0);
+          const png = await new Promise((resolve, reject) => canvas.toBlob((value) => value ? resolve(value) : reject(new Error('Falha ao converter WEBP.')), 'image/png'));
+          embedded = await output.embedPng(await png.arrayBuffer()); canvas.width = 0; canvas.height = 0;
+        } else embedded = extension === 'png' ? await output.embedPng(bytes) : await output.embedJpg(bytes);
+      }
+      catch { bitmap.close(); throw new Error(`“${file.name}” não é uma imagem JPG, PNG ou WEBP válida.`); }
+      bitmap.close();
       const width = 595.28, height = 841.89, scale = Math.min((width - 36) / embedded.width, (height - 36) / embedded.height, 1);
       const drawWidth = embedded.width * scale, drawHeight = embedded.height * scale;
       output.addPage([width, height]).drawImage(embedded, { x: (width - drawWidth) / 2, y: (height - drawHeight) / 2, width: drawWidth, height: drawHeight });
@@ -327,6 +336,18 @@ if (operation) {
     const text = pages.map((value, index) => `--- Página ${index + 1} ---\n${value}`).join('\n\n');
     if (!text.replace(/--- Página \d+ ---/g, '').trim()) throw new Error('Este PDF não contém texto selecionável. PDFs digitalizados precisam de OCR, que ainda não está disponível nesta ferramenta.');
     return { blob: new Blob(['\uFEFF', text], { type: 'text/plain;charset=utf-8' }), name: `${basename(file.name)}.txt`, pageCount: pages.length };
+  }
+
+  function htmlEscape(value) { return String(value).replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]); }
+
+  async function makePdfMarkup(file, format) {
+    const pages = await extractPdfText(file);
+    if (!pages.some((page) => page.trim())) throw new Error('Este PDF não contém texto selecionável. PDFs digitalizados precisam de OCR, que ainda não está disponível.');
+    const content = format === 'html'
+      ? `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${htmlEscape(basename(file.name))}</title></head><body><main>${pages.map((page, index) => `<section><h2>Página ${index + 1}</h2>${page.split('\n').map((line) => `<p>${htmlEscape(line)}</p>`).join('')}</section>`).join('\n')}</main></body></html>`
+      : pages.map((page, index) => `## Página ${index + 1}\n\n${page}`).join('\n\n---\n\n');
+    const mime = format === 'html' ? 'text/html;charset=utf-8' : 'text/markdown;charset=utf-8';
+    return { blob: new Blob(['\uFEFF', content], { type: mime }), name: `${basename(file.name)}.${format === 'html' ? 'html' : 'md'}`, pageCount: pages.length };
   }
 
   async function makePdfDocx(file) {
@@ -376,7 +397,70 @@ if (operation) {
     const text = response.value.trim();
     if (!text) throw new Error('Não encontrei texto neste DOCX. Confira o arquivo ou salve uma nova cópia no Word.');
     if (text.length > 1_000_000) throw new Error('O documento tem texto demais para preparar a impressão nesta sessão.');
-    return { printText: text, name: `${basename(file.name)}.pdf`, blob: null };
+    return { printText: text, printNote: 'A impressão usa o texto e os parágrafos recuperados do Word; revise quebras, imagens e formatação avançada antes de salvar.', name: `${basename(file.name)}.pdf`, blob: null };
+  }
+
+  function safeMammothHtml(value) {
+    const source = new DOMParser().parseFromString(value, 'text/html');
+    const allowed = new Set(['P', 'BR', 'STRONG', 'EM', 'U', 'OL', 'UL', 'LI', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'TABLE', 'THEAD', 'TBODY', 'TR', 'TD', 'TH', 'BLOCKQUOTE', 'A']);
+    function clean(node) {
+      if (node.nodeType === Node.TEXT_NODE) return document.createTextNode(node.nodeValue || '');
+      if (node.nodeType !== Node.ELEMENT_NODE || !allowed.has(node.tagName)) { const fragment = document.createDocumentFragment(); for (const child of node.childNodes) fragment.append(clean(child)); return fragment; }
+      const element = document.createElement(node.tagName.toLowerCase());
+      if (node.tagName === 'A') { try { const url = new URL(node.getAttribute('href') || '', location.origin); if (['https:', 'mailto:'].includes(url.protocol)) element.href = url.href; } catch {} }
+      for (const child of node.childNodes) element.append(clean(child));
+      return element;
+    }
+    const wrapper = document.createElement('div'); for (const child of source.body.childNodes) wrapper.append(clean(child));
+    return wrapper.innerHTML;
+  }
+
+  async function makeDocxFormat(file, format) {
+    const mammoth = (await import('mammoth/mammoth.browser.js')).default;
+    if (format === 'text') {
+      const { value } = await mammoth.extractRawText({ arrayBuffer: await file.arrayBuffer() });
+      if (!value.trim()) throw new Error('Não encontrei texto neste DOCX. Confira o arquivo.');
+      return { blob: new Blob(['\uFEFF', value], { type: 'text/plain;charset=utf-8' }), name: `${basename(file.name)}.txt`, pageCount: Math.max(1, value.split('\n\n').length) };
+    }
+    if (format === 'markdown') {
+      const { value } = await mammoth.convertToMarkdown({ arrayBuffer: await file.arrayBuffer() });
+      if (!value.trim()) throw new Error('Não encontrei conteúdo para converter neste DOCX.');
+      return { blob: new Blob(['\uFEFF', value], { type: 'text/markdown;charset=utf-8' }), name: `${basename(file.name)}.md`, pageCount: Math.max(1, value.split('\n\n').length) };
+    }
+    const { value } = await mammoth.convertToHtml({ arrayBuffer: await file.arrayBuffer() });
+    const content = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${htmlEscape(basename(file.name))}</title></head><body><main>${safeMammothHtml(value)}</main></body></html>`;
+    return { blob: new Blob([content], { type: 'text/html;charset=utf-8' }), name: `${basename(file.name)}.html`, pageCount: 1 };
+  }
+
+  async function readTextSource(file) {
+    let value = await file.text();
+    const extension = file.name.split('.').pop().toLowerCase();
+    if (extension === 'html' || extension === 'htm') {
+      const parsed = new DOMParser().parseFromString(value, 'text/html');
+      parsed.querySelectorAll('script,style,template,noscript,svg,iframe,object').forEach((node) => node.remove());
+      value = parsed.body.innerText || parsed.body.textContent || '';
+    } else if (extension === 'rtf') {
+      value = value.replace(/\\'[0-9a-f]{2}/gi, ' ').replace(/\\(?:par|line)\b ?/gi, '\n').replace(/\\[a-z]+-?\d* ?/gi, '').replace(/[{}]/g, '').replace(/\\\\/g, '\\').replace(/\\[{}]/g, (match) => match.slice(1)).replace(/\n{3,}/g, '\n\n');
+    }
+    if (!value.trim()) throw new Error('O arquivo não contém texto para converter.');
+    if (value.length > 1_000_000) throw new Error('O texto ultrapassa o limite de 1 milhão de caracteres.');
+    return { value, extension };
+  }
+
+  async function makeTextFormat(file, format) {
+    const { value, extension } = await readTextSource(file);
+    if (format === 'pdf') return { printText: value, printNote: 'A impressão prepara texto simples. Use “Imprimir ou salvar como PDF” e revise a paginação antes de compartilhar.', name: `${basename(file.name)}.pdf`, blob: null, pageCount: Math.max(1, Math.ceil(value.length / 3000)) };
+    const { Document, Packer, Paragraph, TextRun, HeadingLevel } = await import('docx');
+    const paragraphs = value.split(/\r?\n/).map((line) => {
+      const heading = extension === 'md' || extension === 'markdown' ? line.match(/^(#{1,6})\s+(.+)$/) : null;
+      if (heading) return new Paragraph({ text: heading[2], heading: [HeadingLevel.HEADING_1, HeadingLevel.HEADING_2, HeadingLevel.HEADING_3, HeadingLevel.HEADING_4, HeadingLevel.HEADING_5, HeadingLevel.HEADING_6][heading[1].length - 1] });
+      const bullet = extension === 'md' || extension === 'markdown' ? line.match(/^\s*[-*+]\s+(.+)$/) : null;
+      if (bullet) return new Paragraph({ text: bullet[1], bullet: { level: 0 } });
+      return new Paragraph({ children: [new TextRun(line || ' ')] });
+    });
+    if (!paragraphs.length) paragraphs.push(new Paragraph(' '));
+    const document = new Document({ sections: [{ children: paragraphs }] });
+    return { blob: await Packer.toBlob(document), name: `${basename(file.name)}.docx`, pageCount: Math.max(1, paragraphs.length) };
   }
 
   async function makeOutput() {
@@ -386,8 +470,15 @@ if (operation) {
     if (selected === 'images-to-pdf') return makeImagesPdf(await loadPdfLib());
     if (selected === 'pdf-to-text') return makePdfText(selectedFiles[0]);
     if (selected === 'pdf-to-docx') return makePdfDocx(selectedFiles[0]);
+    if (selected === 'pdf-to-html') return makePdfMarkup(selectedFiles[0], 'html');
+    if (selected === 'pdf-to-markdown') return makePdfMarkup(selectedFiles[0], 'markdown');
     if (selected === 'pdf-to-images') return makePdfImages(selectedFiles[0]);
     if (selected === 'docx-to-pdf') return makeDocxPdfText(selectedFiles[0]);
+    if (selected === 'docx-to-text') return makeDocxFormat(selectedFiles[0], 'text');
+    if (selected === 'docx-to-html') return makeDocxFormat(selectedFiles[0], 'html');
+    if (selected === 'docx-to-markdown') return makeDocxFormat(selectedFiles[0], 'markdown');
+    if (selected === 'text-to-pdf') return makeTextFormat(selectedFiles[0], 'pdf');
+    if (selected === 'text-to-docx') return makeTextFormat(selectedFiles[0], 'docx');
     throw new Error('Escolha uma operação compatível.');
   }
 
@@ -423,7 +514,7 @@ if (operation) {
     printButton.hidden = !output.printText;
     result.className = 'tool-result';
     result.textContent = output.printText
-      ? 'Documento preparado. A versão para PDF usa o texto e os parágrafos do Word; imagens e formatação avançada podem mudar. Abra a versão para imprimir e escolha “Salvar como PDF”.'
+      ? `${output.printNote || 'Documento preparado para impressão.'} Abra a versão para imprimir e escolha “Salvar como PDF”.`
       : `${output.name} está pronto para baixar. O conteúdo foi processado no navegador.`;
   }
 
