@@ -44,12 +44,57 @@ if (status && loadButton && sendButton) {
     return { rows: [...rows.values()], tombstones };
   };
   const clearLegacyData = () => { for (const key of collections) { localStorage.removeItem(`kit:${key}`); localStorage.removeItem(`kit:tombstones:${key}`); } };
-  const postChanges = async (key, diff) => {
-    if (!organizationId || sessionStorage.getItem(syncKey(organizationId)) !== "2") return;
-    try {
-      const response = await fetch("/api/workspace/data", { method: "PUT", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ organizationId, stores: { [key]: { changes: diff.changes, deletedIds: diff.deletedIds } } }) });
+  const encoder = new TextEncoder();
+  async function postStores(stores, force = false) {
+    if (!organizationId || (!force && sessionStorage.getItem(syncKey(organizationId)) !== "2")) return;
+    const maxBytes = 800_000;
+    let batch = {}, bytes = encoder.encode(JSON.stringify({ organizationId, stores: {} })).byteLength, hasRows = false;
+    for (const diff of Object.values(stores)) {
+      const ids = new Set();
+      for (const item of [...(diff.changes || []), ...(diff.deletedIds || [])]) {
+        if (ids.has(item.id)) throw new Error("Um registro aparece ao mesmo tempo como alterado e excluído. Revise a lista local antes de sincronizar.");
+        ids.add(item.id);
+      }
+    }
+    const flush = async () => {
+      if (!Object.keys(batch).length) return;
+      const response = await fetch("/api/workspace/data", { method: "PUT", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ organizationId, stores: batch }) });
       if (!response.ok) throw new Error((await response.text()) || "Falha ao sincronizar com a organização.");
-    } catch (error) { const backupStatus = document.getElementById("backup-status"); if (backupStatus) backupStatus.textContent = `${error.message || "A sincronização falhou."} Seus dados continuam neste navegador; mantenha um backup.`; }
+      batch = {}; bytes = encoder.encode(JSON.stringify({ organizationId, stores: {} })).byteLength; hasRows = false;
+    };
+    try {
+      for (const [key, diff] of Object.entries(stores)) {
+        for (const kind of ["changes", "deletedIds"]) {
+          for (const item of diff[kind] || []) {
+            const encoded = JSON.stringify(item), itemBytes = encoder.encode(encoded).byteLength;
+            if (batch[key]?.[kind].length >= 1000) await flush();
+            if (!batch[key]) {
+              const property = JSON.stringify({ [key]: { changes: [], deletedIds: [] } });
+              bytes += encoder.encode(property.slice(1, -1)).byteLength + (Object.keys(batch).length ? 1 : 0);
+              batch[key] = { changes: [], deletedIds: [] };
+            }
+            const comma = batch[key][kind].length ? 1 : 0;
+            if (bytes + comma + itemBytes > maxBytes && hasRows) {
+              await flush();
+              const property = JSON.stringify({ [key]: { changes: [], deletedIds: [] } });
+              bytes += encoder.encode(property.slice(1, -1)).byteLength;
+              batch[key] = { changes: [], deletedIds: [] };
+            }
+            batch[key][kind].push(item); bytes += comma + itemBytes; hasRows = true;
+          }
+        }
+      }
+      if (!hasRows) batch = Object.fromEntries(Object.keys(stores).map((key) => [key, { changes: [], deletedIds: [] }]));
+      await flush();
+    } catch (error) {
+      const backupStatus = document.getElementById("backup-status");
+      if (backupStatus) backupStatus.textContent = `${error.message || "A sincronização falhou."} Seus dados continuam neste navegador; mantenha um backup.`;
+      throw error;
+    }
+  }
+  const postChanges = async (key, diff) => {
+    try { await postStores({ [key]: { changes: diff.changes || [], deletedIds: diff.deletedIds || [] } }); }
+    catch { /* postStores reports the failure beside the backup controls. */ }
   };
   window.kitSyncSuspended = false;
   window.kitSyncStore = (key, diff) => {
@@ -99,8 +144,8 @@ if (status && loadButton && sendButton) {
     const remote = await fetchOrganizationData();
     if (!remote.initialized) {
       sessionStorage.setItem(syncKey(organizationId), "2");
-      const response = await fetch("/api/workspace/data", { method: "PUT", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ organizationId, stores: Object.fromEntries(collections.map((key) => [key, { changes: getLocal(key).map((record) => ({ id: idOf(record), record, updatedAt: record.updatedAt || new Date().toISOString() })), deletedIds: Object.entries(getTombstones(key)).map(([id, updatedAt]) => ({ id, updatedAt })) }])) }) });
-      if (!response.ok) throw new Error("Não foi possível iniciar a sincronização da organização.");
+      const initialStores = Object.fromEntries(collections.map((key) => [key, { changes: getLocal(key).map((record) => ({ id: idOf(record), record, updatedAt: record.updatedAt || new Date().toISOString() })), deletedIds: Object.entries(getTombstones(key)).map(([id, updatedAt]) => ({ id, updatedAt })) }]));
+      await postStores(initialStores);
       const marker = cacheKey(organizationId);
       if (!sessionStorage.getItem(marker)) { sessionStorage.setItem(marker, "1"); location.reload(); }
       return;
@@ -109,7 +154,7 @@ if (status && loadButton && sendButton) {
     const { changed, pending } = mergeRemote(remote);
     window.kitSyncSuspended = false;
     sessionStorage.setItem(syncKey(organizationId), "2");
-    for (const [key, diff] of Object.entries(pending)) await postChanges(key, diff);
+    if (Object.keys(pending).length) await postStores(pending);
     const marker = cacheKey(organizationId);
     if (changed && !sessionStorage.getItem(marker)) { sessionStorage.setItem(marker, "1"); location.reload(); }
     status.textContent = "Dados desta organização sincronizados neste navegador.";
@@ -124,8 +169,7 @@ if (status && loadButton && sendButton) {
       for (const record of changes) if ((Date.parse(tombstones[record.id] || "") || 0) <= (Date.parse(record.updatedAt) || 0)) delete tombstones[record.id];
       return [key, { changes, deletedIds: Object.entries(tombstones).map(([id, updatedAt]) => ({ id, updatedAt })) }];
     }));
-    const response = await fetch("/api/workspace/data", { method: "PUT", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ organizationId, stores }) });
-    if (!response.ok) throw new Error("Não foi possível enviar os dados locais.");
+    await postStores(stores, true);
     clearLegacyData();
     sessionStorage.setItem(syncKey(organizationId), "2"); sessionStorage.removeItem(cacheKey(organizationId));
     await pullAndMerge();

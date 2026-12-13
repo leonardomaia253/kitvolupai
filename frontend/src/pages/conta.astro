@@ -123,14 +123,19 @@
       sessionStorage.setItem("kit:active-organization", id);
       let org = workspace.organizations.find((item) => item.id === id);
       if (workspace.billingEnabled && ["owner", "admin"].includes(org?.role)) {
-        try {
-          await billingRequest("/api/billing/reconcile", { organizationId: id });
-          const refreshed = await fetch("/api/workspace", { credentials: "same-origin", cache: "no-store" });
-          if (refreshed.ok) {
-            workspace = await refreshed.json();
-            org = workspace.organizations.find((item) => item.id === id);
+        const reconcileKey = `kit:billing-reconciled:${workspace.billingMode}:${id}`;
+        const recentlyReconciled = Date.now() - Number(sessionStorage.getItem(reconcileKey) || 0) < 120_000;
+        if (!recentlyReconciled || new URLSearchParams(location.search).has("billing")) {
+          try {
+            await billingRequest("/api/billing/reconcile", { organizationId: id });
+            sessionStorage.setItem(reconcileKey, String(Date.now()));
+            const refreshed = await fetch("/api/workspace", { credentials: "same-origin", cache: "no-store" });
+            if (refreshed.ok) {
+              workspace = await refreshed.json();
+              org = workspace.organizations.find((item) => item.id === id);
+            }
+          } catch { /* A falha de reconciliação não impede o acesso ao workspace. */ }
           }
-        } catch { /* A falha de reconciliação não impede o acesso ao workspace. */ }
       }
       const subscription = org?.subscription;
       const canManageBilling = ["owner", "admin"].includes(org?.role);

@@ -759,7 +759,7 @@ function renderSharedMaterials(files, query) {
 async function loadSharedMaterials(query = '') {
   const organizationId = activeOrg(); if (!organizationId) { say('materials-share-status', 'Entre na sua conta e selecione uma organização para acessar a biblioteca compartilhada.'); return; }
   say('materials-share-status', 'Carregando biblioteca da organização…');
-  try { const params = new URLSearchParams({ organizationId }); if (query) params.set('q', query); const response = await fetch(`/api/materials?${params}`, { credentials: 'same-origin', cache: 'no-store' }); const data = await response.json(); if (!response.ok) throw new Error(data.error || 'Biblioteca indisponível.'); renderSharedMaterials(data.files || [], query); say('materials-share-status', `${data.files?.length || 0} arquivo(s) na organização. TXT, Markdown e CSV; até 200 mil caracteres indexados por arquivo.`); }
+  try { const params = new URLSearchParams({ organizationId }); if (query) params.set('q', query); const response = await fetch(`/api/materials?${params}`, { credentials: 'same-origin', cache: 'no-store' }); const data = await response.json(); if (!response.ok) throw new Error(data.error || 'Biblioteca indisponível.'); renderSharedMaterials(data.files || [], query); say('materials-share-status', `${data.files?.length || 0} arquivo(s) na organização. Busca indexada; até 100 arquivos compartilhados.`); }
   catch (error) { say('materials-share-status', error.message || 'Não foi possível carregar a biblioteca.'); }
 }
 $('materials-files').addEventListener('change', async (e) => {

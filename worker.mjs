@@ -139,24 +139,42 @@ async function workspaceApi(request, env, url) {
   if (!current?.user?.id) return noStoreJson({ error: "Entre na sua conta para continuar." }, 401);
 
   if (url.pathname === "/api/workspace" && request.method === "GET") {
-    const billingMode = await getBillingMode(env);
+    const [billingMode, organizationQuery, legalAccepted] = await Promise.all([
+      getBillingMode(env),
+      env.APP.prepare("SELECT o.id, o.name, o.slug, m.role FROM organization o JOIN member m ON m.organizationId = o.id WHERE m.userId = ? ORDER BY o.createdAt ASC LIMIT 100").bind(current.user.id).all(),
+      hasCurrentLegalAcceptance(env, current.user.id),
+    ]);
     const devMode = billingMode === "sandbox" ? 1 : 0;
-    const { results = [] } = await env.APP.prepare(
-      "SELECT o.id, o.name, o.slug, m.role FROM organization o JOIN member m ON m.organizationId = o.id WHERE m.userId = ? ORDER BY o.createdAt ASC LIMIT 100",
-    ).bind(current.user.id).all();
-    const organizations = [];
-    for (const org of results) {
-      const subscriptions = await env.APP.prepare(
-        "SELECT plan, status, current_period_start AS currentPeriodStart, period_end AS periodEnd, cancel_at_period_end AS cancelAtPeriodEnd, dev_mode AS devMode FROM abacate_subscription WHERE organization_id = ? AND status IN ('creating','pending','active','past_due') AND (dev_mode = 0 OR (dev_mode = 1 AND ? = 1)) ORDER BY CASE WHEN status IN ('active','past_due') THEN 0 ELSE 1 END, dev_mode ASC, created_at DESC LIMIT 1",
-      ).bind(org.id, devMode).first();
-      const aiUsed = subscriptions?.status === "active" && subscriptions?.currentPeriodStart
-        ? await env.APP.prepare("SELECT COUNT(*) AS used FROM usage_ledger WHERE organization_id = ? AND feature = 'ai' AND dev_mode = ? AND created_at >= ?").bind(org.id, subscriptions.devMode, subscriptions.currentPeriodStart).first()
-        : null;
-      organizations.push({ ...org, subscription: subscriptions || { plan: "free", status: "free" }, aiUsage: { used: Number(aiUsed?.used || 0), limit: 100, remaining: Math.max(0, 100 - Number(aiUsed?.used || 0)) } });
+    const { results = [] } = organizationQuery;
+    const subscriptionByOrg = new Map();
+    if (results.length) {
+      const subscriptions = await env.APP.prepare(`
+        WITH ranked AS (
+          SELECT organization_id, id, plan, status, current_period_start, period_end, cancel_at_period_end, dev_mode, created_at,
+            ROW_NUMBER() OVER (PARTITION BY organization_id ORDER BY CASE WHEN status IN ('active','past_due') THEN 0 ELSE 1 END, dev_mode ASC, created_at DESC) AS position
+          FROM abacate_subscription
+          WHERE organization_id IN (SELECT value FROM json_each(?)) AND status IN ('creating','pending','active','past_due')
+            AND (dev_mode = 0 OR (dev_mode = 1 AND ? = 1))
+        )
+        SELECT s.organization_id, s.plan, s.status, s.current_period_start AS currentPeriodStart,
+          s.period_end AS periodEnd, s.cancel_at_period_end AS cancelAtPeriodEnd, s.dev_mode AS devMode,
+          CASE WHEN s.status = 'active' AND s.current_period_start IS NOT NULL THEN COUNT(u.id) ELSE 0 END AS aiUsed
+        FROM ranked s
+        LEFT JOIN usage_ledger u ON u.organization_id = s.organization_id AND u.feature = 'ai'
+          AND u.dev_mode = s.dev_mode AND u.created_at >= s.current_period_start
+        WHERE s.position = 1
+        GROUP BY s.id
+      `).bind(JSON.stringify(results.map((org) => org.id)), devMode).all();
+      for (const subscription of subscriptions.results || []) subscriptionByOrg.set(subscription.organization_id, subscription);
     }
+    const organizations = results.map((org) => {
+      const subscription = subscriptionByOrg.get(org.id);
+      const used = subscription?.status === "active" ? Number(subscription.aiUsed || 0) : 0;
+      if (subscription) delete subscription.organization_id;
+      return { ...org, subscription: subscription || { plan: "free", status: "free" }, aiUsage: { used, limit: 100, remaining: Math.max(0, 100 - used) } };
+    });
     const billingEnabled = billingConfigured(env, billingMode);
     const platformAdmin = String(current.user.email || "").toLowerCase() === String(env.PLATFORM_ADMIN_EMAIL || "").toLowerCase();
-    const legalAccepted = await hasCurrentLegalAcceptance(env, current.user.id);
     return noStoreJson({ user: { id: current.user.id, name: current.user.name, email: current.user.email }, organizations, billingEnabled, billingMode, platformAdmin, accountEmailEnabled: Boolean(env.EMAIL && env.AUTH_EMAIL_FROM && env.ACCOUNT_EMAIL_ENABLED === "true"), legalAccepted, termsVersion: TERMS_VERSION, privacyVersion: PRIVACY_VERSION });
   }
 
@@ -191,9 +209,10 @@ async function workspaceApi(request, env, url) {
       } catch { return error("Cursor de leitura inválido.", 400); }
     }
     const pageSize = 250;
-    const { results = [] } = await env.APP.prepare(
+    const [recordResult, state] = await Promise.all([env.APP.prepare(
       "SELECT collection, record_id, payload, updated_at, deleted FROM commercial_record WHERE organization_id = ? AND (collection > ? OR (collection = ? AND record_id > ?)) ORDER BY collection, record_id LIMIT ?",
-    ).bind(member.id, cursorCollection, cursorCollection, cursorRecordId, pageSize + 1).all();
+    ).bind(member.id, cursorCollection, cursorCollection, cursorRecordId, pageSize + 1).all(), env.APP.prepare("SELECT initialized FROM workspace_state WHERE organization_id = ?").bind(member.id).first()]);
+    const { results = [] } = recordResult;
     const hasMore = results.length > pageSize;
     const page = hasMore ? results.slice(0, pageSize) : results;
     const stores = Object.fromEntries([...workspaceCollections].map(key => [key, []]));
@@ -201,7 +220,6 @@ async function workspaceApi(request, env, url) {
       if (!workspaceCollections.has(row.collection)) continue;
       try { stores[row.collection].push({ id: row.record_id, record: JSON.parse(row.payload), updatedAt: row.updated_at, deleted: Boolean(row.deleted) }); } catch { /* Ignore a corrupt row without exposing SQL details. */ }
     }
-    const state = await env.APP.prepare("SELECT initialized FROM workspace_state WHERE organization_id = ?").bind(member.id).first();
     const last = page.at(-1);
     const nextCursor = hasMore && last ? btoa(JSON.stringify([last.collection, last.record_id])).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "") : null;
     return noStoreJson({ organizationId: member.id, initialized: Boolean(state?.initialized), stores, nextCursor });
@@ -220,24 +238,24 @@ async function workspaceApi(request, env, url) {
       const serialized = JSON.stringify(item.record);
       if (encoder.encode(serialized).length > 65536) return error("Um registro excede 64 KB.", 413);
       seen.add(id);
-      statements.push(env.APP.prepare(
-        "INSERT INTO commercial_record (organization_id, collection, record_id, user_id, payload, updated_at, deleted) VALUES (?, ?, ?, ?, ?, ?, 0) ON CONFLICT(organization_id, collection, record_id) DO UPDATE SET user_id = excluded.user_id, payload = excluded.payload, updated_at = excluded.updated_at, deleted = 0 WHERE excluded.updated_at >= commercial_record.updated_at",
-      ).bind(member.id, collection, id, current.user.id, serialized, updatedAt));
     }
     for (const item of records.deletedIds) {
       if (!item || Array.isArray(item) || typeof item !== "object" || Object.keys(item).some(key => !["id", "updatedAt"].includes(key))) return error("Há uma exclusão com formato inválido.", 400);
       const id = String(item.id || ""), updatedAt = String(item.updatedAt || "");
       if (!/^[A-Za-z0-9_-]{1,120}$/.test(id) || seen.has(id) || !Number.isFinite(Date.parse(updatedAt))) return error("Cada exclusão precisa ter identificador e data de atualização válidos.", 400);
       seen.add(id);
-      statements.push(env.APP.prepare(
-        "INSERT INTO commercial_record (organization_id, collection, record_id, user_id, payload, updated_at, deleted) VALUES (?, ?, ?, ?, '{}', ?, 1) ON CONFLICT(organization_id, collection, record_id) DO UPDATE SET user_id = excluded.user_id, payload = '{}', updated_at = excluded.updated_at, deleted = 1 WHERE excluded.updated_at >= commercial_record.updated_at",
-      ).bind(member.id, collection, id, current.user.id, updatedAt));
     }
+    if (records.changes.length) statements.push(env.APP.prepare(
+      "INSERT INTO commercial_record (organization_id, collection, record_id, user_id, payload, updated_at, deleted) SELECT ?, ?, json_extract(item.value, '$.id'), ?, json_extract(item.value, '$.record'), json_extract(item.value, '$.updatedAt'), 0 FROM json_each(?) AS item WHERE 1 ON CONFLICT(organization_id, collection, record_id) DO UPDATE SET user_id = excluded.user_id, payload = excluded.payload, updated_at = excluded.updated_at, deleted = 0 WHERE excluded.updated_at >= commercial_record.updated_at",
+    ).bind(member.id, collection, current.user.id, JSON.stringify(records.changes)));
+    if (records.deletedIds.length) statements.push(env.APP.prepare(
+      "INSERT INTO commercial_record (organization_id, collection, record_id, user_id, payload, updated_at, deleted) SELECT ?, ?, json_extract(item.value, '$.id'), ?, '{}', json_extract(item.value, '$.updatedAt'), 1 FROM json_each(?) AS item WHERE 1 ON CONFLICT(organization_id, collection, record_id) DO UPDATE SET user_id = excluded.user_id, payload = '{}', updated_at = excluded.updated_at, deleted = 1 WHERE excluded.updated_at >= commercial_record.updated_at",
+    ).bind(member.id, collection, current.user.id, JSON.stringify(records.deletedIds)));
   }
   statements.push(env.APP.prepare(
     "INSERT INTO workspace_state (organization_id, initialized, updated_at) VALUES (?, 1, ?) ON CONFLICT(organization_id) DO UPDATE SET initialized = 1, updated_at = excluded.updated_at",
   ).bind(member.id, now));
-  for (let index = 0; index < statements.length; index += 100) await env.APP.batch(statements.slice(index, index + 100));
+  await env.APP.batch(statements);
   return noStoreJson({ ok: true, updatedAt: now });
 }
 

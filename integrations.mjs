@@ -211,20 +211,19 @@ export async function materialsApi(request, env, url) {
   const access = await materialAccess(request, env, url); if (access.response) return access.response;
   const { organizationId, user, role } = access;
   if (!path.length && request.method === "GET") {
-    const query = normalizeIndex(url.searchParams.get("q") || "").slice(0, 160), terms = [...new Set(query.split(/\s+/).filter((term) => term.length > 1))].slice(0, 8);
+    const query = normalizeIndex(url.searchParams.get("q") || "").slice(0, 160), terms = [...new Set(query.split(/[^\p{L}\p{N}_-]+/u).filter((term) => term.length > 1 && /[\p{L}\p{N}]/u.test(term)))].slice(0, 8);
     if (query && !terms.length) return fail("A busca precisa ter ao menos dois caracteres.");
-    let sql = "SELECT id, filename, content_type AS contentType, uploaded_at AS uploadedAt, uploaded_by AS uploadedBy, substr(search_text, 1, 8000) AS searchText FROM shared_material WHERE organization_id = ?";
-    const binds = [organizationId];
-    for (const term of terms) {
-      const like = `%${term.replace(/[\\%_]/g, "\\$&")}%`;
-      sql += " AND (search_text LIKE ? ESCAPE '\\' OR normalized_name LIKE ? ESCAPE '\\')"; binds.push(like, like);
+    const columns = "m.id, m.filename, m.content_type AS contentType, m.uploaded_at AS uploadedAt, m.uploaded_by AS uploadedBy";
+    let results;
+    if (terms.length) {
+      const quote = (value) => `"${String(value).replaceAll('"', '""')}"`;
+      const ftsQuery = `organization_id : ${quote(organizationId)} AND (${terms.map(quote).join(" AND ")})`;
+      ({ results = [] } = await env.APP.prepare(`SELECT ${columns}, snippet(shared_material_fts, 2, '', '', '…', 24) AS excerpt FROM shared_material_fts JOIN shared_material m ON m.rowid = shared_material_fts.rowid WHERE shared_material_fts MATCH ? AND m.organization_id = ? ORDER BY m.uploaded_at DESC LIMIT 50`).bind(ftsQuery, organizationId).all());
+    } else {
+      ({ results = [] } = await env.APP.prepare(`SELECT ${columns}, '' AS excerpt FROM shared_material m WHERE m.organization_id = ? ORDER BY m.uploaded_at DESC LIMIT 50`).bind(organizationId).all());
     }
-    sql += " ORDER BY uploaded_at DESC LIMIT 100";
-    const { results = [] } = await env.APP.prepare(sql).bind(...binds).all();
     const files = results.map((row) => {
-      const text = row.searchText || ""; let excerpt = "";
-      if (terms.length) { const index = Math.max(0, terms.map((term) => text.indexOf(term)).filter((n) => n >= 0).sort((a,b)=>a-b)[0] || 0); excerpt = text.slice(Math.max(0,index-100), Math.min(text.length,index+300)); }
-      return { id: row.id, filename: row.filename, contentType: row.contentType, uploadedAt: row.uploadedAt, canDelete: row.uploadedBy === user.id || ["owner","admin"].includes(role.role), excerpt };
+      return { id: row.id, filename: row.filename, contentType: row.contentType, uploadedAt: row.uploadedAt, canDelete: row.uploadedBy === user.id || ["owner","admin"].includes(role.role), excerpt: row.excerpt || "" };
     });
     return json({ files });
   }
@@ -244,7 +243,11 @@ export async function materialsApi(request, env, url) {
     try {
       await env.MATERIALS.put(objectKey, file.stream(), { httpMetadata: { contentType: "application/octet-stream" }, customMetadata: { organizationId, uploadedBy: user.id } });
       await env.APP.prepare("INSERT INTO shared_material (id, organization_id, filename, normalized_name, object_key, content_type, search_text, uploaded_by, uploaded_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(id, organizationId, filename, normalizeIndex(filename), objectKey, file.type || "text/plain", normalizeIndex(text).slice(0, 200000), user.id, now).run();
-    } catch { await env.MATERIALS.delete(objectKey).catch(() => {}); return fail("Não foi possível guardar o arquivo compartilhado.", 503); }
+    } catch (error) {
+      await env.MATERIALS.delete(objectKey).catch(() => {});
+      if (String(error?.message || "").includes("MAX_SHARED_MATERIALS_PER_ORGANIZATION")) return fail("A biblioteca desta organização atingiu o limite de 100 arquivos. Remova arquivos antigos antes de enviar mais.", 409);
+      return fail("Não foi possível guardar o arquivo compartilhado.", 503);
+    }
     return json({ id, filename, uploadedAt: now }, 201);
   }
   if (path.length === 1 && request.method === "GET") {
