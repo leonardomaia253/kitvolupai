@@ -294,9 +294,23 @@ async function pagespeedApi(request, env, url) {
   const target = publicPageUrl(url.searchParams.get("url"));
   const strategy = url.searchParams.get("strategy") || "mobile";
   if (!target || !["mobile", "desktop"].includes(strategy)) return noStoreJson({ code: "invalid_input", error: "Informe uma URL pública HTTP ou HTTPS e escolha mobile ou desktop." }, 400);
+  let paid = false;
   try {
-    if (!await allowDurable(env, request, "pagespeed-hour", 10, 3600000) || !await allowDurable(env, request, "pagespeed-day", 30, 86400000)) {
-      return noStoreJson({ code: "rate_limited", error: "O limite de análises foi atingido. Tente novamente mais tarde." }, 429);
+    if (env.APP && env.AUTH_SECRET) {
+      const session = await currentSession(createAuth(env), request);
+      const organizationId = session?.session?.activeOrganizationId;
+      if (session?.user?.id && organizationId && await organizationMembership(env, organizationId, session.user.id)) {
+        const billingMode = await getBillingMode(env), devMode = billingMode === "sandbox" ? 1 : 0;
+        const subscription = await env.APP.prepare("SELECT id FROM abacate_subscription WHERE organization_id=? AND status='active' AND dev_mode=? AND current_period_start<=? AND period_end>? ORDER BY created_at DESC LIMIT 1")
+          .bind(organizationId, devMode, new Date().toISOString(), new Date().toISOString()).first();
+        paid = Boolean(subscription);
+      }
+    }
+  } catch { /* Billing/session lookup failure must retain the free quota. */ }
+  const hourlyLimit = paid ? 10 : 3, dailyLimit = paid ? 30 : 10;
+  try {
+    if (!await allowDurable(env, request, "pagespeed-hour", hourlyLimit, 3600000) || !await allowDurable(env, request, "pagespeed-day", dailyLimit, 86400000)) {
+      return noStoreJson({ code: "rate_limited", error: paid ? "O limite Pro de análises deste IP foi atingido. Tente novamente quando a janela liberar novas consultas." : "Você atingiu o limite gratuito de 3 análises por hora e 10 por dia neste IP.", upgradeRequired: !paid, planUrl: "/conta/", tier: paid ? "pro" : "free", hourlyLimit, dailyLimit }, 429);
     }
   } catch {
     return noStoreJson({ code: "rate_limit_unavailable", error: "Não foi possível validar o limite de análises agora." }, 503);

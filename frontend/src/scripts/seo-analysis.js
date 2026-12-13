@@ -12,6 +12,18 @@ if (runButton) {
     status.classList.toggle('is-error', isError);
   }
 
+  function showFreeLimit(data) {
+    status.replaceChildren(document.createTextNode(data.error || 'Você atingiu a cota gratuita.'));
+    status.classList.add('is-error');
+    if (data.upgradeRequired) {
+      const link = document.createElement('a');
+      link.href = data.planUrl === '/conta/' ? '/conta/' : '/conta/';
+      link.className = 'seo-upgrade-link';
+      link.textContent = 'Ver plano Pro';
+      status.append(document.createTextNode(' '), link);
+    }
+  }
+
   function publicUrl(value) {
     let url;
     try { url = new URL(value.trim()); } catch { throw new Error('Informe um endereço completo, como https://exemplo.com/pagina.'); }
@@ -144,6 +156,7 @@ if (runButton) {
       endpoint.searchParams.set('strategy', strategyInput.value);
       const response = await fetch(endpoint, { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } });
       const data = await response.json().catch(() => ({}));
+      if (response.status === 429 && data.code === 'rate_limited') { showFreeLimit(data); return; }
       if (!response.ok) throw new Error(data.error || 'Não foi possível analisar esta página agora.');
       render(data);
     } catch (error) {
@@ -158,7 +171,7 @@ if (runButton) {
   clearButton.addEventListener('click', () => {
     urlInput.value = '';
     report.replaceChildren(); report.hidden = true;
-    setStatus('A análise pode levar alguns segundos. Use uma URL pública acessível sem login.');
+    setStatus('Gratuito: 3 análises por hora e 10 por dia por IP. Com assinatura Pro ativa e organização selecionada: até 10 por hora e 30 por dia por IP. Use uma URL pública acessível sem login.');
     urlInput.focus();
   });
 }
