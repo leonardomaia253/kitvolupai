@@ -24,7 +24,7 @@
   const emptySearch=document.createElement('p'); emptySearch.className='launcher-empty';emptySearch.setAttribute('role','status');emptySearch.setAttribute('aria-live','polite');emptySearch.textContent='Nenhuma ferramenta encontrada. Tente outro termo.';emptySearch.hidden=true;
   directory.append(intro,search,emptySearch);
   const sections=new Map();
-  for(const group of ['Prospecção','Relacionamento','Receita','Operação']){
+  for(const group of ['Prospecção','Relacionamento','Receita','Operação','Marketing']){
     const section=document.createElement('section'); section.className='launcher-group';
     const heading=document.createElement('div'); heading.className='launcher-group-title'; heading.innerHTML='<h3>'+group+'</h3><span></span>';
     const list=document.createElement('div'); list.className='launcher-list'; section.append(heading,list); directory.append(section);
@@ -60,6 +60,7 @@
     'tool-calendar':[['Participantes','Defina cliente, contato e responsável.'],['Data e duração','Escolha o horário do convite e o tempo previsto.'],['Pauta e arquivo','Revise os detalhes que irão no convite.']],
     'tool-crm':[['Exportação do CRM','Carregue um CSV exportado para consulta local.'],['Filtros e busca','Escolha quais oportunidades quer revisar.'],['Resultados e retorno','Confira os registros e leve um follow-up para a agenda.']],
     'tool-documents':[['Escolha a operação','Selecione o que quer fazer e informe os intervalos quando for separar páginas.'],['Adicione arquivos compatíveis','Confira os nomes e a ordem dos arquivos antes de processar. Os documentos ficam no seu dispositivo.']],
+    'tool-seo':[['Página e dispositivo','Informe a URL pública e selecione a estratégia de análise.'],['Relatório e plano de ação','Compare a pontuação, os achados técnicos e os próximos ajustes.']],
   };
   const bar=document.createElement('div'); bar.className='flow-topbar';
   bar.innerHTML='<a class="flow-back" href="/ferramentas/"><span aria-hidden="true">←</span> Todas as ferramentas</a><span class="flow-brand"><i>v</i> KIT COMERCIAL · VOLUP AI</span>';
@@ -81,6 +82,7 @@
     const flush=()=>{if(pending.length){groups.push({labels:pending});pending=[];}};
     for(const node of sequence){
       if(node.matches('label')&&!node.classList.contains('file-drop')){
+        if(node.classList.contains('flow-step-break-before'))flush();
         pending.push(node);if(pending.length===3)flush();
       }else{flush();groups.push({node});}
     }

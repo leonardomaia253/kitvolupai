@@ -265,7 +265,7 @@ function bundledAssetResponse(request) {
   let path = decodeURIComponent(url.pathname).replace(/\/+$/, "") || "/";
   if (path === "/") path = "/index.html";
   else if (!path.split("/").at(-1).includes(".")) path += "/index.html";
-  const directToolPages = new Set(["precos-e-descontos","consulta-cnpj","qualificar-leads","limpar-planilha","follow-ups","notas-de-reuniao","mensagens","metas","propostas-paradas","materiais","links-rastreaveis","comissoes","demonstracoes","pipeline-crm","documentos"]);
+  const directToolPages = new Set(["precos-e-descontos","consulta-cnpj","qualificar-leads","limpar-planilha","follow-ups","notas-de-reuniao","mensagens","metas","propostas-paradas","materiais","links-rastreaveis","comissoes","demonstracoes","pipeline-crm","documentos","auditoria-seo"]);
   const parts = url.pathname.split("/").filter(Boolean);
   if (parts.length === 2 && parts[0] === "ferramentas" && directToolPages.has(parts[1])) path = "/ferramentas/index.html";
   const asset = bundledAssets[path];
@@ -275,6 +275,66 @@ function bundledAssetResponse(request) {
   if (path.endsWith(".html")) headers.set("Cache-Control", "public, max-age=300");
   else headers.set("Cache-Control", "public, max-age=3600");
   return new Response(request.method === "HEAD" ? null : bytes, { headers });
+}
+
+function publicPageUrl(value) {
+  if (typeof value !== "string" || value.length > 2048) return null;
+  let target;
+  try { target = new URL(value); } catch { return null; }
+  if (!["https:", "http:"].includes(target.protocol) || target.username || target.password || target.port || target.hostname.includes(":")) return null;
+  const hostname = target.hostname.toLowerCase().replace(/\.$/, "");
+  if (!hostname.includes(".") || /^[\d.]+$/.test(hostname) || /\.(?:localhost|local|internal|test|invalid|example)$/i.test(hostname)) return null;
+  if (!/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i.test(hostname)) return null;
+  target.hash = "";
+  return target;
+}
+
+async function pagespeedApi(request, env, url) {
+  if (request.method !== "GET") return noStoreJson({ code: "method_not_allowed", error: "Método não permitido." }, 405);
+  const target = publicPageUrl(url.searchParams.get("url"));
+  const strategy = url.searchParams.get("strategy") || "mobile";
+  if (!target || !["mobile", "desktop"].includes(strategy)) return noStoreJson({ code: "invalid_input", error: "Informe uma URL pública HTTP ou HTTPS e escolha mobile ou desktop." }, 400);
+  try {
+    if (!await allowDurable(env, request, "pagespeed-hour", 10, 3600000) || !await allowDurable(env, request, "pagespeed-day", 30, 86400000)) {
+      return noStoreJson({ code: "rate_limited", error: "O limite de análises foi atingido. Tente novamente mais tarde." }, 429);
+    }
+  } catch {
+    return noStoreJson({ code: "rate_limit_unavailable", error: "Não foi possível validar o limite de análises agora." }, 503);
+  }
+
+  const endpoint = new URL("https://www.googleapis.com/pagespeedonline/v5/runPagespeed");
+  endpoint.searchParams.set("url", target.href);
+  endpoint.searchParams.set("strategy", strategy);
+  endpoint.searchParams.set("locale", "pt_BR");
+  for (const category of ["SEO", "PERFORMANCE", "ACCESSIBILITY", "BEST_PRACTICES"]) endpoint.searchParams.append("category", category);
+  const apiKey = env.GOOGLE_PAGESPEED_API_KEY || env.PAGESPEED_API_KEY;
+  if (apiKey) endpoint.searchParams.set("key", apiKey);
+
+  try {
+    const response = await fetch(endpoint, { signal: AbortSignal.timeout(45000), redirect: "error", headers: { Accept: "application/json" } });
+    const raw = await response.text();
+    if (raw.length > 8 * 1024 * 1024) return noStoreJson({ code: "response_too_large", error: "O relatório do Google excedeu o tamanho esperado." }, 502);
+    let data;
+    try { data = JSON.parse(raw); } catch { return noStoreJson({ code: "provider_unavailable", error: "O Google retornou uma resposta que não pôde ser lida." }, 502); }
+    if (!response.ok || !data.lighthouseResult) {
+      if (response.status === 429) return noStoreJson({ code: "provider_rate_limited", error: "O serviço do Google atingiu o limite temporário. Aguarde e tente novamente." }, 429);
+      if (response.status === 400) return noStoreJson({ code: "page_unavailable", error: "O Google não conseguiu analisar esta página. Confira se a URL está pública e acessível." }, 422);
+      return noStoreJson({ code: "provider_unavailable", error: "A análise do Google está temporariamente indisponível." }, 502);
+    }
+    const lighthouse = data.lighthouseResult, audits = lighthouse.audits || {};
+    const categories = Object.values(lighthouse.categories || {}).map((category) => ({
+      id: category.id,
+      title: String(category.title || ""),
+      score: Number.isFinite(category.score) ? Math.round(category.score * 100) : null,
+      issues: (category.auditRefs || []).map((ref) => ({ ref, audit: audits[ref.id] })).filter(({ audit }) => audit && (audit.score === null || audit.score < 1))
+        .sort((a, b) => (b.ref.weight || 0) - (a.ref.weight || 0)).slice(0, 20)
+        .map(({ ref, audit }) => ({ id: ref.id, title: String(audit.title || ref.id).slice(0, 180), description: String(audit.description || "").slice(0, 900), score: Number.isFinite(audit.score) ? Math.round(audit.score * 100) : null, displayValue: String(audit.displayValue || "").slice(0, 120), mode: audit.scoreDisplayMode, helpUrl: typeof audit.helpUrl === "string" ? audit.helpUrl.slice(0, 500) : "", weight: Number(ref.weight) || 0 }))
+    }));
+    const finalUrl = publicPageUrl(String(lighthouse.finalDisplayedUrl || target.href))?.href || target.href;
+    return noStoreJson({ requestedUrl: target.href, finalUrl: finalUrl.slice(0, 2048), strategy, fetchTime: lighthouse.fetchTime || data.analysisUTCTimestamp || null, categories, fieldData: data.loadingExperience?.metrics || null, originFieldData: data.originLoadingExperience?.metrics || null });
+  } catch {
+    return noStoreJson({ code: "provider_unavailable", error: "Não foi possível obter a análise. Confira sua conexão e tente novamente." }, 502);
+  }
 }
 
 function enc(value) {
@@ -417,6 +477,7 @@ export default {
       if (url.pathname === "/api/ai/meeting-summary") return await aiFeature(request, env, url, "meeting-summary");
       if (url.pathname === "/api/ai/message-draft") return await aiFeature(request, env, url, "message-draft");
       if (url.pathname === "/api/documents/usage") return await documentUsage(request, env, url);
+      if (url.pathname === "/api/seo/pagespeed") return await pagespeedApi(request, env, url);
       if (url.pathname === "/api/workspace" || url.pathname === "/api/workspace/data") {
         return await workspaceApi(request, env, url);
       }
