@@ -6,6 +6,7 @@ import { aiFeature } from "./ai.mjs";
 import { acceptCurrentLegal, hasCurrentLegalAcceptance, PRIVACY_VERSION, TERMS_VERSION } from "./legal.mjs";
 import { readBoundedBytes, readBoundedText } from "./request-body.mjs";
 import { integrationApi, materialsApi } from "./integrations.mjs";
+import { documentUsage } from "./documents.mjs";
 
 const encoder = new TextEncoder();
 const memory = new Map();
@@ -264,7 +265,7 @@ function bundledAssetResponse(request) {
   let path = decodeURIComponent(url.pathname).replace(/\/+$/, "") || "/";
   if (path === "/") path = "/index.html";
   else if (!path.split("/").at(-1).includes(".")) path += "/index.html";
-  const directToolPages = new Set(["precos-e-descontos","consulta-cnpj","qualificar-leads","limpar-planilha","follow-ups","notas-de-reuniao","mensagens","metas","propostas-paradas","materiais","links-rastreaveis","comissoes","demonstracoes","pipeline-crm"]);
+  const directToolPages = new Set(["precos-e-descontos","consulta-cnpj","qualificar-leads","limpar-planilha","follow-ups","notas-de-reuniao","mensagens","metas","propostas-paradas","materiais","links-rastreaveis","comissoes","demonstracoes","pipeline-crm","documentos"]);
   const parts = url.pathname.split("/").filter(Boolean);
   if (parts.length === 2 && parts[0] === "ferramentas" && directToolPages.has(parts[1])) path = "/ferramentas/index.html";
   const asset = bundledAssets[path];
@@ -415,6 +416,7 @@ export default {
       if (url.pathname === "/api/billing/reconcile" && request.method === "POST") return await reconcileBilling(request, env, url);
       if (url.pathname === "/api/ai/meeting-summary") return await aiFeature(request, env, url, "meeting-summary");
       if (url.pathname === "/api/ai/message-draft") return await aiFeature(request, env, url, "message-draft");
+      if (url.pathname === "/api/documents/usage") return await documentUsage(request, env, url);
       if (url.pathname === "/api/workspace" || url.pathname === "/api/workspace/data") {
         return await workspaceApi(request, env, url);
       }

@@ -1,5 +1,5 @@
 const $ = (id) => document.getElementById(id);
-const say = (id, value) => { $(id).textContent = value; };
+const say = (id, value) => { const target = $(id); if (target) target.textContent = value; };
 const brl = (value) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(value) || 0);
 const activeOrganizationForStorage = () => { try { return sessionStorage.getItem('kit:active-organization') || ''; } catch { return ''; } };
 const localStoreKey = (key, organizationId = activeOrganizationForStorage()) => organizationId ? `kit:org:${organizationId}:${key}` : `kit:${key}`;
@@ -60,7 +60,7 @@ function initToolWorkspace() {
     'tool-discount': 'Receita', 'tool-commission': 'Receita', 'tool-goals': 'Receita', 'tool-stale': 'Receita',
     'tool-cnpj': 'Prospecção', 'tool-lead': 'Prospecção', 'tool-crm': 'Prospecção',
     'tool-followup': 'Relacionamento', 'tool-meeting': 'Relacionamento', 'tool-messages': 'Relacionamento', 'tool-calendar': 'Relacionamento',
-    'tool-csv': 'Operação', 'tool-search': 'Operação', 'tool-short': 'Operação',
+    'tool-csv': 'Operação', 'tool-search': 'Operação', 'tool-short': 'Operação', 'tool-documents': 'Operação',
   };
   const slugs = {
     'tool-discount':'precos-e-descontos','tool-cnpj':'consulta-cnpj','tool-lead':'qualificar-leads',
@@ -68,6 +68,7 @@ function initToolWorkspace() {
     'tool-messages':'mensagens','tool-goals':'metas','tool-stale':'propostas-paradas',
     'tool-search':'materiais','tool-short':'links-rastreaveis','tool-commission':'comissoes',
     'tool-calendar':'demonstracoes','tool-crm':'pipeline-crm',
+    'tool-documents':'documentos',
   };
 
   const shell = document.createElement('section');

@@ -59,6 +59,7 @@
     'tool-commission':[['Vendas e meta','Use valores do mesmo período e política.'],['Taxas da regra','Informe as taxas base e o acelerador aprovados pela empresa.']],
     'tool-calendar':[['Participantes','Defina cliente, contato e responsável.'],['Data e duração','Escolha o horário do convite e o tempo previsto.'],['Pauta e arquivo','Revise os detalhes que irão no convite.']],
     'tool-crm':[['Exportação do CRM','Carregue um CSV exportado para consulta local.'],['Filtros e busca','Escolha quais oportunidades quer revisar.'],['Resultados e retorno','Confira os registros e leve um follow-up para a agenda.']],
+    'tool-documents':[['Escolha a operação','Selecione o que quer fazer e informe os intervalos quando for separar páginas.'],['Adicione arquivos compatíveis','Confira os nomes e a ordem dos arquivos antes de processar. Os documentos ficam no seu dispositivo.']],
   };
   const bar=document.createElement('div'); bar.className='flow-topbar';
   bar.innerHTML='<a class="flow-back" href="/ferramentas/"><span aria-hidden="true">←</span> Todas as ferramentas</a><span class="flow-brand"><i>v</i> KIT COMERCIAL · VOLUP AI</span>';
