@@ -326,8 +326,10 @@ function bundledAssetResponse(request) {
   if (!asset) return new Response("Not Found", { status: 404 });
   const bytes = Uint8Array.from(atob(asset.data), character => character.charCodeAt(0));
   const headers = new Headers({ "Content-Type": asset.contentType });
-  if (path.endsWith(".html")) headers.set("Cache-Control", "public, max-age=300");
-  else headers.set("Cache-Control", "public, max-age=3600");
+  // HTML must revalidate so a deployment immediately serves current asset URLs.
+  // Static assets also revalidate; query-string versions remain the cache-busting key.
+  if (path.endsWith(".html")) headers.set("Cache-Control", "no-store, max-age=0, must-revalidate");
+  else headers.set("Cache-Control", "no-cache, max-age=0, must-revalidate");
   return new Response(request.method === "HEAD" ? null : bytes, { headers });
 }
 
@@ -530,6 +532,14 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     try {
+      if ((request.method === "GET" || request.method === "HEAD") && url.pathname === "/") {
+        const destination = new URL("/ferramentas/", url);
+        destination.search = url.search;
+        return new Response(null, {
+          status: 308,
+          headers: { "Location": destination.toString(), "Cache-Control": "no-store" },
+        });
+      }
       if (url.pathname.startsWith("/api/auth/")) {
         if (!env.APP || !env.AUTH_SECRET) return error("Autenticação ainda não configurada.", 503);
         return createAuth(env).handler(request);

@@ -197,10 +197,9 @@ if (status && loadButton && sendButton) {
   (async () => {
     try {
       const sessionResponse = await fetch("/api/auth/get-session", { credentials: "same-origin", cache: "no-store" });
-      if (!sessionResponse.ok) { status.textContent = "Não foi possível confirmar sua sessão. Atualize a página ou entre novamente em Minha conta."; return; }
+      if (!sessionResponse.ok) { status.textContent = "Não foi possível confirmar sua sessão. Atualize a página e tente novamente."; return; }
       const authSession = await sessionResponse.json();
       if (!authSession?.user?.id) {
-        status.textContent = "Sem conta, seus registros ficam neste navegador. Entre em Minha conta para sincronizar com sua organização.";
         if (sessionStorage.getItem("kit:active-organization")) {
           sessionStorage.removeItem("kit:active-organization");
           location.reload();
@@ -213,7 +212,7 @@ if (status && loadButton && sendButton) {
       if (!workspaceResponse.ok) return;
       const workspace = await workspaceResponse.json();
       if (!workspace.organizations?.length) {
-        status.textContent = "Sua conta não tem organização. Crie uma na página Minha conta para sincronizar os dados.";
+        status.textContent = "Crie uma organização para habilitar a sincronização.";
         sessionStorage.removeItem("kit:active-organization");
         document.documentElement.classList.remove("workspace-auth-pending");
         return;
@@ -233,7 +232,7 @@ if (status && loadButton && sendButton) {
       const syncedHere = sessionStorage.getItem(syncKey(organizationId)) === "2";
       const localExists = hasLocalData();
       if (!syncedHere && localExists) {
-        status.textContent = remote.initialized ? "Escolha se quer carregar os dados compartilhados ou mesclar os deste navegador com a organização." : "Escolha se quer iniciar o espaço compartilhado com os dados deste navegador.";
+        status.textContent = remote.initialized ? "Há dados neste navegador e na organização. Escolha como continuar." : "A organização ainda não tem dados. Você pode iniciar com os deste navegador.";
         loadButton.hidden = !remote.initialized; sendButton.hidden = false;
         return;
       }
