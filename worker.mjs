@@ -525,7 +525,35 @@ function proposalData(form) {
 function proposalHtml(p) {
   const money = value => new Intl.NumberFormat("pt-BR", { style: "currency", currency: p.currency }).format(value);
   const rows = p.items.map(item => `<tr><td>${enc(item.description)}</td><td>${item.quantity}</td><td>${money(item.unitPrice)}</td><td>${money(item.total)}</td></tr>`).join("");
-  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Proposta ${enc(p.number)}</title><link rel="stylesheet" href="/static/style.css?v=2"><link rel="stylesheet" href="/static/volup-brand.css?v=2"></head><body><main class="proposal-document"><header><p>VOLUP AI · PROPOSTA COMERCIAL</p><h1>${enc(p.title)}</h1><p>${enc(p.number)} · Emitida em ${enc(p.date)} · Válida até ${enc(p.validUntil)}</p></header><section><h2>Apresentada para ${enc(p.client)}</h2><p>${enc(p.clientEmail)}</p><p>Por ${enc(p.seller)} · ${enc(p.sellerEmail)}</p>${p.summary ? `<p>${enc(p.summary).replace(/\n/g,"<br>")}</p>` : ""}</section><table><thead><tr><th>Descrição</th><th>Qtd.</th><th>Valor unitário</th><th>Total</th></tr></thead><tbody>${rows}</tbody></table><section class="totals"><p>Subtotal: ${money(p.subtotal)}</p><p>Desconto: ${p.discount}%</p><p>Impostos: ${p.tax}%</p><h2>Total: ${money(p.grandTotal)}</h2></section>${p.terms ? `<section><h2>Condições comerciais</h2><p>${enc(p.terms).replace(/\n/g,"<br>")}</p></section>` : ""}<footer><button onclick="window.print()">Imprimir / Salvar PDF</button><p>Volup AI · Kit Comercial</p></footer></main></body></html>`;
+  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#f7f6f2"><title>Proposta ${enc(p.number)}</title><link rel="stylesheet" href="/static/style.css?v=2"><link rel="stylesheet" href="/static/volup-brand.css?v=3"></head><body class="document-body"><nav class="document-actions no-print" aria-label="Ações da proposta"><a class="back-link" href="/ferramentas/">Kit Comercial · Volup AI</a><button class="print-button" type="button" onclick="window.print()">Imprimir ou salvar PDF</button></nav><main class="proposal-document"><header class="doc-header"><div><p class="doc-kicker">PROPOSTA COMERCIAL · VOLUP AI</p><h1>${enc(p.title)}</h1></div><p class="doc-number">${enc(p.number)}<br><span>Emitida em ${enc(p.date)}<br>Válida até ${enc(p.validUntil)}</span></p></header><div class="accent-rule" aria-hidden="true"></div><section class="parties" aria-label="Partes da proposta"><div><p class="label-small">APRESENTADA PARA</p><h2>${enc(p.client)}</h2><p>${enc(p.clientEmail)}</p></div><div><p class="label-small">PROPOSTA POR</p><h2>${enc(p.seller)}</h2><p>${enc(p.sellerEmail)}</p></div></section>${p.summary ? `<section class="doc-section"><h2>Resumo</h2><p class="doc-copy">${enc(p.summary).replace(/\n/g,"<br>")}</p></section>` : ""}<section class="doc-section"><h2>Itens da proposta</h2><div class="proposal-table-wrap"><table><thead><tr><th scope="col">Descrição</th><th scope="col">Qtd.</th><th scope="col">Valor unitário</th><th scope="col">Total</th></tr></thead><tbody>${rows}</tbody></table></div><div class="totals"><div><span>Subtotal</span><strong>${money(p.subtotal)}</strong></div><div><span>Desconto</span><strong>${p.discount}%</strong></div><div><span>Impostos</span><strong>${p.tax}%</strong></div><div class="grand-total"><span>Total</span><strong>${money(p.grandTotal)}</strong></div></div></section>${p.terms ? `<section class="doc-section"><h2>Condições comerciais</h2><p class="doc-copy">${enc(p.terms).replace(/\n/g,"<br>")}</p></section>` : ""}<footer class="doc-footer"><span>Volup AI · Kit Comercial</span><span>${enc(p.number)}</span></footer></main></body></html>`;
+}
+
+function restoreProposalForm(html, form) {
+  if (!form?.getAll) return html;
+  const first = key => String(form.get(key) ?? "");
+  const attr = value => enc(value);
+  const inputs = ["seller", "client", "seller_email", "client_email", "title", "discount", "tax", "valid_until"];
+  for (const name of inputs) {
+    const pattern = new RegExp(`(<input\\b(?=[^>]*\\bname="${name}")[^>]*)(>)`);
+    html = html.replace(pattern, (_, start, end) => `${start.replace(/\svalue="[^"]*"/, "")} value="${attr(first(name))}"${end}`);
+  }
+  for (const name of ["summary", "terms"]) {
+    const pattern = new RegExp(`(<textarea\\b(?=[^>]*\\bname="${name}")[^>]*>)[\\s\\S]*?(<\\/textarea>)`);
+    html = html.replace(pattern, (_, start, end) => `${start}${enc(first(name))}${end}`);
+  }
+  const currency = first("currency");
+  html = html.replace(/(<select\b(?=[^>]*\bname="currency")[^>]*>[\s\S]*?<option\b[^>]*\bvalue="BRL"[^>]*)(>)/, (_, start, end) => `${start}${currency === "BRL" ? " selected" : ""}${end}`);
+  html = html.replace(/(<select\b(?=[^>]*\bname="currency")[^>]*>[\s\S]*?<option\b[^>]*\bvalue="USD"[^>]*)(>)/, (_, start, end) => `${start}${currency === "USD" ? " selected" : ""}${end}`);
+  html = html.replace(/(<select\b(?=[^>]*\bname="currency")[^>]*>[\s\S]*?<option\b[^>]*\bvalue="EUR"[^>]*)(>)/, (_, start, end) => `${start}${currency === "EUR" ? " selected" : ""}${end}`);
+  const descriptions = form.getAll("item_description").map(String);
+  const quantities = form.getAll("item_quantity").map(String);
+  const prices = form.getAll("item_price").map(String);
+  if (descriptions.length || quantities.length || prices.length) {
+    const count = Math.max(descriptions.length, quantities.length, prices.length, 1);
+    const rows = Array.from({ length: count }, (_, index) => `<div class="item-row"><label>Descrição<input name="item_description" required maxlength="180" placeholder="Serviço ou produto" value="${attr(descriptions[index] ?? "")}"></label><label class="quantity">Qtd.<input name="item_quantity" required type="number" min="1" step="1" value="${attr(quantities[index] ?? "1")}"></label><label class="price">Preço unitário<input name="item_price" required type="number" min="0" step="0.01" placeholder="0,00" value="${attr(prices[index] ?? "")}"></label><button class="remove-item" type="button" aria-label="Remover item" title="Remover item">×</button></div>`).join("");
+    html = html.replace(/<div\s+id="items"\s+class="items">[\s\S]*?<\/div>\s*<\/div>/, `<div id="items" class="items">${rows}</div>`);
+  }
+  return html;
 }
 
 export default {
@@ -533,6 +561,14 @@ export default {
     const url = new URL(request.url);
     try {
       if ((request.method === "GET" || request.method === "HEAD") && url.pathname === "/") {
+        const destination = new URL("/ferramentas/", url);
+        destination.search = url.search;
+        return new Response(null, {
+          status: 308,
+          headers: { "Location": destination.toString(), "Cache-Control": "no-store" },
+        });
+      }
+      if ((request.method === "GET" || request.method === "HEAD") && url.pathname === "/index.html") {
         const destination = new URL("/ferramentas/", url);
         destination.search = url.search;
         return new Response(null, {
@@ -581,16 +617,16 @@ export default {
         const item = await getLink(env, short[1], Boolean(short[2]));
         if (!item) return new Response("Not Found", { status: 404 });
         if (short[2]) return Response.redirect(item.url, 302);
-        return new Response(`<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Abrir link</title><link rel="stylesheet" href="/static/style.css?v=2"><link rel="stylesheet" href="/static/volup-brand.css?v=2"><main><h1>Você está saindo do Kit Comercial</h1><p>O destino é <strong>${enc(new URL(item.url).hostname)}</strong>.</p><p>O link foi criado por um usuário e não é verificado pela Volup AI.</p><a href="/r/${item.code}/open" rel="nofollow noopener noreferrer">Continuar para o destino</a></main></html>`, { headers: headersFor(request, "text/html; charset=utf-8") });
+        return new Response(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#f7f6f2"><title>Abrir link · Kit Comercial</title><link rel="stylesheet" href="/static/style.css?v=2"><link rel="stylesheet" href="/static/volup-brand.css?v=3"></head><body class="document-body"><main class="redirect-layout"><p class="doc-kicker">LINK EXTERNO</p><h1>Você está saindo do Kit Comercial</h1><p>O destino deste link é</p><p class="redirect-url"><strong>${enc(new URL(item.url).hostname)}</strong></p><p class="redirect-disclosure">O link foi criado por um usuário e o destino não é verificado pela Volup AI.</p><a class="redirect-confirm print-button" href="/r/${item.code}/open" rel="nofollow noopener noreferrer">Continuar para o destino</a><a class="redirect-back" href="/ferramentas/">Voltar às ferramentas</a></main></body></html>`, { headers: headersFor(request, "text/html; charset=utf-8") });
       }
       if (url.pathname === "/proposta" && request.method === "POST") {
         if (!safeSameOrigin(request, url)) return error("Origem da requisição inválida.", 403);
         const type = request.headers.get("Content-Type") || "";
         if (!type.startsWith("application/x-www-form-urlencoded") && !type.startsWith("multipart/form-data;")) return error("Formato de formulário inválido.", 415);
+        let form;
         try {
           const bytes = await readBoundedBytes(request, 1048576);
           const raw = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-          let form;
           if (type.startsWith("multipart/form-data;")) {
             const headers = new Headers(request.headers);
             headers.delete("content-length");
@@ -606,7 +642,9 @@ export default {
           const formUrl = new URL("/proposta/", url);
           const asset = env.ASSETS ? await env.ASSETS.fetch(new Request(formUrl)) : bundledAssetResponse(new Request(formUrl));
           const html = await asset.text();
-          const formPage = html.replace("</body>", `<div class="form-error" role="alert">${escaped}</div></body>`);
+          const restored = restoreProposalForm(html, form);
+          const alert = `<div class="form-error" role="alert" tabindex="-1">${escaped}</div>`;
+          const formPage = restored.replace('<div class="form-heading">', `${alert}<div class="form-heading">`);
           return new Response(formPage, { status: 422, headers: headersFor(request, "text/html; charset=utf-8") });
         }
       }

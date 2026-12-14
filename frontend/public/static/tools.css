@@ -281,12 +281,8 @@ html.workspace-auth-pending .tool-grid{display:none}
 .launcher-filter-select:focus,.launcher-search:focus-within{outline:2px solid #55765d;outline-offset:2px}
 .tools-page .launcher-search{width:100%;max-width:none;height:44px;padding:0 12px;border:1px solid #c7d1c5;border-radius:2px;background:#fff}
 .launcher-search input{min-width:0;height:100%;font-size:14px}
-@media(max-width:760px){.tools-page .launcher-controls{grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:8px;margin-bottom:12px}.launcher-filter-select{height:44px;font-size:12px}.launcher-search{min-width:0}.launcher-search input{font-size:16px}}
+@media(max-width:760px){.tools-page .launcher-controls{grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:8px;margin-bottom:12px}.launcher-filter-select{height:44px;font-size:16px}.launcher-search{min-width:0}.launcher-search input{font-size:16px}}
 .gc-poster{isolation:isolate}
-.gc-photo-overlay{position:absolute;z-index:1;inset:0;display:flex;align-items:flex-end;padding:18px;color:#fff;background:linear-gradient(180deg,transparent 45%,rgba(18,30,21,.68));font-size:16px;font-weight:550;line-height:1.3;letter-spacing:-.02em;opacity:0;transition:opacity .18s ease}
-.gc-card:focus-visible .gc-photo-overlay{opacity:1}
-@media(hover:hover) and (pointer:fine){.gc-card:hover .gc-photo-overlay{opacity:1}}
-@media(prefers-reduced-motion:reduce){.gc-photo-overlay{transition:none}}
 @media(max-width:850px){body:not(.focused-tool-page) .topbar{height:auto;min-height:88px;padding:9px 6vw;display:flex;flex-wrap:wrap;align-content:center;row-gap:5px}body:not(.focused-tool-page) .topbar>.brand{flex:0 0 auto}body:not(.focused-tool-page) .top-nav{order:2;flex:0 0 100%;width:100%;justify-content:space-between;gap:8px;overflow-x:auto;scrollbar-width:none}body:not(.focused-tool-page) .top-nav::-webkit-scrollbar{display:none}body:not(.focused-tool-page) .top-nav a{font-size:14px;line-height:1.4}}
 
 /* Dedicated tool experience: lead with the task and keep the form in focus. */

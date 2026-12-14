@@ -72,7 +72,7 @@
   function filterEntries(){const query=searchInput.value.trim().toLocaleLowerCase('pt-BR');visibleEntries=entries.filter((entry)=>(activeGroup==='Todas'||entry.group===activeGroup)&&(!query||(entry.title+' '+entry.description+' '+entry.group).toLocaleLowerCase('pt-BR').includes(query)));activeIndex=0;cards.forEach((card)=>{card.hidden=true;});emptySearch.hidden=visibleEntries.length>0;carousel.hidden=visibleEntries.length===0;renderCards();}
   entries.forEach((entry)=>{
     const card=document.createElement('button');card.type='button';card.className='gc-card';card.setAttribute('aria-roledescription','slide');
-    const poster=document.createElement('span');poster.className='gc-poster';const photo=document.createElement('img');photo.className='gc-photo';photo.src='/static/tool-covers/'+photoFiles[entry.id];photo.alt='';photo.loading='lazy';photo.decoding='async';photo.draggable=false;photo.addEventListener('error',()=>{poster.classList.add('photo-unavailable');},{once:true});entry.image=photo.src;poster.append(photo);const overlay=document.createElement('span');overlay.className='gc-photo-overlay';overlay.textContent=entry.title;overlay.setAttribute('aria-hidden','true');poster.append(overlay);card.append(poster);
+    const poster=document.createElement('span');poster.className='gc-poster';const photo=document.createElement('img');photo.className='gc-photo';photo.src='/static/tool-covers/'+photoFiles[entry.id];photo.alt='';photo.loading='lazy';photo.decoding='async';photo.draggable=false;photo.addEventListener('error',()=>{poster.classList.add('photo-unavailable');},{once:true});entry.image=photo.src;poster.append(photo);card.append(poster);
     card.addEventListener('click',()=>{if(performance.now()<suppressClickUntil)return;const index=visibleEntries.indexOf(entry);if(index<0)return;if(index===activeIndex)openTool(entry,true);else select(index);});
     cards.push(card);carouselStage.append(card);
   });
@@ -105,7 +105,7 @@
     'tool-seo':[['Página e dispositivo','Informe a URL pública e selecione a estratégia de análise.'],['Relatório e plano de ação','Compare a pontuação, os achados técnicos e os próximos ajustes.']],
   };
   const bar=document.createElement('div'); bar.className='flow-topbar';
-  bar.innerHTML='<a class="flow-back" href="/ferramentas/"><span aria-hidden="true">←</span> Todas as ferramentas</a>';
+  bar.innerHTML='<a class="flow-back" href="/ferramentas/">Todas as ferramentas</a>';
   const header=document.createElement('header'); header.className='focus-heading';
   const label=document.createElement('p'); label.className='focus-category';
   const title=document.createElement('h1'); const desc=document.createElement('p'); header.append(label,title,desc);
@@ -160,7 +160,7 @@
       steps.forEach((step,index)=>{step.hidden=active!==index;tracks.children[index].classList.toggle('is-complete',index<=active);});
       counter.textContent='Etapa '+(active+1)+' de '+steps.length;
       prev.hidden=active===0;next.hidden=active===steps.length-1;
-      next.textContent=active===steps.length-2?'Revisar informações →':'Próxima etapa →';
+      next.textContent=active===steps.length-2?'Revisar informações':'Próxima etapa';
       content.classList.toggle('flow-not-ready',active!==steps.length-1);
     };
     const moveTo=(index)=>{active=index;render();steps[active].querySelector('h2')?.focus({preventScroll:true});wrap.scrollIntoView({behavior:'smooth',block:'start'});};
