@@ -3,21 +3,20 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#f7f6f2">
   <meta name="description" content="Entre no Kit Comercial Volup AI para compartilhar e sincronizar seu espaço de trabalho."><meta name="robots" content="noindex,nofollow"><link rel="canonical" href="https://kitvolupai.volup-gerencia.workers.dev/conta/"><title>Sua conta — Kit Comercial Volup AI</title>
-  <link rel="stylesheet" href="/static/style.css?v=2"><link rel="stylesheet" href="/static/volup-brand.css?v=3"><link rel="stylesheet" href="/static/account.css?v=3"><link rel="stylesheet" href="/static/account-danger.css?v=1"><link rel="stylesheet" href="/static/account-legal.css?v=1"><link rel="stylesheet" href="/static/ux-fixes.css?v=4">
+  <link rel="stylesheet" href="/static/style.css?v=2"><link rel="stylesheet" href="/static/volup-brand.css?v=5"><link rel="stylesheet" href="/static/account.css?v=3"><link rel="stylesheet" href="/static/account-danger.css?v=1"><link rel="stylesheet" href="/static/account-legal.css?v=1"><link rel="stylesheet" href="/static/ux-fixes.css?v=4">
   <style>
     .account-page{min-height:100vh;background:var(--canvas);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
     .account-nav{min-height:68px;height:auto;padding:10px clamp(16px,6.5vw,88px);border-color:var(--line)}
     .account-nav a{min-height:44px;color:var(--muted);font-size:15px;font-weight:550}
-    .account-brand{font-size:18px!important;font-weight:650;color:var(--green-dark)!important}
-    .account-shell{width:min(1070px,calc(100% - 40px));gap:clamp(28px,7vw,88px);padding:clamp(32px,6vw,68px) 0}
-    .account-intro .section-label{font-size:12px;letter-spacing:.08em;color:var(--muted)}
-    .account-intro h1{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-weight:600;letter-spacing:-.04em;color:var(--ink)}
-    .account-intro>p:last-child{font-size:16px;line-height:1.7;color:var(--muted)}
+    .account-brand{font-size:18px!important;font-weight:600;color:var(--green-dark)!important}
+    .account-shell{width:min(760px,calc(100% - 40px));min-height:0;grid-template-columns:1fr;gap:20px;padding:clamp(28px,5vw,48px) 0}
+    .account-intro h1{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-size:28px;font-weight:600;line-height:1.2;letter-spacing:-.025em;color:var(--ink);margin:0 0 6px}
+    .account-intro>p{font-size:15px;line-height:1.55;color:var(--muted);margin:0}
     .account-card{background:var(--paper);border:1px solid var(--line);padding:clamp(22px,3vw,34px);box-shadow:none;border-radius:0}
     .account-tabs{border-color:var(--line)}
     .account-tab{font-family:inherit;font-size:14px;color:var(--muted)}
     .account-tab.is-active{color:var(--green);border-color:var(--green)}
-    .account-form h2,#account-home h2{font-family:inherit;font-size:22px;font-weight:600;letter-spacing:-.025em;color:var(--ink)}
+    .account-form h2,#account-home h2{font-family:inherit;font-size:20px;font-weight:600;letter-spacing:-.02em;color:var(--ink)}
     .account-form label,.account-card>section>label,.inline-form label{font-size:14px;color:var(--ink)}
     .account-form input,.account-card select,.inline-form input,.account-danger-zone input{min-height:46px;border-color:var(--line);border-radius:2px;background:var(--paper);color:var(--ink);font-family:inherit;font-size:16px}
     .account-form input:focus,.account-card select:focus,.inline-form input:focus,.account-danger-zone input:focus{outline:2px solid var(--green);outline-offset:2px;border-color:var(--green)}
@@ -45,9 +44,9 @@
     .account-page :focus-visible{outline:2px solid var(--green);outline-offset:3px}
     @media(max-width:760px){
       .account-nav{padding-inline:16px}
-      .account-shell{width:calc(100% - 32px);grid-template-columns:1fr;gap:24px;padding:32px 0}
-      .account-intro h1{font-size:clamp(36px,10vw,44px);letter-spacing:-.04em;margin:12px 0}
-      .account-intro>p:last-child{font-size:15px}
+      .account-shell{width:calc(100% - 32px);grid-template-columns:1fr;gap:18px;padding:24px 0}
+      .account-intro h1{font-size:26px}
+      .account-intro>p{font-size:15px}
       .account-card{padding:22px 18px}
       .inline-form{grid-template-columns:1fr;align-items:stretch}
       .integration-row{align-items:flex-start;flex-wrap:wrap}
@@ -58,15 +57,15 @@
   </style>
 </head>
 <body class="account-page">
-  <header class="account-nav"><a class="account-brand" href="/ferramentas/">Minha conta</a><a href="/ferramentas/">Ferramentas</a></header>
+  <header class="account-nav"><a class="account-brand" href="/ferramentas/">Volup AI</a><a href="/ferramentas/">Ferramentas</a></header>
   <main class="account-shell">
-    <section class="account-intro"><p class="section-label">SEU ESPAÇO DE TRABALHO</p><h1>Seu time.<br>Seus dados.<br>No mesmo lugar.</h1><p>Crie uma conta para guardar contatos, oportunidades, metas e follow-ups da sua organização e acessar esses dados em outros dispositivos.</p></section>
+    <header class="account-intro"><h1>Acesse sua conta</h1><p>Entre para sincronizar os dados comerciais com sua organização.</p></header>
     <section class="account-card" aria-labelledby="account-title">
       <div class="account-tabs" role="tablist"><button type="button" class="account-tab is-active" data-mode="login" role="tab" aria-selected="true">Entrar</button><button type="button" class="account-tab" data-mode="signup" role="tab" aria-selected="false">Criar conta</button></div>
       <div id="account-alert" class="account-alert" role="status" aria-live="polite"></div>
       <section id="account-forms">
         <form id="login-form" class="account-form">
-          <h2 id="account-title">Acesse seu espaço</h2>
+          <h2 id="account-title">Entrar</h2>
           <label>E-mail<input name="email" type="email" autocomplete="username" maxlength="254" required></label>
           <label>Senha<input name="password" type="password" autocomplete="current-password" minlength="12" maxlength="128" required></label>
           <button class="account-primary" type="submit">Entrar</button>

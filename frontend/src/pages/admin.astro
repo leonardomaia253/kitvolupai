@@ -3,16 +3,15 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#f7f6f2">
   <meta name="robots" content="noindex,nofollow"><title>Administração — Kit Comercial</title>
-  <link rel="stylesheet" href="/static/style.css?v=2"><link rel="stylesheet" href="/static/volup-brand.css?v=3">
+  <link rel="stylesheet" href="/static/style.css?v=2"><link rel="stylesheet" href="/static/volup-brand.css?v=5">
   <style>
-    .admin-shell{width:min(100% - 32px,760px);margin:clamp(48px,10vh,100px) auto}.admin-top{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:48px}.admin-top a{color:var(--green);font-weight:600}.admin-card{background:var(--paper);border:1px solid var(--line);padding:clamp(24px,5vw,48px)}.admin-card h1{font-size:clamp(36px,8vw,60px);line-height:1.02;letter-spacing:-.045em;margin:12px 0 20px}.admin-copy{max-width:56ch;color:var(--muted);line-height:1.6}.admin-choice{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:28px 0}.admin-choice button{min-height:48px;border:1px solid var(--green);background:var(--paper);color:var(--ink);font:inherit;font-weight:600;cursor:pointer}.admin-choice button[aria-pressed="true"]{background:var(--green);color:#fff}.admin-choice button:focus-visible,.admin-top a:focus-visible{outline:2px solid var(--green);outline-offset:3px}.admin-auth{display:grid;gap:8px;margin:24px 0}.admin-auth input{width:100%;min-height:48px;border:1px solid var(--line);padding:0 12px;font:inherit}.admin-auth input:focus{outline:2px solid var(--green);outline-offset:2px}.admin-status{min-height:28px;color:var(--ink)}.admin-status[data-error="true"]{color:#a02f23}.admin-help{font-size:14px;color:var(--muted)}@media(max-width:520px){.admin-choice{grid-template-columns:1fr}.admin-top{align-items:flex-start;gap:16px}}
+    .admin-shell{width:min(100% - 32px,680px);margin:24px auto 48px}.admin-top{display:flex;justify-content:space-between;align-items:center;gap:16px;min-height:56px;margin-bottom:18px}.admin-top a{color:var(--green);font-size:15px;font-weight:500;text-decoration:none}.admin-card{background:var(--paper);border:1px solid var(--line);padding:clamp(20px,4vw,32px)}.admin-card h1{font-size:28px;line-height:1.2;font-weight:600;letter-spacing:-.025em;margin:0 0 12px}.admin-copy{max-width:56ch;color:var(--muted);font-size:15px;line-height:1.55}.admin-choice{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:20px 0}.admin-choice button{min-height:48px;border:1px solid var(--line);background:var(--paper);color:var(--ink);font:inherit;font-weight:500;cursor:pointer}.admin-choice button[aria-pressed="true"]{border-color:var(--green);background:var(--green);color:#fff}.admin-choice button:focus-visible,.admin-top a:focus-visible{outline:2px solid var(--green);outline-offset:3px}.admin-auth{display:grid;gap:8px;margin:20px 0}.admin-auth input{width:100%;min-height:48px;border:1px solid var(--line);padding:0 12px;font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}.admin-auth input:focus{outline:2px solid var(--green);outline-offset:2px}.admin-status{min-height:28px;color:var(--ink);font-size:15px}.admin-status[data-error="true"]{color:#a02f23}.admin-help{font-size:14px;color:var(--muted)}@media(max-width:520px){.admin-choice{grid-template-columns:1fr}.admin-top{align-items:center;gap:16px}}
   </style>
 </head>
 <body>
   <main class="admin-shell">
-    <header class="admin-top"><a href="/ferramentas/">VOLUP AI · KIT COMERCIAL</a><a href="/conta/">Minha conta</a></header>
+    <header class="admin-top"><a href="/ferramentas/">Volup AI</a><a href="/conta/">Minha conta</a></header>
     <section class="admin-card">
-      <p class="section-label">ADMINISTRAÇÃO VOLUP</p>
       <h1>Ambiente de cobrança</h1>
       <p class="admin-copy">Escolha qual ambiente da AbacatePay atende todos os workspaces. A alteração é global. O sandbox não processa cobranças reais; produção processa.</p>
       <p id="admin-status" class="admin-status" role="status" aria-live="polite">Verificando sua sessão…</p>
@@ -35,6 +34,7 @@
     const login = document.getElementById("admin-login");
     const token = document.getElementById("admin-token");
     const buttons = { sandbox: document.getElementById("mode-sandbox"), production: document.getElementById("mode-production") };
+    const configured = { sandbox: false, production: false };
     let currentMode = "production";
     function setMode(mode) {
       currentMode = mode;
@@ -48,8 +48,10 @@
         if (!response.ok) throw new Error(data.error || "Não foi possível carregar o painel.");
         setMode(data.mode);
         controls.hidden = false;
-        buttons.sandbox.disabled = !data.sandboxConfigured;
-        buttons.production.disabled = !data.productionConfigured;
+        configured.sandbox = Boolean(data.sandboxConfigured);
+        configured.production = Boolean(data.productionConfigured);
+        buttons.sandbox.disabled = !configured.sandbox;
+        buttons.production.disabled = !configured.production;
         status.textContent = `Modo atual: ${data.mode === "sandbox" ? "sandbox" : "produção"}.`;
       } catch (error) { status.textContent = error.message; status.dataset.error = "true"; }
     }
@@ -59,12 +61,22 @@
       const expected = mode === "production" ? "production" : "sandbox";
       if (!confirm(`Alterar o modo global de cobrança para ${expected}?`)) return;
       status.textContent = "Salvando…";
-      const response = await fetch("/api/admin/billing-mode", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", "X-Platform-Admin-Token": token.value }, body: JSON.stringify({ mode }) });
-      const data = await response.json();
-      if (!response.ok) { status.textContent = data.error || "Não foi possível alterar o modo."; status.dataset.error = "true"; return; }
-      setMode(data.mode);
-      token.value = "";
-      status.textContent = `Modo global alterado para ${data.mode === "sandbox" ? "sandbox" : "produção"}.`;
+      buttons.sandbox.disabled = true;
+      buttons.production.disabled = true;
+      try {
+        const response = await fetch("/api/admin/billing-mode", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", "X-Platform-Admin-Token": token.value }, body: JSON.stringify({ mode }) });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Não foi possível alterar o modo.");
+        setMode(data.mode);
+        token.value = "";
+        status.textContent = `Modo global alterado para ${data.mode === "sandbox" ? "sandbox" : "produção"}.`;
+      } catch {
+        status.textContent = "Não foi possível salvar a alteração. Verifique a conexão e tente novamente.";
+        status.dataset.error = "true";
+      } finally {
+        buttons.sandbox.disabled = !configured.sandbox;
+        buttons.production.disabled = !configured.production;
+      }
     }
     buttons.sandbox.addEventListener("click", () => change("sandbox"));
     buttons.production.addEventListener("click", () => change("production"));

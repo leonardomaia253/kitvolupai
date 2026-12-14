@@ -7,31 +7,25 @@
   <meta name="description" content="Monte uma proposta comercial clara, com escopo, investimento, prazos e condições em um só documento.">
   <title>Volup AI — Gerador de propostas</title>
   <link rel="stylesheet" href="/static/style.css?v=2">
-  <link rel="stylesheet" href="/static/tools.css?v=26">
-  <link rel="stylesheet" href="/static/volup-brand.css?v=3">
+  <link rel="stylesheet" href="/static/tools.css?v=29">
+  <link rel="stylesheet" href="/static/volup-brand.css?v=5">
   <link rel="stylesheet" href="/static/ux-fixes.css?v=4">
 </head>
 <body>
   <header class="topbar"><a class="brand" href="/ferramentas/" aria-label="Volup AI — voltar para todas as ferramentas">Volup AI</a></header>
-  <main class="layout">
-    <section class="intro">
-      <p class="eyebrow">VENDAS, SEM ATRITO</p>
-      <h1>Uma boa proposta<br>abre conversas.</h1>
-      <p class="lead">Organize o escopo, mostre o valor e envie uma proposta profissional em poucos minutos.</p>
-      <div class="steps"><span><b>01</b> Preencha os dados</span><span><b>02</b> Revise o documento</span><span><b>03</b> Imprima ou salve em PDF</span></div>
-      <div class="privacy"><span class="privacy-dot"></span> Seus dados ficam nesta sessão. Nada é enviado para terceiros.</div>
-    </section>
+  <main class="layout proposal-layout">
+    <header class="proposal-title"><h1>Criar proposta comercial</h1><p>Informe as partes, os itens e as condições para gerar um documento pronto para compartilhar.</p></header>
     <section class="form-card">
-      <div class="form-heading"><div><p class="eyebrow">NOVA PROPOSTA</p><h2>Vamos começar</h2></div><span class="required-note">* obrigatório</span></div>
+      <p class="required-note">Campos marcados com * são obrigatórios</p>
       <form action="/proposta" method="post">
-        <div class="section-title"><span>01</span><h3>Quem está envolvido?</h3></div>
+        <div class="section-title"><h3>Partes da proposta</h3></div>
         <div class="fields two-col">
           <label>Empresa proponente *<input name="seller" required maxlength="120" placeholder="Ex.: Volup AI"></label>
           <label>Nome do cliente *<input name="client" required maxlength="120" placeholder="Ex.: Empresa cliente"></label>
           <label>Seu e-mail<input type="email" name="seller_email" maxlength="160" placeholder="voce@empresa.com"></label>
           <label>E-mail do cliente<input type="email" name="client_email" maxlength="160" placeholder="cliente@empresa.com"></label>
         </div>
-        <div class="section-title section-gap"><span>02</span><h3>O que você está propondo?</h3></div>
+        <div class="section-title section-gap"><h3>Escopo e investimento</h3></div>
         <div class="fields">
           <label>Título da proposta *<input name="title" required maxlength="160" placeholder="Ex.: Estratégia de marca e identidade visual"></label>
           <label>Resumo do projeto<textarea name="summary" rows="3" maxlength="2000" placeholder="Contexto, objetivos e resultados esperados..."></textarea></label>
@@ -45,13 +39,13 @@
           <label>Imposto (%)<input name="tax" type="number" min="0" max="100" step="0.01" value="0"></label>
           <label>Moeda<select name="currency"><option value="BRL">BRL — Real</option><option value="USD">USD — Dólar</option><option value="EUR">EUR — Euro</option></select></label>
         </div>
-        <div class="section-title section-gap"><span>03</span><h3>Prazo e condições</h3></div>
+        <div class="section-title section-gap"><h3>Validade e condições</h3></div>
         <div class="fields two-col">
           <label>Válida até *<input name="valid_until" type="date" required></label>
           <label>Condições comerciais<textarea name="terms" rows="2" maxlength="2000" placeholder="Pagamento, prazos, escopo e observações..."></textarea></label>
         </div>
         <button class="submit-button" type="submit">Gerar proposta</button>
-        <p class="form-foot">O documento abre em uma página pronta para imprimir ou salvar como PDF.</p>
+        <p class="form-foot">O documento abre pronto para revisar, imprimir ou salvar em PDF. Os dados são processados para gerar a proposta e não ficam salvos numa conta.</p>
       </form>
     </section>
   </main>

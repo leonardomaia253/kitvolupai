@@ -1,6 +1,7 @@
 :root{--ink:#202b27;--muted:#737d77;--green:#1b5948;--green-dark:#164536;--line:#e4e7e1;--paper:#fff;--canvas:#f7f6f2;--accent:#d9edc7}
 body,button,input,select,textarea{font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
 h1,h2,h3,.brand,.board-brand,.form-heading h2,.section-title h3,.tool-card summary b,.doc-header h1,.doc-section h2,.grand-total strong{font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+.brand,.site-wordmark,.account-brand{font-weight:600}
 .intro h1,.tools-intro h1,.form-heading h2,.doc-header h1,.doc-section h2{font-weight:600;letter-spacing:-.035em}
 *,*::before,*::after{box-shadow:none!important}
 .form-card,.tool-card,.proposal-document{border-radius:0;box-shadow:none}
@@ -23,7 +24,7 @@ h1,h2,h3,.brand,.board-brand,.form-heading h2,.section-title h3,.tool-card summa
 .steps b{color:var(--green)}.privacy-dot{background:var(--green)}
 .brand-logo:hover,.doc-brand:hover{opacity:.86}
 .redirect-layout{display:block;width:min(680px,calc(100% - 40px));margin:clamp(36px,9vh,96px) auto;background:var(--paper);padding:clamp(24px,6vw,56px);border-top:3px solid var(--green)}
-.redirect-layout h1{max-width:16ch;margin:12px 0 24px;font:600 clamp(32px,7vw,52px)/1.08 system-ui,-apple-system,"Segoe UI",sans-serif;letter-spacing:-.04em}
+.redirect-layout h1{max-width:24ch;margin:8px 0 18px;font:600 clamp(26px,3vw,32px)/1.2 system-ui,-apple-system,"Segoe UI",sans-serif;letter-spacing:-.025em}
 .redirect-layout>p{color:var(--muted)}
 .redirect-url{padding:14px 0;border-block:1px solid var(--line);color:var(--ink)!important;font-size:18px}
 .redirect-url{overflow-wrap:anywhere}
@@ -43,17 +44,41 @@ h1,h2,h3,.brand,.board-brand,.form-heading h2,.section-title h3,.tool-card summa
 .proposal-document .grand-total strong{color:var(--green)}
 .proposal-document .doc-footer{font-size:12px}
 .proposal-document h1,.proposal-document h2,.proposal-document p,.proposal-document strong,.proposal-document td{overflow-wrap:anywhere}
+.proposal-document .doc-header h1{font-size:28px;line-height:1.25;letter-spacing:-.02em}
+.proposal-document .doc-kicker,.proposal-document .label-small{font-size:12px;letter-spacing:.02em;font-weight:500}
+.proposal-document .doc-number{font-size:14px;font-weight:500}
+.proposal-document .doc-number span{font-size:13px}
+.proposal-document .parties h2{font-size:18px;font-weight:600}
+.proposal-document .parties p:not(.label-small),.proposal-document .doc-copy{font-size:15px;line-height:1.6;color:var(--ink)}
+.proposal-document .doc-section h2{font-size:19px;font-weight:600;letter-spacing:-.01em}
+.proposal-document .proposal-table-wrap table{font-size:14px}
+.proposal-document .proposal-table-wrap th{font-size:13px}
+.proposal-document .totals>div{font-size:14px}
+.proposal-document .totals .grand-total{font-size:16px}
+.proposal-document .grand-total strong{font-size:20px}
+.proposal-document .doc-footer{font-size:13px}
 .top-nav{display:flex;align-items:center;gap:clamp(14px,3vw,32px)}
 .top-nav a{min-height:44px;display:inline-flex;align-items:center;color:var(--muted);font-size:15px;text-decoration:none}
 .top-nav a:hover{color:var(--green)}
+.proposal-layout{display:block;width:min(860px,calc(100% - 32px));margin:24px auto 40px}
+.proposal-title{margin:0 0 18px}
+.proposal-title h1{margin:0 0 6px;color:var(--ink);font:600 28px/1.2 system-ui,-apple-system,"Segoe UI",sans-serif;letter-spacing:-.025em}
+.proposal-title p{margin:0;color:var(--muted);font-size:15px;line-height:1.5}
+.proposal-layout .form-card{padding:22px clamp(16px,3vw,28px)}
+.proposal-layout .required-note{margin:0 0 16px;color:var(--muted);font-size:14px;font-weight:400;letter-spacing:0}
+.proposal-layout .section-title{margin-bottom:12px}
+.proposal-layout .section-title>span{display:none}
+.proposal-layout .section-title h3{font:600 18px/1.3 system-ui,-apple-system,"Segoe UI",sans-serif;letter-spacing:-.01em}
+.proposal-layout .section-gap{margin-top:22px}
 .fields label,.item-row label{font-size:14px;color:var(--ink)}
 .fields input,.fields textarea,.fields select,.item-row input{font-size:16px}
 .section-title h3,.items-heading{font-size:16px}
 .text-button{font-size:14px;min-height:44px}
 .submit-button,.print-button{font-size:15px;min-height:48px}
-.form-foot,.required-note{font-size:12px}
+.form-foot{font-size:13px}.required-note{font-size:12px}
 .footer{font-size:13px;gap:12px 24px}
 .form-error{margin:0 0 20px;padding:14px 16px;border-left:3px solid #a44437;background:#fff1ed;color:#763729;font-size:15px;line-height:1.55}
 @media(max-width:420px){.brand-logo,.logo-window{width:136px}.logo-window img{width:136px;height:39px}}
 @media(max-width:600px){.document-actions{height:auto;min-height:64px;padding:10px 20px;gap:12px}.back-link{font-size:14px}.proposal-document{width:100%;min-height:0;padding:28px 20px}.doc-header{flex-direction:column;gap:16px}.doc-number{text-align:left;white-space:normal}.parties{grid-template-columns:1fr;gap:20px;padding:18px}.proposal-table-wrap table{font-size:13px}.proposal-table-wrap th,.proposal-table-wrap td{padding:10px 8px}.totals{max-width:100%}.topbar{min-height:64px;height:auto;padding:10px 20px;gap:14px;flex-wrap:wrap}.top-nav{width:100%;flex-wrap:wrap;gap:0 18px}.top-nav a{font-size:15px}.item-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 44px;gap:10px}.item-row label:first-child{grid-column:1/-1}.remove-item{grid-column:3;grid-row:2;width:44px;height:48px}.fields input,.fields textarea,.fields select,.item-row input{min-height:48px}.form-card{padding:24px 18px}}
+@media(max-width:600px){.proposal-layout{margin:18px auto 32px}.proposal-title h1{font-size:26px}.proposal-title p{font-size:15px}.proposal-layout .form-card{padding:18px 14px}}
 @media print{.doc-brand img{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
