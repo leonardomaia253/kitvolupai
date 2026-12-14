@@ -63,13 +63,13 @@
     'tool-csv':[['Escolha e revise o arquivo','Confira os registros separados antes de baixar os CSVs.']],
     'tool-followup':[['Oportunidade','Informe contato, empresa, etapa e valor estimado se conhecer.'],['Contato e retorno','A agenda sinaliza falta de retorno com base no último contato.'],['Próxima ação','Registre a ação combinada e quando ela deve acontecer.']],
     'tool-meeting':[['Notas da conversa','Use os rótulos de ação, decisão e risco para separar os pontos.']],
-    'tool-messages':[['Canal, objetivo e destinatário','Escolha o canal e defina para quem a mensagem será escrita.'],['Contexto e próximo passo','Use o contexto real da conversa para criar uma mensagem útil.'],['Revisão do rascunho','Escolha o modelo local ou adapte com IA Pro; revise antes de enviar.']],
+    'tool-messages':[['Canal, objetivo e destinatário','Escolha o canal e defina para quem a mensagem será escrita.'],['Contexto e próximo passo','Use o contexto real da conversa para criar uma mensagem útil. Revise o rascunho antes de enviar.']],
     'tool-goals':[['Meta e realizado','Informe os valores do mesmo time e período.'],['Pipeline e conversão','A projeção usa a taxa que você informar.'],['Período de análise','Defina as datas usadas para calcular o ritmo.']],
     'tool-search':[['Arquivos para consulta','Selecione arquivos locais ou use a biblioteca da organização.'],['Pesquisar nos materiais','Digite palavras ou frases para localizar conteúdo nos arquivos selecionados.']],
     'tool-short':[['Destino e identificação','Informe o endereço e os marcadores da campanha.'],['Gerar e acompanhar','Revise o destino com UTM antes de criar o link.']],
     'tool-commission':[['Vendas e meta','Use valores do mesmo período e política.'],['Taxas da regra','Informe as taxas base e o acelerador aprovados pela empresa.']],
     'tool-calendar':[['Participantes','Defina cliente, contato e responsável.'],['Data e duração','Escolha o horário do convite e o tempo previsto.'],['Pauta e arquivo','Revise os detalhes que irão no convite.']],
-    'tool-crm':[['Fonte dos negócios','Conecte um CRM ou carregue uma exportação de oportunidades. O CSV de contatos fica na ferramenta de limpeza.'],['Filtros e busca','Revise o pipeline pela etapa, responsável, prazo e valor.'],['Acompanhamento','Adicione negócios à agenda unificada do Kit; a conexão externa continua somente leitura.']],
+    'tool-crm':[['Conexão do CRM','Escolha o CRM conectado. A conexão é somente leitura.'],['Exportação de oportunidades','Ou carregue um CSV exportado do CRM. O CSV de contatos fica na ferramenta de limpeza.'],['Filtros do pipeline','Escolha quais negócios revisar, por responsável e etapa.'],['Buscar e registrar próximo passo','Encontre um negócio e adicione o acompanhamento à agenda unificada do Kit.']],
     'tool-documents':[['Escolha a operação','Selecione o que quer fazer e informe os intervalos quando for separar páginas.'],['Adicione arquivos compatíveis','Confira os nomes e a ordem dos arquivos antes de processar. Os documentos ficam no seu dispositivo.']],
     'tool-seo':[['Página e dispositivo','Informe a URL pública e selecione a estratégia de análise.'],['Relatório e plano de ação','Compare a pontuação, os achados técnicos e os próximos ajustes.']],
   };
@@ -82,17 +82,18 @@
   focus.append(bar,header,stage); app.append(directory,focus); workspace.replaceWith(app);
   function makeFlow(entry){
     const content=entry.content; if(!content||content.dataset.flowReady)return; content.dataset.flowReady='true';
-    const anchor=content.querySelector(':scope > .tool-fields,:scope > label,:scope > .file-drop,:scope > .material-search,:scope > .cnpj-search-form');
+    const anchor=content.querySelector(':scope > .crm-provider-actions,:scope > .tool-fields,:scope > label,:scope > .file-drop,:scope > .material-search,:scope > .cnpj-search-form');
     const fieldset=content.querySelector(':scope > .tool-fields');
     const sequence=[];
     for(const node of [...content.children]){
       if(node.matches('.tool-fields'))sequence.push(...[...node.children].filter((child)=>child.matches('label')));
-      else if(node.matches('label,.file-drop,.material-search,.cnpj-search-form'))sequence.push(node);
+      else if(node.matches('.crm-provider-actions,label,.file-drop,.material-search,.cnpj-search-form'))sequence.push(node);
     }
     const groups=[];let pending=[];
     const flush=()=>{if(pending.length){groups.push({labels:pending});pending=[];}};
     for(const node of sequence){
-      if(node.matches('label')&&!node.classList.contains('file-drop')){
+      if(node.matches('.crm-provider-actions')){flush();groups.push({node});}
+      else if(node.matches('label')&&!node.classList.contains('file-drop')){
         if(node.classList.contains('flow-step-break-before'))flush();
         pending.push(node);if(pending.length===3)flush();
       }else{flush();groups.push({node});}
