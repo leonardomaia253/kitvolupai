@@ -157,6 +157,10 @@ if (runButton) {
       const response = await fetch(endpoint, { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } });
       const data = await response.json().catch(() => ({}));
       if (response.status === 429 && data.code === 'rate_limited') { showFreeLimit(data); return; }
+      if (data.code === 'provider_rate_limited') {
+        setStatus(data.error || 'O Google PageSpeed está limitando análises temporariamente. Tente novamente mais tarde.', true);
+        return;
+      }
       if (!response.ok) throw new Error(data.error || 'Não foi possível analisar esta página agora.');
       render(data);
     } catch (error) {

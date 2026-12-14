@@ -103,8 +103,8 @@ function error(message, status) {
   return new Response(message, { status, headers: { "Content-Type": "text/plain; charset=utf-8" } });
 }
 
-function noStoreJson(data, status = 200) {
-  return json(data, status, { "Cache-Control": "no-store", "Vary": "Cookie" });
+function noStoreJson(data, status = 200, headers = {}) {
+  return json(data, status, { "Cache-Control": "no-store", "Vary": "Cookie", ...headers });
 }
 
 async function currentSession(auth, request) {
@@ -350,6 +350,10 @@ async function pagespeedApi(request, env, url) {
   const target = publicPageUrl(url.searchParams.get("url"));
   const strategy = url.searchParams.get("strategy") || "mobile";
   if (!target || !["mobile", "desktop"].includes(strategy)) return noStoreJson({ code: "invalid_input", error: "Informe uma URL pública HTTP ou HTTPS e escolha mobile ou desktop." }, 400);
+  const cache = caches.default;
+  const cacheDigest = new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(`${target.href}\n${strategy}`)));
+  const cacheId = [...cacheDigest].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  const cacheKey = new Request(`${url.origin}/__internal/pagespeed-cache/${cacheId}`);
   let paid = false;
   try {
     if (env.APP && env.AUTH_SECRET) {
@@ -372,6 +376,11 @@ async function pagespeedApi(request, env, url) {
     return noStoreJson({ code: "rate_limit_unavailable", error: "Não foi possível validar o limite de análises agora." }, 503);
   }
 
+  try {
+    const cached = await cache.match(cacheKey);
+    if (cached) return noStoreJson(await cached.json());
+  } catch { /* Cache failures must not prevent a fresh PageSpeed analysis. */ }
+
   const endpoint = new URL("https://www.googleapis.com/pagespeedonline/v5/runPagespeed");
   endpoint.searchParams.set("url", target.href);
   endpoint.searchParams.set("strategy", strategy);
@@ -387,7 +396,11 @@ async function pagespeedApi(request, env, url) {
     let data;
     try { data = JSON.parse(raw); } catch { return noStoreJson({ code: "provider_unavailable", error: "O Google retornou uma resposta que não pôde ser lida." }, 502); }
     if (!response.ok || !data.lighthouseResult) {
-      if (response.status === 429) return noStoreJson({ code: "provider_rate_limited", error: "O serviço do Google atingiu o limite temporário. Aguarde e tente novamente." }, 429);
+      if (response.status === 429) {
+        const retryAfter = response.headers.get("Retry-After");
+        const headers = retryAfter && /^\d{1,5}$/.test(retryAfter) ? { "Retry-After": retryAfter } : {};
+        return noStoreJson({ code: "provider_rate_limited", error: "O Google PageSpeed limitou temporariamente as análises. O limite local do Kit não foi atingido. Tente novamente mais tarde." }, 503, headers);
+      }
       if (response.status === 400) return noStoreJson({ code: "page_unavailable", error: "O Google não conseguiu analisar esta página. Confira se a URL está pública e acessível." }, 422);
       return noStoreJson({ code: "provider_unavailable", error: "A análise do Google está temporariamente indisponível." }, 502);
     }
@@ -401,7 +414,11 @@ async function pagespeedApi(request, env, url) {
         .map(({ ref, audit }) => ({ id: ref.id, title: String(audit.title || ref.id).slice(0, 180), description: String(audit.description || "").slice(0, 900), score: Number.isFinite(audit.score) ? Math.round(audit.score * 100) : null, displayValue: String(audit.displayValue || "").slice(0, 120), mode: audit.scoreDisplayMode, helpUrl: typeof audit.helpUrl === "string" ? audit.helpUrl.slice(0, 500) : "", weight: Number(ref.weight) || 0 }))
     }));
     const finalUrl = publicPageUrl(String(lighthouse.finalDisplayedUrl || target.href))?.href || target.href;
-    return noStoreJson({ requestedUrl: target.href, finalUrl: finalUrl.slice(0, 2048), strategy, fetchTime: lighthouse.fetchTime || data.analysisUTCTimestamp || null, categories, fieldData: data.loadingExperience?.metrics || null, originFieldData: data.originLoadingExperience?.metrics || null });
+    const result = { requestedUrl: target.href, finalUrl: finalUrl.slice(0, 2048), strategy, fetchTime: lighthouse.fetchTime || data.analysisUTCTimestamp || null, categories, fieldData: data.loadingExperience?.metrics || null, originFieldData: data.originLoadingExperience?.metrics || null };
+    try {
+      await cache.put(cacheKey, new Response(JSON.stringify(result), { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=3600" } }));
+    } catch { /* Cache is an optimization; return the successful report regardless. */ }
+    return noStoreJson(result);
   } catch {
     return noStoreJson({ code: "provider_unavailable", error: "Não foi possível obter a análise. Confira sua conexão e tente novamente." }, 502);
   }
