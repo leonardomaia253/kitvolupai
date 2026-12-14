@@ -20,9 +20,17 @@ function clientKey(request) {
   return request.headers.get("CF-Connecting-IP") || "unknown";
 }
 
-function allow(request, key, max, windowMs) {
+function seoBrowser(request) {
+  const value = request.headers.get("Cookie")?.split(";").map((part) => part.trim()).find((part) => part.startsWith("kit_seo_client="))?.slice("kit_seo_client=".length);
+  if (value && /^[A-Za-z0-9_-]{32}$/.test(value)) return { id: value, cookie: null };
+  const bytes = crypto.getRandomValues(new Uint8Array(24));
+  const id = btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return { id, cookie: `kit_seo_client=${id}; Path=/api/seo/; Max-Age=31536000; HttpOnly; Secure; SameSite=Lax` };
+}
+
+function allow(request, key, max, windowMs, subject = clientKey(request)) {
   const now = Date.now();
-  const id = `${key}:${clientKey(request)}`;
+  const id = `${key}:${subject}`;
   const kept = (windows.get(id) || []).filter(at => now - at < windowMs);
   if (kept.length >= max) return false;
   kept.push(now);
@@ -30,9 +38,9 @@ function allow(request, key, max, windowMs) {
   return true;
 }
 
-async function allowDurable(env, request, key, max, windowMs) {
-  if (!env.LINKS) return allow(request, key, max, windowMs);
-  const now = Date.now(), id = `${key}:${clientKey(request)}`;
+async function allowDurable(env, request, key, max, windowMs, subject = clientKey(request)) {
+  if (!env.LINKS) return allow(request, key, max, windowMs, subject);
+  const now = Date.now(), id = `${key}:${subject}`;
   const row = await env.LINKS.prepare(
     "INSERT INTO durable_rate_limits (key, window_start, hits) VALUES (?, ?, 1) ON CONFLICT(key) DO UPDATE SET hits = CASE WHEN excluded.window_start - durable_rate_limits.window_start >= ? THEN 1 ELSE MIN(durable_rate_limits.hits + 1, ?) END, window_start = CASE WHEN excluded.window_start - durable_rate_limits.window_start >= ? THEN excluded.window_start ELSE durable_rate_limits.window_start END RETURNING hits",
   ).bind(id, now, windowMs, max + 1, windowMs).first();
@@ -350,6 +358,8 @@ async function pagespeedApi(request, env, url) {
   const target = publicPageUrl(url.searchParams.get("url"));
   const strategy = url.searchParams.get("strategy") || "mobile";
   if (!target || !["mobile", "desktop"].includes(strategy)) return noStoreJson({ code: "invalid_input", error: "Informe uma URL pública HTTP ou HTTPS e escolha mobile ou desktop." }, 400);
+  const browser = seoBrowser(request);
+  const reply = (data, status = 200, headers = {}) => noStoreJson(data, status, { ...(browser.cookie ? { "Set-Cookie": browser.cookie } : {}), ...headers });
   const cache = caches.default;
   const cacheDigest = new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(`${target.href}\n${strategy}`)));
   const cacheId = [...cacheDigest].map((byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -367,18 +377,23 @@ async function pagespeedApi(request, env, url) {
       }
     }
   } catch { /* Billing/session lookup failure must retain the free quota. */ }
+  const browserDigest = new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(browser.id)));
+  const browserKey = [...browserDigest.slice(0, 16)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
   const hourlyLimit = paid ? 10 : 3, dailyLimit = paid ? 30 : 10;
   try {
-    if (!await allowDurable(env, request, "pagespeed-hour", hourlyLimit, 3600000) || !await allowDurable(env, request, "pagespeed-day", dailyLimit, 86400000)) {
-      return noStoreJson({ code: "rate_limited", error: paid ? "O limite Pro de análises deste IP foi atingido. Tente novamente quando a janela liberar novas consultas." : "Você atingiu o limite gratuito de 3 análises por hora e 10 por dia neste IP.", upgradeRequired: !paid, planUrl: "/conta/", tier: paid ? "pro" : "free", hourlyLimit, dailyLimit }, 429);
+    if (!await allowDurable(env, request, "pagespeed-ip-hour", 60, 3600000) || !await allowDurable(env, request, "pagespeed-ip-day", 300, 86400000)) {
+      return reply({ code: "network_rate_limited", error: "Esta rede atingiu o limite temporário de análises. Aguarde antes de tentar novamente." }, 429, { "Retry-After": "3600" });
+    }
+    if (!await allowDurable(env, request, "pagespeed-browser-hour", hourlyLimit, 3600000, browserKey) || !await allowDurable(env, request, "pagespeed-browser-day", dailyLimit, 86400000, browserKey)) {
+      return reply({ code: "rate_limited", error: paid ? "Este navegador atingiu o limite Pro de análises. Tente novamente quando a janela liberar novas consultas." : "Este navegador atingiu o limite gratuito de 3 análises por hora e 10 por dia. O limite é individual para este navegador, mesmo em redes compartilhadas.", upgradeRequired: !paid, planUrl: "/conta/", tier: paid ? "pro" : "free", hourlyLimit, dailyLimit }, 429);
     }
   } catch {
-    return noStoreJson({ code: "rate_limit_unavailable", error: "Não foi possível validar o limite de análises agora." }, 503);
+    return reply({ code: "rate_limit_unavailable", error: "Não foi possível validar o limite de análises agora." }, 503);
   }
 
   try {
     const cached = await cache.match(cacheKey);
-    if (cached) return noStoreJson(await cached.json());
+    if (cached) return reply(await cached.json());
   } catch { /* Cache failures must not prevent a fresh PageSpeed analysis. */ }
 
   const endpoint = new URL("https://www.googleapis.com/pagespeedonline/v5/runPagespeed");
@@ -392,17 +407,17 @@ async function pagespeedApi(request, env, url) {
   try {
     const response = await fetch(endpoint, { signal: AbortSignal.timeout(45000), redirect: "error", headers: { Accept: "application/json" } });
     const raw = await response.text();
-    if (raw.length > 8 * 1024 * 1024) return noStoreJson({ code: "response_too_large", error: "O relatório do Google excedeu o tamanho esperado." }, 502);
+    if (raw.length > 8 * 1024 * 1024) return reply({ code: "response_too_large", error: "O relatório do Google excedeu o tamanho esperado." }, 502);
     let data;
-    try { data = JSON.parse(raw); } catch { return noStoreJson({ code: "provider_unavailable", error: "O Google retornou uma resposta que não pôde ser lida." }, 502); }
+    try { data = JSON.parse(raw); } catch { return reply({ code: "provider_unavailable", error: "O Google retornou uma resposta que não pôde ser lida." }, 502); }
     if (!response.ok || !data.lighthouseResult) {
       if (response.status === 429) {
         const retryAfter = response.headers.get("Retry-After");
         const headers = retryAfter && /^\d{1,5}$/.test(retryAfter) ? { "Retry-After": retryAfter } : {};
-        return noStoreJson({ code: "provider_rate_limited", error: "O Google PageSpeed limitou temporariamente as análises. O limite local do Kit não foi atingido. Tente novamente mais tarde." }, 503, headers);
+        return reply({ code: "provider_rate_limited", error: "O Google PageSpeed limitou temporariamente as análises. O limite pessoal deste navegador não foi atingido. Tente novamente mais tarde." }, 503, headers);
       }
-      if (response.status === 400) return noStoreJson({ code: "page_unavailable", error: "O Google não conseguiu analisar esta página. Confira se a URL está pública e acessível." }, 422);
-      return noStoreJson({ code: "provider_unavailable", error: "A análise do Google está temporariamente indisponível." }, 502);
+      if (response.status === 400) return reply({ code: "page_unavailable", error: "O Google não conseguiu analisar esta página. Confira se a URL está pública e acessível." }, 422);
+      return reply({ code: "provider_unavailable", error: "A análise do Google está temporariamente indisponível." }, 502);
     }
     const lighthouse = data.lighthouseResult, audits = lighthouse.audits || {};
     const categories = Object.values(lighthouse.categories || {}).map((category) => ({
@@ -418,9 +433,9 @@ async function pagespeedApi(request, env, url) {
     try {
       await cache.put(cacheKey, new Response(JSON.stringify(result), { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=3600" } }));
     } catch { /* Cache is an optimization; return the successful report regardless. */ }
-    return noStoreJson(result);
+    return reply(result);
   } catch {
-    return noStoreJson({ code: "provider_unavailable", error: "Não foi possível obter a análise. Confira sua conexão e tente novamente." }, 502);
+    return reply({ code: "provider_unavailable", error: "Não foi possível obter a análise. Confira sua conexão e tente novamente." }, 502);
   }
 }
 
