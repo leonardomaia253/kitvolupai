@@ -10,6 +10,7 @@ import { documentUsage } from "./documents.mjs";
 import { signupConfigured, verifySignup } from "./signup-protection.mjs";
 import { refundPayment } from "./refunds.mjs";
 import { reconcileScheduled } from "./billing-scheduler.mjs";
+import { reserveSeoQuota } from "./seo-quota.mjs";
 
 const encoder = new TextEncoder();
 const memory = new Map();
@@ -377,16 +378,23 @@ async function pagespeedApi(request, env, url) {
   const browserDigest = new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(browser.id)));
   const browserKey = [...browserDigest.slice(0, 16)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
   const hourlyLimit = paid ? 10 : 3, dailyLimit = paid ? 30 : 10;
+  let reservation;
   try {
     if (!await allowDurable(env, request, "pagespeed-ip-hour", 60, 3600000) || !await allowDurable(env, request, "pagespeed-ip-day", 300, 86400000)) {
       return reply({ code: "network_rate_limited", error: "Esta rede atingiu o limite temporário de análises. Aguarde antes de tentar novamente." }, 429, { "Retry-After": "3600" });
     }
-    if (!await allowDurable(env, request, "pagespeed-browser-hour", hourlyLimit, 3600000, browserKey) || !await allowDurable(env, request, "pagespeed-browser-day", dailyLimit, 86400000, browserKey)) {
+    reservation = await reserveSeoQuota(env.LINKS, browserKey, hourlyLimit, dailyLimit);
+    if (!reservation) {
       return reply({ code: "rate_limited", error: paid ? "Este navegador atingiu o limite Pro de análises. Tente novamente quando a janela liberar novas consultas." : "Este navegador atingiu o limite gratuito de 3 análises por hora e 10 por dia. O limite é individual para este navegador, mesmo em redes compartilhadas.", upgradeRequired: !paid, planUrl: "/conta/", tier: paid ? "pro" : "free", hourlyLimit, dailyLimit }, 429);
     }
   } catch {
     return reply({ code: "rate_limit_unavailable", error: "Não foi possível validar o limite de análises agora." }, 503);
   }
+
+  const failed = async (data, status, headers = {}) => {
+    try { await reservation.release(); } catch { console.error("SEO quota release failed."); }
+    return reply(data, status, headers);
+  };
 
   try {
     const cached = await cache.match(cacheKey);
@@ -404,17 +412,17 @@ async function pagespeedApi(request, env, url) {
   try {
     const response = await fetch(endpoint, { signal: AbortSignal.timeout(45000), redirect: "error", headers: { Accept: "application/json" } });
     const raw = await response.text();
-    if (raw.length > 8 * 1024 * 1024) return reply({ code: "response_too_large", error: "O relatório do Google excedeu o tamanho esperado." }, 502);
+    if (raw.length > 8 * 1024 * 1024) return await failed({ code: "response_too_large", error: "O relatório do Google excedeu o tamanho esperado." }, 502);
     let data;
-    try { data = JSON.parse(raw); } catch { return reply({ code: "provider_unavailable", error: "O Google retornou uma resposta que não pôde ser lida." }, 502); }
+    try { data = JSON.parse(raw); } catch { return await failed({ code: "provider_unavailable", error: "O Google retornou uma resposta que não pôde ser lida." }, 502); }
     if (!response.ok || !data.lighthouseResult) {
       if (response.status === 429) {
         const retryAfter = response.headers.get("Retry-After");
         const headers = retryAfter && /^\d{1,5}$/.test(retryAfter) ? { "Retry-After": retryAfter } : {};
-        return reply({ code: "provider_rate_limited", error: "O Google PageSpeed limitou temporariamente as análises. O limite pessoal deste navegador não foi atingido. Tente novamente mais tarde." }, 503, headers);
+        return await failed({ code: "provider_rate_limited", error: "O Google PageSpeed limitou temporariamente as análises. Sua cota pessoal foi preservada. Tente novamente mais tarde." }, 503, headers);
       }
-      if (response.status === 400) return reply({ code: "page_unavailable", error: "O Google não conseguiu analisar esta página. Confira se a URL está pública e acessível." }, 422);
-      return reply({ code: "provider_unavailable", error: "A análise do Google está temporariamente indisponível." }, 502);
+      if (response.status === 400) return await failed({ code: "page_unavailable", error: "O Google não conseguiu analisar esta página. Confira se a URL está pública e acessível." }, 422);
+      return await failed({ code: "provider_unavailable", error: "A análise do Google está temporariamente indisponível." }, 502);
     }
     const lighthouse = data.lighthouseResult, audits = lighthouse.audits || {};
     const categories = Object.values(lighthouse.categories || {}).map((category) => ({
@@ -432,7 +440,7 @@ async function pagespeedApi(request, env, url) {
     } catch { /* Cache is an optimization; return the successful report regardless. */ }
     return reply(result);
   } catch {
-    return reply({ code: "provider_unavailable", error: "Não foi possível obter a análise. Confira sua conexão e tente novamente." }, 502);
+    return await failed({ code: "provider_unavailable", error: "Não foi possível obter a análise. Confira sua conexão e tente novamente." }, 502);
   }
 }
 
