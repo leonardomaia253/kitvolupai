@@ -22,7 +22,7 @@ Novos checkouts reais ficam bloqueados por `BILLING_PRODUCTION_ENABLED=false`. S
 
 O painel administrativo solicita estorno integral com confirmação explícita. A operação verifica a organização no provedor e mantém um registro durável para evitar duplicação. Repetir a solicitação consulta o estado existente. Um resultado desconhecido exige revisão no provedor antes de qualquer nova tentativa.
 
-Na AbacatePay, a API implementada exige um checkout pago associado à organização e reconhecido pelo endpoint de checkout. Cobranças de renovação sem essa associação verificável exigem tratamento no painel do provedor. O estorno não cancela automaticamente a assinatura.
+Na AbacatePay, a API v2 recusou estornos de cobranças de assinatura no teste de sandbox. O Kit verifica o checkout de assinatura, orienta o estorno no painel do provedor e concilia o status ao consultar novamente. A identificação de cada renovação exige revisão no provedor. O estorno não cancela automaticamente a assinatura.
 
 ## Verificação operacional
 

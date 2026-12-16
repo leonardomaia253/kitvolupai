@@ -7,8 +7,8 @@ const encoder = new TextEncoder();
 
 export function billingConfigured(env, mode = "production") {
   const config = billingSettings(env, mode);
-  const keyMatchesMode = typeof config.apiKey === "string" && config.apiKey.startsWith("abc_") &&
-    (mode === "sandbox" ? config.apiKey.startsWith("abc_dev_") : !config.apiKey.startsWith("abc_dev_"));
+  const keyMatchesMode = typeof config.apiKey === "string" &&
+    config.apiKey.startsWith(mode === "sandbox" ? "abc_dev_" : "abc_prod_");
   return Boolean(keyMatchesMode && config.webhookSecret && config.productId);
 }
 
@@ -89,7 +89,7 @@ class ProviderRequestError extends Error {
   constructor(message, uncertain) { super(message); this.uncertain = uncertain; }
 }
 
-async function providerRequest(env, path, { mode = "production", method = "GET", body, query } = {}) {
+async function providerRequest(env, path, { mode = "production", method = "GET", body, query, envelope = false } = {}) {
   const config = billingSettings(env, mode);
   const target = new URL(`${API}${path}`);
   if (query) for (const [key, value] of Object.entries(query)) if (value !== undefined && value !== null) target.searchParams.set(key, String(value));
@@ -109,7 +109,7 @@ async function providerRequest(env, path, { mode = "production", method = "GET",
   try { data = JSON.parse(raw); } catch { throw new ProviderRequestError("provider_invalid_response", true); }
   if (!response.ok) throw new ProviderRequestError("provider_rejected_request", response.status === 408 || response.status >= 500);
   if (data?.error || data?.success === false) throw new ProviderRequestError("provider_rejected_request", false);
-  return data?.data ?? data;
+  return envelope ? data : data?.data ?? data;
 }
 
 async function api(env, path, body, mode = "production") {
@@ -121,15 +121,15 @@ async function apiGet(env, path, query, mode = "production") {
 }
 
 export async function abacateRefundCheckout(env, mode, id, externalId, reason, execute = false) {
-  const result = await apiGet(env, "/checkouts/get", { id }, mode);
+  const result = await apiGet(env, "/subscriptions/checkouts/get", { id }, mode);
   const checkout = result?.checkout || result;
   if (checkout?.id !== id || checkout?.externalId !== externalId || Boolean(checkout?.devMode) !== (mode === "sandbox")) throw new Error("checkout_owner_mismatch");
   const status = String(checkout.status || "").toUpperCase();
   if (status === "REFUNDED") return "succeeded";
   if (status !== "PAID" && status !== "APPROVED") throw new Error("checkout_not_paid");
-  if (!execute) return "unknown";
-  await api(env, "/checkouts/refund", { id, reason }, mode);
-  return "pending";
+  // AbacatePay v2 rejects refunds of subscription charges via /checkouts/refund.
+  // The operator must handle these in the provider dashboard.
+  return "manual_required";
 }
 
 function providerCheckoutUrl(value) {
@@ -137,6 +137,19 @@ function providerCheckoutUrl(value) {
     const url = new URL(value);
     return url.protocol === "https:" && /(^|\.)abacatepay\.com$/i.test(url.hostname) ? url.href : null;
   } catch { return null; }
+}
+
+async function findPaidSubscription(env, checkoutId, mode) {
+  let after;
+  for (let page = 0; page < 3; page++) {
+    const result = await providerRequest(env, "/subscriptions/list", { mode, query: { limit: 100, after }, envelope: true });
+    const found = Array.isArray(result.data) && result.data.find(item =>
+      item.checkoutId === checkoutId && Boolean(item.devMode) === (mode === "sandbox"));
+    if (found) return found;
+    if (!result.pagination?.hasMore || !result.pagination?.next || result.pagination.next === after) break;
+    after = result.pagination.next;
+  }
+  return null;
 }
 
 async function reconcileCheckout(env, checkout, mode) {
@@ -159,6 +172,24 @@ async function reconcileCheckout(env, checkout, mode) {
     return { status: "unknown" };
   }
   const now = new Date().toISOString();
+  const checkoutStatus = String(found.status || "").toUpperCase();
+  if (["EXPIRED", "CANCELLED", "REFUNDED"].includes(checkoutStatus)) {
+    await env.APP.prepare("UPDATE abacate_subscription SET checkout_id=?,status=?,checkout_state='failed',period_end=NULL,updated_at=? WHERE id=? AND status IN ('creating','pending')")
+      .bind(found.id, checkoutStatus === "EXPIRED" ? "failed" : "cancelled", now, checkout.id).run();
+    return { status: "closed" };
+  }
+  if (checkoutStatus === "PAID") {
+    const sub = await findPaidSubscription(env, found.id, mode);
+    if (!sub?.id) return { status: "unknown" };
+    await env.APP.prepare("UPDATE abacate_subscription SET checkout_id=?,checkout_url=?,checkout_state='ready' WHERE id=?")
+      .bind(found.id, checkoutUrl, checkout.id).run();
+    const reconciled = await reconcileProviderSubscription(env, { ...checkout, checkout_id: found.id, provider_subscription_id: sub.id }, mode);
+    if (reconciled.status === "active" && !checkout.current_period_start && sub.createdAt) {
+      await recordPaidPeriod(env, checkout, { id: `reconcile_checkout_${found.id}`, event: "subscription.completed", createdAt: sub.createdAt }, { frequency: sub.frequency || "MONTHLY" }, {});
+    }
+    return { status: reconciled.status };
+  }
+  if (checkoutStatus !== "PENDING") return { status: "unknown" };
   await env.APP.prepare("UPDATE abacate_subscription SET checkout_id=?,checkout_url=?,checkout_state='ready',status=CASE WHEN status='creating' THEN 'pending' ELSE status END,updated_at=? WHERE id=? AND checkout_state IN ('in_flight','unknown')")
     .bind(found.id, checkoutUrl, now, checkout.id).run();
   const current = await env.APP.prepare("SELECT status,checkout_url FROM abacate_subscription WHERE id=?").bind(checkout.id).first();
@@ -171,6 +202,9 @@ async function reconcileProviderSubscription(env, row, mode) {
   const remote = data?.subscription || data;
   if (typeof remote?.id !== "string" || remote.id !== row.provider_subscription_id || Boolean(remote.devMode) !== (mode === "sandbox")) {
     throw new ProviderRequestError("provider_subscription_mismatch", false);
+  }
+  if (row.checkout_id && remote.checkoutId && remote.checkoutId !== row.checkout_id) {
+    throw new ProviderRequestError("provider_checkout_mismatch", false);
   }
   const providerUpdated = remote.updatedAt && !Number.isNaN(Date.parse(remote.updatedAt)) ? new Date(remote.updatedAt).toISOString() : new Date().toISOString();
   const status = subscriptionStatusForProvider(remote.status, row.status);
@@ -431,7 +465,7 @@ export async function abacateWebhook(request, env, url) {
   const externalId = typeof checkout.externalId === "string" ? checkout.externalId : null;
   const providerId = typeof sub.id === "string" ? sub.id : null;
   if (!checkoutId && !externalId && !providerId) return json({ received: true });
-  const row = await env.APP.prepare("SELECT id,status,provider_updated_at,cycle,period_end,provider_subscription_id FROM abacate_subscription WHERE dev_mode=? AND ((checkout_id=? AND ? IS NOT NULL) OR (external_id=? AND ? IS NOT NULL) OR (provider_subscription_id=? AND ? IS NOT NULL)) LIMIT 1").bind(isDevKey ? 1 : 0, checkoutId, checkoutId, externalId, externalId, providerId, providerId).first();
+  const row = await env.APP.prepare("SELECT id,status,checkout_id,provider_updated_at,cycle,period_end,provider_subscription_id FROM abacate_subscription WHERE dev_mode=? AND ((checkout_id=? AND ? IS NOT NULL) OR (external_id=? AND ? IS NOT NULL) OR (provider_subscription_id=? AND ? IS NOT NULL)) LIMIT 1").bind(isDevKey ? 1 : 0, checkoutId, checkoutId, externalId, externalId, providerId, providerId).first();
   if (!row) return json({ received: true });
   if (providerId) {
     try {

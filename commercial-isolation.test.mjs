@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { readdirSync, readFileSync } from "node:fs";
 import { createHmac } from "node:crypto";
 import { stripeStatus, stripeWebhook } from "./stripe-billing.mjs";
-import { recordPaidPeriod, abacateRefundCheckout, subscriptionStatusForProvider } from "./billing.mjs";
+import { recordPaidPeriod, abacateRefundCheckout, subscriptionStatusForProvider, reconcileAbacateRow } from "./billing.mjs";
 
 test("migrations enforce one open provider per tenant and isolate entitlements", () => {
   const db = new DatabaseSync(":memory:");
@@ -47,6 +47,48 @@ test("Abacate refunds reject a checkout from another organization", async () => 
   try {
     await assert.rejects(abacateRefundCheckout({ ABACATEPAY_API_KEY_SANDBOX: "abc_dev_test" }, "sandbox", "bill_1", "mine", "test reason", true), /owner_mismatch/);
   } finally { globalThis.fetch = original; }
+});
+test("Abacate subscription refund requires manual action and recognizes provider confirmation", async () => {
+  const original = globalThis.fetch;
+  let status = "PAID", calls = 0;
+  globalThis.fetch = async (url, init) => {
+    calls++;
+    assert.match(String(url), /\/subscriptions\/checkouts\/get/);
+    assert.equal(init.method, "GET");
+    return Response.json({ data: { id: "bill_1", externalId: "mine", devMode: true, status } });
+  };
+  try {
+    const env = { ABACATEPAY_API_KEY_SANDBOX: "abc_dev_test" };
+    assert.equal(await abacateRefundCheckout(env, "sandbox", "bill_1", "mine", "test reason", true), "manual_required");
+    status = "REFUNDED";
+    assert.equal(await abacateRefundCheckout(env, "sandbox", "bill_1", "mine", "test reason"), "succeeded");
+    assert.equal(calls, 2);
+  } finally { globalThis.fetch = original; }
+});
+test("a missed paid checkout webhook is reconciled against the matching subscription", async () => {
+  const db = new DatabaseSync(":memory:"), original = globalThis.fetch;
+  try {
+    for (const file of readdirSync("migrations-app").filter(f => f.endsWith(".sql")).sort()) db.exec(readFileSync("migrations-app/" + file, "utf8"));
+    db.exec("INSERT INTO organization (id,name,slug,createdAt) VALUES ('a','A','a','2026'); INSERT INTO abacate_subscription (id,organization_id,external_id,checkout_id,status,dev_mode,checkout_state,created_at,updated_at) VALUES ('s','a','external','bill_1','pending',1,'ready','2026','2026')");
+    const APP = {
+      prepare(sql) { return { bind(...args) { return { sql, args, async first() { return db.prepare(sql).get(...args); }, async run() { const r = db.prepare(sql).run(...args); return { meta: { changes: Number(r.changes) } }; } }; } }; },
+      async batch(statements) { db.exec("BEGIN"); try { for (const s of statements) db.prepare(s.sql).run(...s.args); db.exec("COMMIT"); } catch (e) { db.exec("ROLLBACK"); throw e; } },
+    };
+    const sub = { id: "subs_1", checkoutId: "bill_1", devMode: true, status: "ACTIVE", frequency: "MONTHLY", createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" };
+    globalThis.fetch = async input => {
+      const path = new URL(input).pathname;
+      if (path.endsWith("/subscriptions/checkouts/list")) return Response.json({ data: [{ id: "bill_1", externalId: "external", devMode: true, status: "PAID", frequency: "SUBSCRIPTION", url: "https://app.abacatepay.com/pay/bill_1" }] });
+      if (path.endsWith("/subscriptions/list")) return Response.json({ data: [sub], pagination: { hasMore: false } });
+      if (path.endsWith("/subscriptions/get")) return Response.json({ data: sub });
+      throw Error("unexpected endpoint");
+    };
+    const row = db.prepare("SELECT * FROM abacate_subscription WHERE id='s'").get();
+    await reconcileAbacateRow({ APP, ABACATEPAY_API_KEY_SANDBOX: "abc_dev_test", ABACATEPAY_WEBHOOK_SECRET_SANDBOX: "secret", ABACATEPAY_PRO_PRODUCT_ID_SANDBOX: "prod_test" }, row);
+    const updated = db.prepare("SELECT * FROM abacate_subscription WHERE id='s'").get();
+    assert.equal(updated.status, "active");
+    assert.equal(updated.provider_subscription_id, "subs_1");
+    assert.equal(updated.period_end, "2026-02-01T00:00:00.000Z");
+  } finally { globalThis.fetch = original; db.close(); }
 });
 test("Stripe webhook rejects invalid signatures and records a signed event once", async () => {
   const events = new Set();

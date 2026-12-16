@@ -60,7 +60,7 @@ const status = document.getElementById("admin-status");
         const response = await fetch("/api/admin/refunds", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", "X-Platform-Admin-Token": token.value }, body: JSON.stringify(data) });
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || "Falha na operação.");
-        output.textContent = `Estado do estorno: ${result.status}.`;
+        output.textContent = result.message || `Estado do estorno: ${result.status}.`;
       } catch (error) { output.textContent = error.message; }
       finally { token.value = ""; }
     });

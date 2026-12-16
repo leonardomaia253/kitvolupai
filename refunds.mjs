@@ -49,6 +49,11 @@ export async function refundPayment(request, env, url) {
       owner = Boolean(inserted.meta?.changes);
       if (!owner) return reply({ status: "pending", message: "Operação já registrada. Consulte novamente." }, 202);
     }
+    if (observed.status === "manual_required") {
+      await env.APP.prepare("UPDATE financial_refund SET status='pending',updated_at=? WHERE provider=? AND dev_mode=? AND payment_id=?")
+        .bind(new Date().toISOString(), provider, dev, paymentId).run();
+      return reply({ status: "manual_required", message: "Faça o estorno da assinatura no painel da AbacatePay e consulte novamente para conciliar." }, 202);
+    }
     const result = observed.status === "succeeded" || observed.status === "failed" || observed.status === "pending" ? observed : owner ? await inspect(true) : observed;
     await env.APP.prepare("UPDATE financial_refund SET status=?,provider_refund_id=COALESCE(?,provider_refund_id),updated_at=? WHERE provider=? AND dev_mode=? AND payment_id=?")
       .bind(result.status, result.id || null, new Date().toISOString(), provider, dev, paymentId).run();
