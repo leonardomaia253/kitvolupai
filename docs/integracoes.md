@@ -35,15 +35,15 @@ O binding R2 `MATERIALS` ainda não foi habilitado nessa conta. Cloudflare respo
 
 Depois publique a migração D1 e faça deploy. Até isso ocorrer, a biblioteca retorna mensagem de configuração pendente; os arquivos locais continuam funcionando no navegador.
 
-## E-mail de conta com Resend
+## E-mail de conta com Cloudflare
 
-O código usa o binding nativo `EMAIL` do Cloudflare Email Sending para confirmação de cadastro e recuperação de senha. O binding já está declarado no `wrangler.jsonc`, restrito ao remetente `contato@volupai.com`; `AUTH_EMAIL_FROM` também está configurado com esse endereço. A ativação do fluxo é controlada por `ACCOUNT_EMAIL_ENABLED`, atualmente `false`, para evitar exigir confirmação de e-mail antes do domínio estar habilitado e verificado no Cloudflare Email Service. O endereço genérico `workers.dev` não é um domínio remetente.
+O código usa o binding nativo `EMAIL` do Cloudflare Email Sending para confirmação e recuperação por `contato@volupai.com`. A configuração do repositório define `ACCOUNT_EMAIL_ENABLED=true`. A entrega efetiva precisa ser validada no ambiente publicado.
 
-Verificação feita nesta conta: `wrangler email sending list` não encontrou subdomínios de envio, e a consulta de zonas não encontrou `volupai.com` nesta conta Cloudflare. Portanto, antes de ativar confirmação e recuperação, adicione/controla `volupai.com` nesta conta Cloudflare, habilite Email Sending e configure os registros DNS SPF/DKIM pedidos pelo painel. Só então altere `ACCOUNT_EMAIL_ENABLED` para `true` e publique. Não é necessária chave Resend nem outro token de API.
+Confirme no painel Cloudflare o domínio remetente e os registros DNS exigidos pelo serviço de e-mail. O endereço `workers.dev` não oferece envio transacional.
 
 ## GitHub Actions e deploy
 
-O workflow de produção precisa do secret de repositório `CLOUDFLARE_API_TOKEN`, com permissões limitadas ao deploy deste Worker e acesso ao D1 necessário. Segredos de integrações e Resend são cadastrados no Cloudflare Worker, não no repositório. O fluxo usa GitHub Actions somente para build/test e deploy.
+O workflow de produção precisa do secret de repositório `CLOUDFLARE_API_TOKEN`, com acesso ao Worker e ao D1. Os segredos de integrações ficam no Cloudflare Worker. O workflow valida o código, aplica migrações e publica após push em `main`.
 
 ## Conectores ainda não implementados
 

@@ -11,11 +11,13 @@
     "build": "astro build",
     "preview": "astro preview",
     "test": "node --test",
+    "test:e2e": "playwright test",
     "billing:webhook:register": "node scripts/register-abacatepay-webhook.mjs",
-    "deploy": "pnpm run build && node scripts/embed-worker-assets.mjs && pnpm exec wrangler deploy",
-    "cf:dev": "pnpm run build && node scripts/embed-worker-assets.mjs && pnpm exec wrangler dev"
+    "deploy": "pnpm run build && pnpm exec wrangler deploy",
+    "cf:dev": "pnpm run build && pnpm exec wrangler dev"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
     "astro": "7.4.6",
     "wrangler": "4.173.1"
   },

@@ -1,4 +1,4 @@
-import { assets as bundledAssets } from "./.worker-assets.mjs";
+import { directToolPages } from "./tool-routes.mjs";
 import { createAuth, verifiedSession } from "./auth.mjs";
 import { abacateWebhook, billingConfigured, cancelSubscription, createCheckout, getBillingMode, reconcileBilling } from "./billing.mjs";
 import { platformBillingMode } from "./platform-admin.mjs";
@@ -162,26 +162,26 @@ async function workspaceApi(request, env, url) {
     if (results.length) {
       const subscriptions = await env.APP.prepare(`
         WITH ranked AS (
-          SELECT organization_id, id, plan, status, current_period_start, period_end, cancel_at_period_end, dev_mode, created_at, provider,
-            ROW_NUMBER() OVER (PARTITION BY organization_id ORDER BY CASE WHEN status IN ('active','past_due') THEN 0 ELSE 1 END, dev_mode ASC, created_at DESC) AS position
-          FROM billing_subscription
-          WHERE organization_id IN (SELECT value FROM json_each(?)) AND status IN ('creating','pending','active','past_due')
-            AND (dev_mode = 0 OR (dev_mode = 1 AND ? = 1))
+          SELECT b.organization_id, b.id, b.plan, b.status, b.current_period_start, b.period_end, b.cancel_at_period_end, b.dev_mode, b.created_at, b.provider, e.access_until,
+            ROW_NUMBER() OVER (PARTITION BY b.organization_id ORDER BY CASE WHEN e.access_until > ? THEN 0 ELSE 1 END, b.dev_mode ASC, b.created_at DESC) AS position
+          FROM billing_subscription b LEFT JOIN billing_entitlement e ON e.id=b.id AND e.provider=b.provider
+          WHERE b.organization_id IN (SELECT value FROM json_each(?)) AND (b.status IN ('creating','pending','active','past_due') OR (b.status='cancelled' AND e.access_until>?))
+            AND (b.dev_mode = 0 OR (b.dev_mode = 1 AND ? = 1))
         )
         SELECT s.organization_id, s.plan, s.status, s.current_period_start AS currentPeriodStart,
-          s.period_end AS periodEnd, s.cancel_at_period_end AS cancelAtPeriodEnd, s.dev_mode AS devMode, s.provider,
-          CASE WHEN s.status = 'active' AND s.current_period_start IS NOT NULL THEN COUNT(u.id) ELSE 0 END AS aiUsed
+          s.period_end AS periodEnd, s.access_until AS accessUntil, s.cancel_at_period_end AS cancelAtPeriodEnd, s.dev_mode AS devMode, s.provider,
+          CASE WHEN s.access_until > ? AND s.current_period_start IS NOT NULL THEN COUNT(u.id) ELSE 0 END AS aiUsed
         FROM ranked s
         LEFT JOIN usage_ledger u ON u.organization_id = s.organization_id AND u.feature = 'ai'
           AND u.dev_mode = s.dev_mode AND u.created_at >= s.current_period_start
         WHERE s.position = 1
         GROUP BY s.id
-      `).bind(JSON.stringify(results.map((org) => org.id)), devMode).all();
+      `).bind(new Date().toISOString(), JSON.stringify(results.map((org) => org.id)), new Date().toISOString(), devMode, new Date().toISOString()).all();
       for (const subscription of subscriptions.results || []) subscriptionByOrg.set(subscription.organization_id, subscription);
     }
     const organizations = results.map((org) => {
       const subscription = subscriptionByOrg.get(org.id);
-      const used = subscription?.status === "active" ? Number(subscription.aiUsed || 0) : 0;
+      const used = subscription?.accessUntil > new Date().toISOString() ? Number(subscription.aiUsed || 0) : 0;
       if (subscription) delete subscription.organization_id;
       return { ...org, subscription: subscription || { plan: "free", status: "free" }, aiUsage: { used, limit: 100, remaining: Math.max(0, 100 - used) } };
     });
@@ -296,7 +296,7 @@ async function toolUsage(request, env, url) {
     organizationId = member.id;
     const mode = await getBillingMode(env); devMode = mode === "sandbox" ? 1 : 0;
     const now = new Date();
-    const subscription = await env.APP.prepare("SELECT current_period_start AS periodStart, period_end AS periodEnd FROM billing_subscription WHERE organization_id=? AND status='active' AND dev_mode=? AND current_period_start<=? AND period_end>? ORDER BY created_at DESC LIMIT 1")
+    const subscription = await env.APP.prepare("SELECT current_period_start AS periodStart, access_until AS periodEnd FROM billing_entitlement WHERE organization_id=? AND dev_mode=? AND current_period_start<=? AND access_until>? ORDER BY created_at DESC LIMIT 1")
       .bind(organizationId, devMode, now.toISOString(), now.toISOString()).first();
     if (subscription) { tier = "pro"; limit = policy[1]; periodStart = new Date(subscription.periodStart); }
   }
@@ -327,23 +327,15 @@ async function toolUsage(request, env, url) {
   } catch { return noStoreJson({ code: "quota_unavailable", error: "Não foi possível validar a cota agora." }, 503); }
 }
 
-function bundledAssetResponse(request) {
+async function staticAssetResponse(request, env) {
+  if (!env.ASSETS) return new Response("Assets unavailable", { status: 503 });
   const url = new URL(request.url);
-  let path = decodeURIComponent(url.pathname).replace(/\/+$/, "") || "/";
-  if (path === "/") path = "/index.html";
-  else if (!path.split("/").at(-1).includes(".")) path += "/index.html";
-  const directToolPages = new Set(["precos-e-descontos","consulta-cnpj","qualificar-leads","limpar-planilha","follow-ups","notas-de-reuniao","mensagens","metas","propostas-paradas","materiais","links-rastreaveis","comissoes","demonstracoes","pipeline-crm","documentos","auditoria-seo"]);
   const parts = url.pathname.split("/").filter(Boolean);
-  if (parts.length === 2 && parts[0] === "ferramentas" && directToolPages.has(parts[1])) path = "/ferramentas/index.html";
-  const asset = bundledAssets[path];
-  if (!asset) return new Response("Not Found", { status: 404 });
-  const bytes = Uint8Array.from(atob(asset.data), character => character.charCodeAt(0));
-  const headers = new Headers({ "Content-Type": asset.contentType });
-  // HTML must revalidate so a deployment immediately serves current asset URLs.
-  // Static assets also revalidate; query-string versions remain the cache-busting key.
-  if (path.endsWith(".html")) headers.set("Cache-Control", "no-store, max-age=0, must-revalidate");
-  else headers.set("Cache-Control", "no-cache, max-age=0, must-revalidate");
-  return new Response(request.method === "HEAD" ? null : bytes, { headers });
+  if (parts.length === 2 && parts[0] === "ferramentas" && directToolPages.has(parts[1])) {
+    url.pathname = "/ferramentas/";
+    return env.ASSETS.fetch(new Request(url, request));
+  }
+  return env.ASSETS.fetch(request);
 }
 
 function publicPageUrl(value) {
@@ -376,7 +368,7 @@ async function pagespeedApi(request, env, url) {
       const organizationId = session?.session?.activeOrganizationId;
       if (session?.user?.id && organizationId && await organizationMembership(env, organizationId, session.user.id)) {
         const billingMode = await getBillingMode(env), devMode = billingMode === "sandbox" ? 1 : 0;
-        const subscription = await env.APP.prepare("SELECT id FROM billing_subscription WHERE organization_id=? AND status='active' AND dev_mode=? AND current_period_start<=? AND period_end>? ORDER BY created_at DESC LIMIT 1")
+        const subscription = await env.APP.prepare("SELECT id FROM billing_entitlement WHERE organization_id=? AND dev_mode=? AND current_period_start<=? AND access_until>? ORDER BY created_at DESC LIMIT 1")
           .bind(organizationId, devMode, new Date().toISOString(), new Date().toISOString()).first();
         paid = Boolean(subscription);
       }
@@ -693,7 +685,7 @@ export default {
           if (e?.code === "body_too_large") return error("Formulário muito grande.", 413);
           const escaped = enc(e.message || "Confira os dados da proposta.");
           const formUrl = new URL("/proposta/", url);
-          const asset = env.ASSETS ? await env.ASSETS.fetch(new Request(formUrl)) : bundledAssetResponse(new Request(formUrl));
+          const asset = await staticAssetResponse(new Request(formUrl), env);
           const html = await asset.text();
           const restored = restoreProposalForm(html, form);
           const alert = `<div class="form-error" role="alert" tabindex="-1">${escaped}</div>`;
@@ -702,7 +694,7 @@ export default {
         }
       }
       if (request.method !== "GET" && request.method !== "HEAD") return error("Método não permitido.", 405);
-      const asset = env.ASSETS ? await env.ASSETS.fetch(request) : bundledAssetResponse(request);
+      const asset = await staticAssetResponse(request, env);
       const headers = new Headers(asset.headers);
       for (const [key, value] of Object.entries(headersFor(request, headers.get("Content-Type") || "application/octet-stream"))) headers.set(key, value);
       return new Response(asset.body, { status: asset.status, statusText: asset.statusText, headers });

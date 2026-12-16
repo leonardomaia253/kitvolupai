@@ -451,14 +451,27 @@ migrateLegacyLeads();
 renderLeads();
 
 // CSV parser with quoted fields and escaped quotes.
-function parseCSV(text) {
+function detectCSVDelimiter(text) {
+  const counts = { ',': 0, ';': 0, '\t': 0 };
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '"') {
+      if (quoted && text[i + 1] === '"') i++;
+      else quoted = !quoted;
+    } else if (!quoted && (ch === '\n' || ch === '\r')) break;
+    else if (!quoted && Object.hasOwn(counts, ch)) counts[ch]++;
+  }
+  return Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0];
+}
+function parseCSV(text, delimiter = ',') {
   text = text.replace(/^\uFEFF/, '');
   const rows = []; let row = [], field = '', quoted = false;
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
     if (quoted) { if (ch === '"' && text[i + 1] === '"') { field += '"'; i++; } else if (ch === '"') quoted = false; else field += ch; }
     else if (ch === '"') quoted = true;
-    else if (ch === ',') { row.push(field); if (row.length >= 200) throw new Error('O arquivo pode ter no máximo 200 colunas.'); field = ''; }
+    else if (ch === delimiter) { row.push(field); if (row.length >= 200) throw new Error('O arquivo pode ter no máximo 200 colunas.'); field = ''; }
     else if (ch === '\n' || ch === '\r') { if (ch === '\r' && text[i + 1] === '\n') i++; row.push(field); if (row.some((v) => v.trim())) rows.push(row); if (rows.length > 20001) throw new Error('O arquivo excede o limite de 20.000 linhas.'); row = []; field = ''; }
     else field += ch;
     if (field.length > 100000) throw new Error('Um campo excede o limite de 100.000 caracteres.');
@@ -482,7 +495,7 @@ $('csv-file').addEventListener('change', async (event) => {
   const file = event.target.files[0]; if (!file) return;
   $('csv-download').hidden = true; $('csv-download-rejected').hidden = true; $('csv-preview').replaceChildren(); importRows = null; rejectedRows = null;
   if (file.size > 10 * 1024 * 1024) return say('csv-result', 'O arquivo excede o limite de 10 MB.');
-  let rows; try { rows = parseCSV(await file.text()); } catch (error) { return say('csv-result', error.message); }
+  let rows; try { const text = await file.text(); rows = parseCSV(text, detectCSVDelimiter(text)); } catch (error) { return say('csv-result', error.message); }
   if (rows.length < 2) return say('csv-result', 'O CSV precisa ter um cabeçalho e pelo menos uma linha.');
   const header = rows[0].map((h) => h.trim()), normalized = header.map((h) => h.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, ''));
   if (header.some((h) => !h) || new Set(normalized).size !== normalized.length) return say('csv-result', 'O cabeçalho tem colunas vazias ou repetidas. Ajuste os nomes e tente novamente.');
@@ -1025,9 +1038,7 @@ $('crm-file').addEventListener('change', async (e) => {
   crmRows = []; crmViewRows = []; $('crm-owner').replaceChildren(new Option('Todos', '')); $('crm-stage').replaceChildren(new Option('Todas as etapas', '')); $('crm-export').hidden = true; $('crm-summary').replaceChildren(); $('crm-result').replaceChildren(); say('crm-loaded', 'Lendo a exportação localmente…');
   if (file.size > 10 * 1024 * 1024) return say('crm-loaded', 'O arquivo excede o limite de 10 MB.');
   let text; try { text = await file.text(); } catch { return say('crm-loaded', 'Não foi possível ler o arquivo.'); }
-  const firstLine = text.replace(/^\uFEFF/, '').split(/\r?\n/, 1)[0] || '';
-  const delimiter = firstLine.includes('\t') ? '\t' : firstLine.includes(';') && !firstLine.includes(',') ? ';' : ',';
-  let rows; try { rows = delimiter === ',' ? parseCSV(text) : parseDelimitedCSV(text, delimiter); } catch (error) { return say('crm-loaded', error.message); }
+  let rows; try { rows = parseCSV(text, detectCSVDelimiter(text)); } catch (error) { return say('crm-loaded', error.message); }
   if (rows.length < 2) return say('crm-loaded', 'CSV sem registros.');
   if (rows[0].length > 200) return say('crm-loaded', 'O arquivo tem mais de 200 colunas; remova colunas que não serão analisadas e tente novamente.');
   const headerKeys = rows[0].map(crmKey);

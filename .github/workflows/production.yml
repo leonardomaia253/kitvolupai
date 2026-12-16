@@ -35,8 +35,14 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Run tests
         run: pnpm test
+      - name: Verify tenant isolation and account recovery with local D1
+        run: node scripts/verify-tenant-isolation.mjs
       - name: Build Astro site
         run: pnpm run build
+      - name: Install browser for interface tests
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Test desktop and mobile interfaces
+        run: pnpm run test:e2e
 
   deploy:
     name: Deploy production Worker
@@ -63,5 +69,7 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Require deployment credential
         run: test -n "$CLOUDFLARE_API_TOKEN"
+      - name: Apply application database migrations
+        run: pnpm exec wrangler d1 migrations apply kitvolupai-app --remote
       - name: Deploy
         run: pnpm run deploy

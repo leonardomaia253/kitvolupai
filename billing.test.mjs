@@ -1,6 +1,26 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { abacateWebhook, addCycle, billingConfigured, subscriptionStatusForEvent, subscriptionStatusForProvider } from "./billing.mjs";
+import { abacateWebhook, addCycle, billingConfigured, findPaidSubscription, subscriptionStatusForProvider } from "./billing.mjs";
+
+test("subscription recovery uses externalId and verifies checkout and environment", async () => {
+  const originalFetch = globalThis.fetch;
+  let requested;
+  let remote = { id: "subs_test", checkoutId: "bill_test", devMode: true, status: "ACTIVE" };
+  globalThis.fetch = async input => {
+    requested = new URL(input);
+    return Response.json({ success: true, data: remote });
+  };
+  try {
+    const env = { ABACATEPAY_API_KEY_SANDBOX: "abc_dev_test" };
+    assert.equal((await findPaidSubscription(env, "bill_test", "kit_test", "sandbox"))?.id, "subs_test");
+    assert.equal(requested.pathname, "/v2/subscriptions/get");
+    assert.equal(requested.searchParams.get("externalId"), "kit_test");
+    remote = { ...remote, checkoutId: "bill_other" };
+    assert.equal(await findPaidSubscription(env, "bill_test", "kit_test", "sandbox"), null);
+    remote = { ...remote, checkoutId: "bill_test", devMode: false };
+    assert.equal(await findPaidSubscription(env, "bill_test", "kit_test", "sandbox"), null);
+  } finally { globalThis.fetch = originalFetch; }
+});
 
 test("sandbox billing requires the explicitly named sandbox credentials", () => {
   assert.equal(billingConfigured({ ABACATEPAY_API_KEY_SANDBOX: "abc_dev_test", ABACATEPAY_WEBHOOK_SECRET_SANDBOX: "secret", ABACATEPAY_PRO_PRODUCT_ID_SANDBOX: "prod_sandbox" }, "sandbox"), true);
@@ -65,22 +85,8 @@ test("a signed sandbox webhook reaches the D1 update path", async () => {
   assert.equal(eventRecorded, true);
 });
 
-test("a failed recurring payment pauses Pro access", () => {
-  assert.equal(subscriptionStatusForEvent("subscription.payment_failed", "active"), "past_due");
-});
-
-test("a paid renewal restores Pro access", () => {
-  assert.equal(subscriptionStatusForEvent("subscription.renewed", "past_due"), "active");
-});
-
-test("a plan change does not reactivate a delinquent subscription", () => {
-  assert.equal(subscriptionStatusForEvent("subscription.plan_changed", "past_due"), "past_due");
-});
-
-test("a cancellation remains cancelled after older payment state events", () => {
-  assert.equal(subscriptionStatusForEvent("subscription.cancelled", "active"), "cancelled");
-  assert.equal(subscriptionStatusForEvent("subscription.payment_failed", "cancelled"), "cancelled");
-  assert.equal(subscriptionStatusForEvent("subscription.renewed", "cancelled"), "cancelled");
+test("an active provider status cannot revive a cancelled local subscription", () => {
+  assert.equal(subscriptionStatusForProvider("ACTIVE", "cancelled"), "cancelled");
 });
 
 test("monthly and quarterly periods clamp to the last day of short months", () => {

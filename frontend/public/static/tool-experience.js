@@ -114,7 +114,8 @@
       else if(group.node)step.append(group.node);
       wrap.append(step);return step;
     });
-    fieldset?.remove();
+    // Preserve result controls and nested content left inside the field group.
+    if (fieldset) fieldset.replaceWith(...fieldset.childNodes);
     const nav=document.createElement('nav');nav.className='flow-controls';nav.setAttribute('aria-label','Etapas do fluxo');
     if(steps.length===1)nav.classList.add('is-single-step');
     const progress=document.createElement('div');progress.className='flow-progress';progress.setAttribute('role','status');progress.setAttribute('aria-live','polite');
@@ -156,7 +157,7 @@
     document.body.classList.add('focused-tool-page');directory.hidden=true;focus.hidden=false;
     entry.panel.open=true;
     label.textContent=entry.group;
-    title.textContent=entry.title;desc.textContent=entry.description;stage.replaceChildren(entry.panel);
+    title.textContent=entry.title;desc.textContent=entry.description;
     entries.forEach((item)=>{item.panel.hidden=item!==entry;});
     title.focus({preventScroll:true});
     if(push&&location.pathname!=='/ferramentas/'+entry.slug+'/')history.pushState({kitTool:entry.slug},'','/ferramentas/'+entry.slug+'/');

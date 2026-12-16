@@ -208,7 +208,12 @@ if (operation) {
     return totalBytes;
   }
 
-  async function loadPdfLib() { return import('pdf-lib'); }
+  async function loadPdfLib() {
+    const library = await import('pdf-lib');
+    const PDFDocument = library.PDFDocument || library.default?.PDFDocument;
+    if (!PDFDocument) throw new Error('Não foi possível carregar o editor de PDF.');
+    return PDFDocument;
+  }
 
   async function loadPdfJs() {
     const [pdfjs, worker] = await Promise.all([
@@ -223,7 +228,14 @@ if (operation) {
     const pdfjs = await loadPdfJs();
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (new TextDecoder().decode(bytes.subarray(0, 5)) !== '%PDF-') throw new Error('O arquivo não contém um PDF válido.');
-    return pdfjs.getDocument({ data: bytes }).promise;
+    const loadingTask = pdfjs.getDocument({ data: bytes });
+    try {
+      const document = await loadingTask.promise;
+      return { numPages: document.numPages, getPage: number => document.getPage(number), destroy: () => loadingTask.destroy() };
+    } catch (error) {
+      await loadingTask.destroy();
+      throw error;
+    }
   }
 
   async function extractPdfText(file, maxPages = MAX_PDF_PAGES) {

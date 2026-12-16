@@ -31,10 +31,10 @@ async function getUser(request, env) {
 async function getQuota(env, organizationId, devMode) {
   const now = Date.now();
   const subscription = await env.APP.prepare(
-    "SELECT id,current_period_start,period_end,dev_mode FROM billing_subscription WHERE organization_id=? AND status='active' AND dev_mode=? AND current_period_start IS NOT NULL AND period_end>? ORDER BY created_at DESC LIMIT 1",
+    "SELECT id,current_period_start,access_until,dev_mode FROM billing_entitlement WHERE organization_id=? AND dev_mode=? AND current_period_start IS NOT NULL AND access_until>? ORDER BY created_at DESC LIMIT 1",
   ).bind(organizationId, devMode, new Date(now).toISOString()).first();
-  if (subscription && Date.parse(subscription.current_period_start) <= now && Date.parse(subscription.period_end) > now) {
-    return { tier: "pro", limit: PRO_PERIOD_UNITS, devMode: subscription.dev_mode, periodStart: subscription.current_period_start, periodEnd: subscription.period_end };
+  if (subscription && Date.parse(subscription.current_period_start) <= now && Date.parse(subscription.access_until) > now) {
+    return { tier: "pro", limit: PRO_PERIOD_UNITS, devMode: subscription.dev_mode, periodStart: subscription.current_period_start, periodEnd: subscription.access_until };
   }
   const monthStart = new Date(Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), 1)).toISOString();
   return { tier: "free", limit: FREE_MONTHLY_UNITS, devMode: 0, periodStart: monthStart, periodEnd: new Date(Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth() + 1, 1)).toISOString() };

@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { readdirSync, readFileSync } from "node:fs";
 import { createHmac } from "node:crypto";
 import { stripeStatus, stripeWebhook } from "./stripe-billing.mjs";
-import { recordPaidPeriod, abacateRefundCheckout, subscriptionStatusForProvider, reconcileAbacateRow } from "./billing.mjs";
+import { recordPaidPeriod, recordFailedPayment, abacateRefundCheckout, subscriptionStatusForProvider, reconcileAbacateRow } from "./billing.mjs";
 
 test("migrations enforce one open provider per tenant and isolate entitlements", () => {
   const db = new DatabaseSync(":memory:");
@@ -28,16 +28,41 @@ test("Stripe entitlement requires a paid invoice", () => {
   assert.equal(stripeStatus({ status: "past_due" }), "past_due");
   assert.equal(stripeStatus({ status: "canceled" }), "cancelled");
 });
+test("Abacate grace survives retry exhaustion but expires and excludes manual cancellation", () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    for (const file of readdirSync("migrations-app").filter(f => f.endsWith(".sql")).sort()) db.exec(readFileSync("migrations-app/" + file, "utf8"));
+    db.exec("INSERT INTO organization (id,name,slug,createdAt) VALUES ('a','A','a','2026'); INSERT INTO abacate_subscription (id,organization_id,external_id,status,dev_mode,current_period_start,period_end,payment_grace_until,created_at,updated_at) VALUES ('s','a','ext','past_due',0,'2026-01-01T00:00:00.000Z','2026-02-01T00:00:00.000Z','2026-02-06T00:00:00.000Z','2026','2026')");
+    const entitled = at => Boolean(db.prepare("SELECT id FROM billing_entitlement WHERE organization_id='a' AND current_period_start<=? AND access_until>?").get(at, at));
+    assert.equal(entitled("2026-02-04T00:00:00.000Z"), true);
+    assert.equal(entitled("2026-02-06T00:00:00.000Z"), false);
+    db.exec("UPDATE abacate_subscription SET status='cancelled',payment_retry_cancelled=1");
+    assert.equal(entitled("2026-02-04T00:00:00.000Z"), true);
+    db.exec("UPDATE abacate_subscription SET payment_retry_cancelled=0");
+    assert.equal(entitled("2026-02-04T00:00:00.000Z"), false);
+  } finally { db.close(); }
+});
 test("paid Abacate events advance periods once and never revive cancelled subscriptions", async () => {
   const db = new DatabaseSync(":memory:");
   try {
-    db.exec("CREATE TABLE abacate_subscription(id TEXT PRIMARY KEY,status TEXT,cycle TEXT,current_period_start TEXT,period_end TEXT,updated_at TEXT); CREATE TABLE abacate_billing_event(event_id TEXT PRIMARY KEY,event_type TEXT,received_at TEXT); INSERT INTO abacate_subscription VALUES ('s','active',NULL,NULL,NULL,NULL)");
+    db.exec("CREATE TABLE abacate_subscription(id TEXT PRIMARY KEY,status TEXT,cycle TEXT,current_period_start TEXT,period_end TEXT,updated_at TEXT,payment_failure_at TEXT,payment_grace_until TEXT,payment_retry_cancelled INTEGER DEFAULT 0); CREATE TABLE abacate_billing_event(event_id TEXT PRIMARY KEY,event_type TEXT,received_at TEXT); INSERT INTO abacate_subscription VALUES ('s','active',NULL,NULL,NULL,NULL,NULL,NULL,0)");
     const APP = { prepare(sql) { return { bind(...args) { return { sql, args }; } }; }, async batch(statements) { db.exec("BEGIN"); try { for (const s of statements) db.prepare(s.sql).run(...s.args); db.exec("COMMIT"); } catch (error) { db.exec("ROLLBACK"); throw error; } } };
     const event = { id: "evt", event: "subscription.renewed", createdAt: "2026-01-31T10:00:00.000Z" };
     await recordPaidPeriod({ APP }, { id: "s" }, event, { frequency: "MONTHLY" }, {});
     assert.equal(db.prepare("SELECT period_end FROM abacate_subscription").get().period_end, "2026-02-28T10:00:00.000Z");
     await recordPaidPeriod({ APP }, { id: "s" }, event, { frequency: "MONTHLY" }, {});
     assert.equal(db.prepare("SELECT count(*) AS n FROM abacate_billing_event").get().n, 1);
+    await recordFailedPayment({ APP }, { id: "s" }, { id: "fail", event: "subscription.payment_failed" }, { updatedAt: "2026-02-01T10:00:00.000Z" });
+    assert.equal(db.prepare("SELECT status FROM abacate_subscription").get().status, "past_due");
+    await recordPaidPeriod({ APP }, { id: "s" }, { id: "old", event: "subscription.renewed" }, { frequency: "MONTHLY" }, { updatedAt: "2026-01-31T11:00:00.000Z" });
+    assert.equal(db.prepare("SELECT status FROM abacate_subscription").get().status, "past_due");
+    await recordPaidPeriod({ APP }, { id: "s" }, { id: "recovered", event: "subscription.renewed" }, { frequency: "MONTHLY" }, { updatedAt: "2026-02-02T10:00:00.000Z" });
+    assert.equal(db.prepare("SELECT status FROM abacate_subscription").get().status, "active");
+    await recordFailedPayment({ APP }, { id: "s" }, { id: "late-fail", event: "subscription.payment_failed" }, { updatedAt: "2026-02-01T10:00:00.000Z" });
+    assert.equal(db.prepare("SELECT status FROM abacate_subscription").get().status, "active");
+    db.exec("UPDATE abacate_subscription SET status='cancelled'");
+    await recordPaidPeriod({ APP }, { id: "s" }, { id: "after-cancel", event: "subscription.renewed" }, { frequency: "MONTHLY" }, { updatedAt: "2026-03-02T10:00:00.000Z" });
+    assert.equal(db.prepare("SELECT status FROM abacate_subscription").get().status, "cancelled");
     assert.equal(subscriptionStatusForProvider("ACTIVE", "cancelled"), "cancelled");
   } finally { db.close(); }
 });
@@ -78,7 +103,6 @@ test("a missed paid checkout webhook is reconciled against the matching subscrip
     globalThis.fetch = async input => {
       const path = new URL(input).pathname;
       if (path.endsWith("/subscriptions/checkouts/list")) return Response.json({ data: [{ id: "bill_1", externalId: "external", devMode: true, status: "PAID", frequency: "SUBSCRIPTION", url: "https://app.abacatepay.com/pay/bill_1" }] });
-      if (path.endsWith("/subscriptions/list")) return Response.json({ data: [sub], pagination: { hasMore: false } });
       if (path.endsWith("/subscriptions/get")) return Response.json({ data: sub });
       throw Error("unexpected endpoint");
     };

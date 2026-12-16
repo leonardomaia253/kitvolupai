@@ -225,7 +225,8 @@
       if (subscription && subscription.status !== "free") {
         const usage = org?.aiUsage;
         const statusLabels = { creating: "iniciando", pending: "aguardando pagamento", active: "ativa", past_due: "pagamento pendente", cancelled: "cancelada", failed: "falhou" };
-        const paymentNotice = subscription.status === "past_due" ? " · recursos Pro suspensos até a regularização" : "";
+        const inGrace = ["past_due", "cancelled"].includes(subscription.status) && Date.parse(subscription.accessUntil) > Date.now();
+        const paymentNotice = inGrace ? ` · Pro disponível até ${new Date(subscription.accessUntil).toLocaleDateString("pt-BR")} durante a carência` : subscription.status === "past_due" ? " · carência encerrada" : "";
         $("subscription-status").textContent = `Plano ${subscription.plan} · ${statusLabels[subscription.status] || subscription.status}${paymentNotice}${subscription.status === "active" && usage ? ` · ${usage.remaining}/${usage.limit} gerações de IA restantes neste ciclo` : ""}`;
       }
       window.dispatchEvent(new CustomEvent("kit:organization-changed", { detail: { id } }));
