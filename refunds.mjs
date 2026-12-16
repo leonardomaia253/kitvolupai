@@ -1,6 +1,5 @@
 import { createAuth, verifiedSession } from "./auth.mjs";
 import { abacateRefundCheckout } from "./billing.mjs";
-import { stripeRefundCharge } from "./stripe-billing.mjs";
 import { readBoundedText } from "./request-body.mjs";
 
 const reply = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store", "Vary": "Cookie" } });
@@ -21,7 +20,7 @@ export async function refundPayment(request, env, url) {
   let input;
   try { input = JSON.parse(await readBoundedText(request, 2048)); } catch { return reply({ error: "Solicitação inválida." }, 400); }
   const { provider, mode, organizationId, paymentId, reason, confirmation } = input || {};
-  if (!["stripe", "abacatepay"].includes(provider) || !["sandbox", "production"].includes(mode) ||
+  if (provider !== "abacatepay" || !["sandbox", "production"].includes(mode) ||
       typeof organizationId !== "string" || organizationId.length > 128 || typeof paymentId !== "string" ||
       !/^(ch_|bill_|char_|pix_char_|card_)[A-Za-z0-9]+$/.test(paymentId) ||
       typeof reason !== "string" || reason.trim().length < 5 || reason.length > 500 || confirmation !== `ESTORNAR ${paymentId}`) {
@@ -36,9 +35,7 @@ export async function refundPayment(request, env, url) {
   if (operation && operation.organization_id !== organizationId) return reply({ error: "Pagamento associado a outra organização." }, 409);
   if (operation?.status === "succeeded") return reply({ status: "succeeded" });
   const operationId = operation?.operation_id || crypto.randomUUID();
-  const inspect = async execute => provider === "stripe"
-    ? stripeRefundCharge(env, mode, paymentId, organizationId, operationId, execute)
-    : { status: await abacateRefundCheckout(env, mode, paymentId, row.reference, reason.trim(), execute) };
+  const inspect = async execute => ({ status: await abacateRefundCheckout(env, mode, paymentId, row.reference, reason.trim(), execute) });
   try {
     // Verify ownership with the provider before reserving or issuing a refund.
     const observed = await inspect(false);

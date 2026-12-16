@@ -1,20 +1,14 @@
 import { abacateRefundCheckout, reconcileAbacateRow } from "./billing.mjs";
-import { reconcileStripeRow, stripeRefundCharge } from "./stripe-billing.mjs";
 
 async function reconcileRefunds(env) {
-  const { results = [] } = await env.APP.prepare("SELECT * FROM financial_refund WHERE status IN ('requested','pending','unknown') ORDER BY updated_at ASC LIMIT 4").all();
+  const { results = [] } = await env.APP.prepare("SELECT * FROM financial_refund WHERE provider='abacatepay' AND status IN ('requested','pending','unknown') ORDER BY updated_at ASC LIMIT 4").all();
   for (const row of results) {
     const mode = row.dev_mode ? "sandbox" : "production";
     try {
-      let result;
-      if (row.provider === "stripe") {
-        result = await stripeRefundCharge(env, mode, row.payment_id, row.organization_id, row.operation_id, false);
-      } else {
-        const sub = await env.APP.prepare("SELECT external_id FROM abacate_subscription WHERE organization_id=? AND dev_mode=? AND checkout_id=?")
-          .bind(row.organization_id, row.dev_mode, row.payment_id).first();
-        if (!sub) throw new Error("checkout_missing");
-        result = { status: await abacateRefundCheckout(env, mode, row.payment_id, sub.external_id, row.reason) };
-      }
+      const sub = await env.APP.prepare("SELECT external_id FROM abacate_subscription WHERE organization_id=? AND dev_mode=? AND checkout_id=?")
+        .bind(row.organization_id, row.dev_mode, row.payment_id).first();
+      if (!sub) throw new Error("checkout_missing");
+      const result = { status: await abacateRefundCheckout(env, mode, row.payment_id, sub.external_id, row.reason) };
       const status = result.status === "manual_required" || result.status === "unknown" ? "pending" : result.status;
       await env.APP.prepare("UPDATE financial_refund SET status=?,provider_refund_id=COALESCE(?,provider_refund_id),updated_at=? WHERE provider=? AND dev_mode=? AND payment_id=? AND status IN ('requested','pending','unknown')")
         .bind(status, result.id || null, new Date().toISOString(), row.provider, row.dev_mode, row.payment_id).run();
@@ -29,7 +23,7 @@ async function reconcileRefunds(env) {
 export async function reconcileScheduled(env) {
   if (!env.APP) return;
   const now = new Date().toISOString(), cutoff = new Date(Date.now() - 10 * 60000).toISOString();
-  for (const [table, reconcile] of [["abacate_subscription", reconcileAbacateRow], ["stripe_subscription", reconcileStripeRow]]) {
+  for (const [table, reconcile] of [["abacate_subscription", reconcileAbacateRow]]) {
     const { results = [] } = await env.APP.prepare(
       `SELECT * FROM ${table} WHERE status IN ('creating','pending','active','past_due') AND (last_reconciled_at IS NULL OR last_reconciled_at < ?) ORDER BY COALESCE(last_reconciled_at,created_at) LIMIT 4`
     ).bind(cutoff).all();

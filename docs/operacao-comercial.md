@@ -12,7 +12,7 @@ O administrador Volup escolhe o modo global em `/admin/`. A mudança de modo req
 
 AbacatePay usa `ABACATEPAY_API_KEY`, `ABACATEPAY_WEBHOOK_SECRET` e `ABACATEPAY_PRO_PRODUCT_ID`. O sandbox usa os mesmos nomes com sufixo `_SANDBOX`.
 
-Stripe usa `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` e `STRIPE_PRICE_ID`. O ambiente de teste usa o sufixo `_SANDBOX`. Configure o preço recorrente mensal de R$ 99,90 e o endpoint `/api/webhooks/stripe?mode=sandbox` ou `?mode=production` no Stripe. Habilite eventos de checkout, assinatura e fatura. Guarde as chaves como secrets do Worker.
+A opera��o atual usa exclusivamente AbacatePay. As rotas Stripe est�o desativadas e os registros hist�ricos s�o preservados.
 
 O endpoint AbacatePay é `/api/webhooks/abacatepay`. O segredo configurado no provedor precisa corresponder ao ambiente. A reconciliação periódica roda a cada 15 minutos, além dos webhooks e da consulta na conta. Verifique os logs do Worker para operações sem confirmação.
 
@@ -26,4 +26,4 @@ Na AbacatePay, a API v2 recusou estornos de cobranças de assinatura no teste de
 
 ## Verificação operacional
 
-Execute `pnpm test` e o script de isolamento antes de publicar. No ambiente de teste, confirme a entrega de cadastro e recuperação, conclua uma compra em cada provedor, valide os eventos e as permissões Pro, simule falha e renovação, cancele e concilie um estorno. Verifique o resultado no painel do provedor e no D1. Não habilite produção enquanto houver divergências.
+Execute `pnpm test` e o script de isolamento antes de publicar. No ambiente de teste, confirme a entrega de cadastro e recuperação, conclua uma compra na AbacatePay, valide os eventos e as permissões Pro, simule falha e renovação, cancele e concilie um estorno. Verifique o resultado no painel do provedor e no D1. Não habilite produção enquanto houver divergências.

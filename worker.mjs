@@ -8,7 +8,6 @@ import { readBoundedBytes, readBoundedText } from "./request-body.mjs";
 import { integrationApi, materialsApi } from "./integrations.mjs";
 import { documentUsage } from "./documents.mjs";
 import { signupConfigured, verifySignup } from "./signup-protection.mjs";
-import { stripeAction, stripeConfigured, stripeWebhook } from "./stripe-billing.mjs";
 import { refundPayment } from "./refunds.mjs";
 import { reconcileScheduled } from "./billing-scheduler.mjs";
 
@@ -187,7 +186,7 @@ async function workspaceApi(request, env, url) {
       return { ...org, subscription: subscription || { plan: "free", status: "free" }, aiUsage: { used, limit: 100, remaining: Math.max(0, 100 - used) } };
     });
     const checkoutAllowed = billingMode === "sandbox" || env.BILLING_PRODUCTION_ENABLED === "true";
-    const billingProviders = { abacatepay: billingConfigured(env, billingMode), stripe: stripeConfigured(env, billingMode) };
+    const billingProviders = { abacatepay: billingConfigured(env, billingMode) };
     const billingEnabled = Object.values(billingProviders).some(Boolean);
     const platformAdmin = String(current.user.email || "").toLowerCase() === String(env.PLATFORM_ADMIN_EMAIL || "").toLowerCase();
     return noStoreJson({ user: { id: current.user.id, name: current.user.name, email: current.user.email }, organizations, billingEnabled, billingProviders, checkoutAllowed, billingMode, platformAdmin, accountEmailEnabled: Boolean(env.EMAIL && env.AUTH_EMAIL_FROM && env.ACCOUNT_EMAIL_ENABLED === "true"), legalAccepted, termsVersion: TERMS_VERSION, privacyVersion: PRIVACY_VERSION });
@@ -638,9 +637,7 @@ export default {
       if (url.pathname === "/api/admin/billing-mode") return await platformBillingMode(request, env, url);
       if (url.pathname === "/api/admin/refunds") return await refundPayment(request, env, url);
       if (url.pathname === "/api/webhooks/abacatepay") return await abacateWebhook(request, env, url);
-      if (url.pathname === "/api/webhooks/stripe") return await stripeWebhook(request, env, url);
-      const stripeRoute = url.pathname.match(/^\/api\/billing\/stripe\/(checkout|cancel|reconcile)$/);
-      if (stripeRoute && request.method === "POST") return await stripeAction(request, env, url, stripeRoute[1]);
+      if (url.pathname === "/api/webhooks/stripe" || url.pathname.startsWith("/api/billing/stripe/")) return error("Provedor indisponível.", 404);
       if (url.pathname === "/api/billing/checkout" && request.method === "POST") return await createCheckout(request, env, url);
       if (url.pathname === "/api/billing/cancel" && request.method === "POST") return await cancelSubscription(request, env, url);
       if (url.pathname === "/api/billing/reconcile" && request.method === "POST") return await reconcileBilling(request, env, url);

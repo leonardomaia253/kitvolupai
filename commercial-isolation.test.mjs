@@ -103,3 +103,13 @@ test("Stripe webhook rejects invalid signatures and records a signed event once"
   assert.equal((await stripeWebhook(req(`t=${t},v1=${sig}`), env, url)).status, 200);
   assert.equal(events.size, 1);
 });
+
+
+test("public Worker disables Stripe routes even when credentials are supplied", async () => {
+  const { default: worker } = await import("./worker.mjs");
+  const env = { STRIPE_SECRET_KEY_SANDBOX: "sk_test_example", STRIPE_WEBHOOK_SECRET_SANDBOX: "whsec_example", STRIPE_PRICE_ID_SANDBOX: "price_example" };
+  for (const path of ["/api/webhooks/stripe", "/api/billing/stripe/checkout", "/api/billing/stripe/cancel", "/api/billing/stripe/reconcile"]) {
+    const response = await worker.fetch(new Request("https://kit.volupai.com" + path, { method: "POST" }), env);
+    assert.equal(response.status, 404, path);
+  }
+});

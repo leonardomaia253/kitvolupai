@@ -215,7 +215,7 @@
       const subscription = org?.subscription;
       const providerSelect = $("billing-provider");
       providerSelect.replaceChildren(...Object.entries(workspace.billingProviders || {}).filter(([, enabled]) => enabled).map(([provider]) => {
-        const option = document.createElement("option"); option.value = provider; option.textContent = provider === "stripe" ? "Stripe" : "AbacatePay"; return option;
+        const option = document.createElement("option"); option.value = provider; option.textContent = "AbacatePay"; return option;
       }));
       if (subscription?.provider) providerSelect.value = subscription.provider;
       $("billing-provider-label").hidden = !workspace.billingEnabled || !workspace.checkoutAllowed || Boolean(subscription?.provider) || !["owner", "admin"].includes(org?.role);
@@ -361,8 +361,6 @@
     $("passkey-login").addEventListener("click", async () => { message("Aguardando a chave de acesso…"); const result = await auth.signIn.passkey(); if (result.error) return message(result.error.message || "A chave de acesso não foi reconhecida.", true); try { await loadWorkspace(); message("Você entrou com sua chave de acesso."); } catch (error) { message(error.message, true); } });
     $("account-logout").addEventListener("click", async () => { await auth.signOut(); sessionStorage.removeItem("kit:active-organization"); location.reload(); });
     async function billingRequest(path, suppliedPayload) {
-      const provider = workspace?.organizations.find(org => org.id === $( "organization-select" ).value)?.subscription?.provider || $("billing-provider").value;
-      if (provider === "stripe") path = path.replace("/api/billing/", "/api/billing/stripe/");
       const payload = suppliedPayload || { organizationId: $("organization-select").value };
       if (path === "/api/billing/checkout" && !workspace.legalAccepted) {
         if (!$("billing-legal-checkbox").checked) throw new Error("Leia e aceite os Termos de Uso e a Política de Privacidade para continuar.");

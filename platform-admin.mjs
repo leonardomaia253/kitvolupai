@@ -1,7 +1,6 @@
 import { createAuth, verifiedSession } from "./auth.mjs";
 import { billingConfigured, getBillingMode } from "./billing.mjs";
 import { readBoundedText } from "./request-body.mjs";
-import { stripeConfigured } from "./stripe-billing.mjs";
 
 function response(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -33,7 +32,7 @@ export async function platformBillingMode(request, env, url) {
 
   if (request.method === "GET") {
     const mode = await getBillingMode(env);
-    const configured = mode => billingConfigured(env, mode) || stripeConfigured(env, mode);
+    const configured = mode => billingConfigured(env, mode);
     return response({ mode, configured: configured(mode), sandboxConfigured: configured("sandbox"), productionConfigured: configured("production") });
   }
   if (request.method !== "POST") return response({ error: "Método não permitido." }, 405);
@@ -48,7 +47,7 @@ export async function platformBillingMode(request, env, url) {
   } catch (error) {
     return response({ error: error?.code === "body_too_large" ? "Requisição muito grande." : "Modo inválido." }, error?.code === "body_too_large" ? 413 : 400);
   }
-  if (!billingConfigured(env, input.mode) && !stripeConfigured(env, input.mode)) return response({ error: `Credenciais de ${input.mode === "sandbox" ? "sandbox" : "produção"} incompletas; o modo não foi alterado.` }, 409);
+  if (!billingConfigured(env, input.mode)) return response({ error: `Credenciais de ${input.mode === "sandbox" ? "sandbox" : "produção"} incompletas; o modo não foi alterado.` }, 409);
   const now = new Date().toISOString();
   await env.APP.prepare("INSERT INTO platform_setting (id,value,updated_at,updated_by) VALUES ('billing_mode',?,?,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at,updated_by=excluded.updated_by")
     .bind(input.mode, now, current.user.id).run();
