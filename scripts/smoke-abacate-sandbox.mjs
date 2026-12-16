@@ -40,6 +40,25 @@ try {
   assert.equal(a.checkoutUrl, b.checkoutUrl);
   const count = await env.APP.prepare("SELECT COUNT(*) AS n FROM abacate_subscription WHERE organization_id='smoke-org'").first();
   assert.equal(count.n, 1);
+  if (process.argv.includes("--wait")) {
+    console.log("SANDBOX_CHECKOUT=" + a.checkoutUrl);
+    const deadline = Date.now() + 600000;
+    let active = false;
+    while (Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 10000));
+      const response = await worker.fetch(new Request(origin + "/api/billing/reconcile", { method: "POST", headers: { Cookie: cookie, Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify({ organizationId: "smoke-org" }) }), env);
+      const row = await env.APP.prepare("SELECT status,provider_subscription_id,period_end FROM abacate_subscription WHERE organization_id='smoke-org'").first();
+      if (row?.status === "active" && row.provider_subscription_id && row.period_end) { active = true; break; }
+      if (!response.ok) console.log("Reconciliation HTTP " + response.status);
+    }
+    assert.ok(active, "Sandbox payment not confirmed before timeout.");
+    console.log("Sandbox payment reconciled in local D1.");
+    const cancel = await worker.fetch(new Request(origin + "/api/billing/cancel", { method: "POST", headers: { Cookie: cookie, Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify({ organizationId: "smoke-org" }) }), env);
+    assert.equal(cancel.status, 200, "Sandbox cancellation not confirmed.");
+    const final = await env.APP.prepare("SELECT status FROM abacate_subscription WHERE organization_id='smoke-org'").first();
+    assert.equal(final.status, "cancelled");
+    console.log("Sandbox subscription cancelled and local state confirmed.");
+  }
   console.log("Sandbox real: checkout criado pelo Worker; repetição reutilizou o mesmo checkout; D1 contém um registro.");
 } finally {
   if (proxy) await proxy.dispose();
