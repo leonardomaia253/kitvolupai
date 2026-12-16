@@ -2,7 +2,7 @@
 
 ## Estado publicado
 
-- O Astro é entregue pelo Worker `kitvolupai` em `https://kitvolupai.volup-gerencia.workers.dev`.
+- O Astro é entregue pelo Worker `kitvolupai` no domínio `https://kit.volupai.com`. O endereço `workers.dev` permanece habilitado durante a transição.
 - O Worker usa os bancos D1 `kitvolupai-links` e `kitvolupai-app`. O segundo guarda usuários, sessões, organizações, passkeys, limites de autenticação e registros sincronizados.
 - O histórico `d1_migrations` está inicializado nos dois bancos de produção e registra todas as migrações existentes, incluindo as últimas correções de exclusão de conta; novas alterações podem seguir o fluxo padrão do Wrangler sem reaplicar o schema inicial.
 - Better Auth oferece cadastro, login por senha, passkeys e sessões seguras. Os cadastros não exigem confirmação de e-mail porque não há um remetente transacional configurado. Isso também significa que a recuperação por e-mail não está disponível.

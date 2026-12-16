@@ -2,6 +2,8 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "kitvolupai",
   "main": "worker.mjs",
+  "workers_dev": true,
+  "routes": [{ "pattern": "kit.volupai.com", "custom_domain": true }],
   "compatibility_date": "2026-12-12",
   "compatibility_flags": ["nodejs_compat", "fetch_redirect_error"],
   "observability": {
@@ -11,7 +13,7 @@
     "traces": { "enabled": true, "head_sampling_rate": 0.1 }
   },
   "vars": {
-    "APP_ORIGIN": "https://kitvolupai.volup-gerencia.workers.dev",
+    "APP_ORIGIN": "https://kit.volupai.com",
     "ABACATEPAY_PRO_PRODUCT_ID": "prod_5RUyQabgy1gUECrZRtJzuKKP",
     "ABACATEPAY_PRO_PRODUCT_ID_SANDBOX": "prod_cgxu2UE3424S3AzfkjHpRtCu",
     "PLATFORM_ADMIN_EMAIL": "leonardomaia253@gmail.com",

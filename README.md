@@ -83,7 +83,7 @@ O projeto usa Cloudflare Workers para executar as rotas do aplicativo e entregar
 
 O acesso por e-mail e senha não exige verificação de endereço porque o domínio genérico `workers.dev` não envia mensagens de recuperação. Oriente cada usuário a adicionar chaves de acesso em dois dispositivos e usar uma senha exclusiva. O plano Pro custa R$ 99,90/mês na AbacatePay e inclui 100 gerações de IA compartilhadas por organização em cada ciclo. As chaves ficam como secrets; o administrador Volup alterna sandbox e produção em `/admin/`. O checkout só é habilitado quando as credenciais e o produto do modo escolhido estão configurados; consulte [docs/arquitetura-saas-cloudflare.md](docs/arquitetura-saas-cloudflare.md). O resumo de reunião e o rascunho de mensagem com IA enviam o texto ao Cloudflare Workers AI; essas entradas não são persistidas pelo Kit.
 
-O Worker público desta implantação está em [https://kitvolupai.volup-gerencia.workers.dev](https://kitvolupai.volup-gerencia.workers.dev). Em desenvolvimento sem o binding D1, `worker.mjs` mantém links temporários em memória.
+O domínio configurado para o Kit é [https://kit.volupai.com](https://kit.volupai.com). O endereço [workers.dev](https://kitvolupai.volup-gerencia.workers.dev) permanece disponível durante a transição. A zona `volupai.com` precisa estar ativa no Cloudflare para o domínio personalizado resolver. Em desenvolvimento sem o binding D1, `worker.mjs` mantém links temporários em memória.
 
 ## Licença
 

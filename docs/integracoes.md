@@ -11,7 +11,7 @@ As conexões são opcionais e por organização. Somente owner/admin podem autor
 | Google Calendar | Consultar disponibilidade, criar evento e opcionalmente convidar participante | `calendar.events.owned`, `calendar.events.freebusy`, `openid`, `email` |
 | Outlook Calendar | Consultar disponibilidade, criar evento e opcionalmente convidar participante | `Calendars.ReadWrite`, `User.Read`, `openid`, `profile`, `email`, `offline_access` |
 
-Crie um aplicativo OAuth por provedor e registre a URL de retorno exata `https://kitvolupai.volup-gerencia.workers.dev/api/integrations/<provedor>/callback`, substituindo `<provedor>` por `hubspot`, `pipedrive`, `google` ou `microsoft`. Se o endereço do Worker mudar, atualize os aplicativos OAuth antes de trocar `APP_ORIGIN`.
+Crie um aplicativo OAuth por provedor e registre a URL de retorno exata `https://kit.volupai.com/api/integrations/<provedor>/callback`, substituindo `<provedor>` por `hubspot`, `pipedrive`, `google` ou `microsoft`. Durante a transição, mantenha também a URL antiga em `https://kitvolupai.volup-gerencia.workers.dev` se o provedor permitir múltiplos retornos.
 
 Configure os seguintes secrets no Worker (nunca os commite):
 

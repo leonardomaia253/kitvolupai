@@ -3,7 +3,8 @@ import { APIError } from "better-auth/api";
 import { organization } from "better-auth/plugins";
 import { passkey } from "@better-auth/passkey";
 
-export const APP_ORIGIN = "https://kitvolupai.volup-gerencia.workers.dev";
+export const APP_ORIGIN = "https://kit.volupai.com";
+const LEGACY_ORIGIN = "https://kitvolupai.volup-gerencia.workers.dev";
 
 async function sendAccountEmail(env, { to, subject, text }) {
   if (!env.EMAIL || !env.AUTH_EMAIL_FROM) throw new Error("Cloudflare Email Service is not configured.");
@@ -11,13 +12,15 @@ async function sendAccountEmail(env, { to, subject, text }) {
   await env.EMAIL.send({ to, from: env.AUTH_EMAIL_FROM, subject, text, html });
 }
 
-export function createAuth(env) {
+export function createAuth(env, request) {
   const configuredOrigin = new URL(env.APP_ORIGIN || APP_ORIGIN);
   if ((configuredOrigin.protocol !== "https:" && !(configuredOrigin.protocol === "http:" && configuredOrigin.hostname === "localhost")) || configuredOrigin.username || configuredOrigin.password || configuredOrigin.pathname !== "/" || configuredOrigin.search || configuredOrigin.hash) {
     throw new Error("APP_ORIGIN must be an HTTPS origin without a path.");
   }
-  const appOrigin = configuredOrigin.origin;
-  const relyingPartyId = configuredOrigin.hostname;
+  const allowedOrigins = [...new Set([configuredOrigin.origin, LEGACY_ORIGIN])];
+  const requestOrigin = request ? new URL(request.url).origin : null;
+  const appOrigin = allowedOrigins.includes(requestOrigin) ? requestOrigin : configuredOrigin.origin;
+  const relyingPartyId = new URL(appOrigin).hostname;
   const accountEmailConfigured = Boolean(env.EMAIL && env.AUTH_EMAIL_FROM && env.ACCOUNT_EMAIL_ENABLED === "true");
   const plugins = [
     organization({ allowUserToCreateOrganization: true, requireEmailVerificationOnInvitation: true }),
@@ -32,7 +35,7 @@ export function createAuth(env) {
     appName: "Kit Comercial Volup AI",
     baseURL: appOrigin,
     basePath: "/api/auth",
-    trustedOrigins: [appOrigin],
+    trustedOrigins: allowedOrigins,
     database: env.APP,
     secret: env.AUTH_SECRET,
     user: {

@@ -610,7 +610,7 @@ export default {
       }
       if (url.pathname.startsWith("/api/auth/")) {
         if (!env.APP || !env.AUTH_SECRET) return error("Autenticação ainda não configurada.", 503);
-        return createAuth(env).handler(request);
+        return createAuth(env, request).handler(request);
       }
       if (url.pathname === "/api/integrations" || url.pathname.startsWith("/api/integrations/")) return await integrationApi(request, env, url);
       if (url.pathname === "/api/materials" || url.pathname.startsWith("/api/materials/")) return await materialsApi(request, env, url);

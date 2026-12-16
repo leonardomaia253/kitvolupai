@@ -205,7 +205,7 @@ export async function createCheckout(request, env, url) {
 
   let result;
   try {
-    const origin = new URL(env.APP_ORIGIN || url.origin).origin;
+    const origin = url.origin;
     result = await api(env, "/subscriptions/create", {
       items: [{ id: billing.productId, quantity: 1 }],
       externalId,
