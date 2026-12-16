@@ -114,6 +114,27 @@ test("a missed paid checkout webhook is reconciled against the matching subscrip
     assert.equal(updated.period_end, "2026-02-01T00:00:00.000Z");
   } finally { globalThis.fetch = original; db.close(); }
 });
+
+test("reconciliation restores missed paid periods and preserves portal cancellation until period end", async () => {
+  const db = new DatabaseSync(":memory:"), original = globalThis.fetch;
+  try {
+    for (const file of readdirSync("migrations-app").filter(f => f.endsWith(".sql")).sort()) db.exec(readFileSync("migrations-app/" + file, "utf8"));
+    db.exec("INSERT INTO organization (id,name,slug,createdAt) VALUES ('a','A','a','2026'); INSERT INTO abacate_subscription (id,organization_id,external_id,checkout_id,provider_subscription_id,status,dev_mode,current_period_start,period_end,created_at,updated_at) VALUES ('s','a','external','bill_1','subs_1','active',1,'2026-01-01T00:00:00.000Z','2026-02-01T00:00:00.000Z','2026','2026')");
+    const APP = { prepare(sql) { return { bind(...args) { return { async first() { return db.prepare(sql).get(...args); }, async run() { return { meta: { changes: Number(db.prepare(sql).run(...args).changes) } }; } }; } }; } };
+    const env = { APP, ABACATEPAY_API_KEY_SANDBOX: "abc_dev_test", ABACATEPAY_WEBHOOK_SECRET_SANDBOX: "secret", ABACATEPAY_PRO_PRODUCT_ID_SANDBOX: "prod_test" };
+    let remote = { id: "subs_1", checkoutId: "bill_1", devMode: true, status: "ACTIVE", currentPeriodStart: "2026-02-01T00:00:00Z", currentPeriodEnd: "2026-03-01T00:00:00Z", updatedAt: "2026-02-01T00:00:00Z" };
+    globalThis.fetch = async () => Response.json({ data: remote });
+    const row = () => db.prepare("SELECT * FROM abacate_subscription WHERE id='s'").get();
+    await reconcileAbacateRow(env, row());
+    assert.equal(row().period_end, "2026-03-01T00:00:00.000Z");
+    remote = { ...remote, status: "CANCELLED", cancelPolicy: "NEXT_CYCLE", cancelledDueTo: "Cancelada pelo cliente no portal: motivo", updatedAt: "2026-02-02T00:00:00Z" };
+    await reconcileAbacateRow(env, row());
+    assert.equal(row().cancel_at_period_end, 1);
+    assert.equal(db.prepare("SELECT access_until FROM billing_entitlement WHERE id='s'").get().access_until, "2026-03-01T00:00:00.000Z");
+    await reconcileAbacateRow(env, row());
+    assert.equal(row().cancel_at_period_end, 1);
+  } finally { globalThis.fetch = original; db.close(); }
+});
 test("Stripe webhook rejects invalid signatures and records a signed event once", async () => {
   const events = new Set();
   const APP = { prepare(sql) { let args; return { bind(...values) { args = values; return this; }, async first() { return events.has(args[0]) ? { id: args[0] } : null; }, async run() { if (sql.includes("INSERT")) events.add(args[0]); } }; } };

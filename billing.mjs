@@ -196,14 +196,39 @@ async function reconcileProviderSubscription(env, row, mode) {
     throw new ProviderRequestError("provider_checkout_mismatch", false);
   }
   const providerUpdated = remote.updatedAt && !Number.isNaN(Date.parse(remote.updatedAt)) ? new Date(remote.updatedAt).toISOString() : new Date().toISOString();
-  const local = await env.APP.prepare("SELECT status,provider_updated_at FROM abacate_subscription WHERE id=?").bind(row.id).first();
+  const local = await env.APP.prepare("SELECT status,provider_updated_at,cancel_requested_at FROM abacate_subscription WHERE id=?").bind(row.id).first();
   if (!local) throw new ProviderRequestError("local_subscription_missing", false);
   const status = subscriptionStatusForProvider(remote.status, local.status);
   const now = new Date().toISOString();
-  const result = await env.APP.prepare("UPDATE abacate_subscription SET status=CASE WHEN ?='active' AND payment_failure_at IS NOT NULL AND (current_period_start IS NULL OR payment_failure_at>current_period_start) THEN 'past_due' ELSE ? END,provider_subscription_id=COALESCE(?,provider_subscription_id),provider_customer_id=COALESCE(?,provider_customer_id),method=COALESCE(?,method),provider_updated_at=?,cancel_requested_at=CASE WHEN ?='cancelled' THEN COALESCE(cancel_requested_at,?) ELSE cancel_requested_at END,canceled_at=CASE WHEN ?='cancelled' THEN COALESCE(canceled_at,?) WHEN ?='active' THEN NULL ELSE canceled_at END,cancel_at_period_end=CASE WHEN ?='cancelled' THEN 0 ELSE cancel_at_period_end END,updated_at=? WHERE id=? AND (status!='cancelled' OR ?='cancelled') AND (provider_updated_at IS NULL OR provider_updated_at<=?)")
-    .bind(status, status, remote.id, typeof remote.customerId === "string" ? remote.customerId : null, typeof remote.method === "string" ? remote.method : null, providerUpdated, status, now, status, now, status, status, now, row.id, status, providerUpdated).run();
+  const result = await env.APP.prepare("UPDATE abacate_subscription SET status=CASE WHEN ?='active' AND payment_failure_at IS NOT NULL AND (current_period_start IS NULL OR payment_failure_at>current_period_start) THEN 'past_due' ELSE ? END,provider_subscription_id=COALESCE(?,provider_subscription_id),provider_customer_id=COALESCE(?,provider_customer_id),method=COALESCE(?,method),provider_updated_at=?,canceled_at=CASE WHEN ?='cancelled' THEN COALESCE(canceled_at,?) WHEN ?='active' THEN NULL ELSE canceled_at END,cancel_at_period_end=CASE WHEN ?='active' THEN 0 ELSE cancel_at_period_end END,updated_at=? WHERE id=? AND (status!='cancelled' OR ?='cancelled') AND (provider_updated_at IS NULL OR provider_updated_at<=?)")
+    .bind(status, status, remote.id, typeof remote.customerId === "string" ? remote.customerId : null, typeof remote.method === "string" ? remote.method : null, providerUpdated, status, now, status, status, now, row.id, status, providerUpdated).run();
+  if (status === "active" && result.meta?.changes) {
+    // The provider documents these as the paid cycle. A missed renewal webhook
+    // must not leave the account on an expired period indefinitely.
+    const start = Date.parse(remote.currentPeriodStart), end = Date.parse(remote.currentPeriodEnd);
+    const trialEnd = remote.trialEndsAt ? Date.parse(remote.trialEndsAt) : null;
+    const paidCycle = !remote.trialDays || (Number.isFinite(trialEnd) && start >= trialEnd);
+    if (Number.isFinite(start) && Number.isFinite(end) && start <= Date.now() + 300000 && end > start && paidCycle) {
+      const from = new Date(start).toISOString(), until = new Date(end).toISOString();
+      await env.APP.prepare("UPDATE abacate_subscription SET current_period_start=?,period_end=?,status='active',payment_grace_until=NULL,payment_retry_cancelled=0,updated_at=? WHERE id=? AND status IN ('active','past_due') AND (current_period_start IS NULL OR current_period_start<?) AND (payment_failure_at IS NULL OR payment_failure_at<?) AND provider_updated_at=?")
+        .bind(from, until, now, row.id, from, from, providerUpdated).run();
+    }
+  }
+  if (status === "cancelled" && (typeof remote.cancelledDueTo === "string" || remote.cancelPolicy === "NEXT_CYCLE") && result.meta?.changes &&
+      !local.cancel_requested_at) {
+    await recordProviderCancellation(env, row.id, remote.cancelledDueTo, providerUpdated, remote.cancelPolicy);
+  }
   const current = await env.APP.prepare("SELECT status FROM abacate_subscription WHERE id=?").bind(row.id).first();
   return { status: current?.status || status, changed: Boolean(result.meta?.changes) };
+}
+
+export async function recordProviderCancellation(env, id, reason, eventTime, policy) {
+  const exhausted = reason === "max_payment_retries_exceeded";
+  const paidUntilEnd = policy === "NEXT_CYCLE" || (typeof reason === "string" && reason.startsWith("Cancelada pelo cliente no portal"));
+  const timestamp = Date.parse(eventTime);
+  if (!Number.isFinite(timestamp)) return;
+  await env.APP.prepare("UPDATE abacate_subscription SET cancel_at_period_end=?,payment_retry_cancelled=?,payment_grace_until=CASE WHEN ?=1 THEN strftime('%Y-%m-%dT%H:%M:%fZ',period_end,'+5 days') ELSE NULL END WHERE id=? AND status='cancelled' AND cancel_requested_at IS NULL")
+    .bind(paidUntilEnd ? 1 : 0, exhausted ? 1 : 0, exhausted ? 1 : 0, id).run();
 }
 
 export async function reconcileAbacateRow(env, row) {
@@ -232,6 +257,9 @@ export async function createCheckout(request, env, url) {
     catch { return failure("Não foi possível registrar o aceite. Tente novamente.", 503); }
   }
   const devMode = billing.apiKey.startsWith("abc_dev_") ? 1 : 0;
+  const prepaidCancellation = await env.APP.prepare("SELECT id FROM abacate_subscription WHERE organization_id=? AND dev_mode=? AND status='cancelled' AND cancel_at_period_end=1 AND period_end>? LIMIT 1")
+    .bind(member.id, devMode, new Date().toISOString()).first();
+  if (prepaidCancellation) return failure("O acesso já está pago até o fim do ciclo. Uma nova assinatura estará disponível depois dessa data.", 409);
   const existing = await env.APP.prepare("SELECT id,external_id,checkout_id,checkout_url,checkout_state,status,created_at FROM abacate_subscription WHERE organization_id=? AND ((dev_mode=? AND status IN ('creating','pending','active','past_due')) OR (dev_mode=0 AND ?=1 AND status IN ('active','past_due'))) ORDER BY CASE WHEN status IN ('active','past_due') THEN 0 ELSE 1 END,dev_mode ASC,created_at DESC LIMIT 1").bind(member.id, devMode, devMode).first();
   if (existing?.status === "active" || existing?.status === "past_due") return failure("Esta organização já tem uma assinatura ativa.", 409);
   if (existing?.status === "pending" && existing.checkout_url) return json({ checkoutUrl: existing.checkout_url });
@@ -478,9 +506,7 @@ export async function abacateWebhook(request, env, url) {
         await recordFailedPayment(env, row, event, payment);
       }
       if (event.event === "subscription.cancelled" && reconciled.status === "cancelled") {
-        const exhausted = sub.cancelledDueTo === "max_payment_retries_exceeded";
-        await env.APP.prepare("UPDATE abacate_subscription SET payment_retry_cancelled=?,payment_grace_until=CASE WHEN ?=1 THEN strftime('%Y-%m-%dT%H:%M:%fZ',period_end,'+5 days') ELSE NULL END WHERE id=? AND status='cancelled'")
-          .bind(exhausted ? 1 : 0, exhausted ? 1 : 0, row.id).run();
+        await recordProviderCancellation(env, row.id, sub.cancelledDueTo, sub.canceledAt || sub.updatedAt || event.createdAt, sub.cancelPolicy);
       }
       const now = new Date().toISOString();
       await env.APP.prepare("INSERT OR IGNORE INTO abacate_billing_event (event_id,event_type,received_at) VALUES (?,?,?)").bind(event.id, event.event, now).run();

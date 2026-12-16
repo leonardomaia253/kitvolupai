@@ -221,12 +221,12 @@
       $("billing-provider-label").hidden = !workspace.billingEnabled || !workspace.checkoutAllowed || Boolean(subscription?.provider) || !["owner", "admin"].includes(org?.role);
       const canManageBilling = ["owner", "admin"].includes(org?.role);
       $("billing-cancel").hidden = !workspace.billingEnabled || !canManageBilling || !subscription || !["active", "past_due"].includes(subscription.status);
-      $("billing-upgrade").hidden = !workspace.billingEnabled || !workspace.checkoutAllowed || !canManageBilling || Boolean(subscription && ["active", "past_due"].includes(subscription.status));
+      $("billing-upgrade").hidden = !workspace.billingEnabled || !workspace.checkoutAllowed || !canManageBilling || Boolean(subscription && (["active", "past_due"].includes(subscription.status) || (subscription.cancelAtPeriodEnd && Date.parse(subscription.accessUntil) > Date.now())));
       if (subscription && subscription.status !== "free") {
         const usage = org?.aiUsage;
         const statusLabels = { creating: "iniciando", pending: "aguardando pagamento", active: "ativa", past_due: "pagamento pendente", cancelled: "cancelada", failed: "falhou" };
         const inGrace = ["past_due", "cancelled"].includes(subscription.status) && Date.parse(subscription.accessUntil) > Date.now();
-        const paymentNotice = inGrace ? ` · Pro disponível até ${new Date(subscription.accessUntil).toLocaleDateString("pt-BR")} durante a carência` : subscription.status === "past_due" ? " · carência encerrada" : "";
+        const paymentNotice = inGrace ? ` · Pro disponível até ${new Date(subscription.accessUntil).toLocaleDateString("pt-BR")}${subscription.cancelAtPeriodEnd ? " pelo período já pago" : " durante a carência"}` : subscription.status === "past_due" ? " · carência encerrada" : "";
         $("subscription-status").textContent = `Plano ${subscription.plan} · ${statusLabels[subscription.status] || subscription.status}${paymentNotice}${subscription.status === "active" && usage ? ` · ${usage.remaining}/${usage.limit} gerações de IA restantes neste ciclo` : ""}`;
       }
       window.dispatchEvent(new CustomEvent("kit:organization-changed", { detail: { id } }));
