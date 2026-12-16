@@ -27,3 +27,5 @@ Na AbacatePay, a API v2 recusou estornos de cobranças de assinatura no teste de
 ## Verificação operacional
 
 Execute `pnpm test` e o script de isolamento antes de publicar. No ambiente de teste, confirme a entrega de cadastro e recuperação, conclua uma compra na AbacatePay, valide os eventos e as permissões Pro, simule falha e renovação, cancele e concilie um estorno. Verifique o resultado no painel do provedor e no D1. Não habilite produção enquanto houver divergências.
+
+O comando `node scripts/smoke-abacate-sandbox.mjs` cria um checkout de teste real usando D1 local isolado e verifica a reutiliza��o do checkout. Requer `ABACATEPAY_API_KEY_SANDBOX` no ambiente. A simula��o do pagamento do checkout ocorre no painel da AbacatePay. O teste gera um checkout pendente no sandbox.
