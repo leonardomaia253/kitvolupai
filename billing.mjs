@@ -1,4 +1,4 @@
-import { createAuth } from "./auth.mjs";
+import { createAuth, verifiedSession } from "./auth.mjs";
 import { hasCurrentLegalAcceptance, recordCurrentLegalAcceptance } from "./legal.mjs";
 import { readBoundedText } from "./request-body.mjs";
 
@@ -7,7 +7,9 @@ const encoder = new TextEncoder();
 
 export function billingConfigured(env, mode = "production") {
   const config = billingSettings(env, mode);
-  return Boolean(config.apiKey && config.webhookSecret && config.productId);
+  const keyMatchesMode = typeof config.apiKey === "string" && config.apiKey.startsWith("abc_") &&
+    (mode === "sandbox" ? config.apiKey.startsWith("abc_dev_") : !config.apiKey.startsWith("abc_dev_"));
+  return Boolean(keyMatchesMode && config.webhookSecret && config.productId);
 }
 
 export async function getBillingMode(env) {
@@ -39,6 +41,7 @@ export function subscriptionStatusForEvent(eventType, currentStatus) {
 }
 
 export function subscriptionStatusForProvider(value, currentStatus) {
+  if (currentStatus === "cancelled") return "cancelled";
   const status = String(value || "").toUpperCase();
   if (status === "ACTIVE") return "active";
   if (["CANCELLED", "CANCELED"].includes(status)) return "cancelled";
@@ -59,12 +62,12 @@ function sameOrigin(request, url) {
   try { return new URL(origin).origin === url.origin; } catch { return false; }
 }
 
-async function getContext(request, env, url) {
+export async function getContext(request, env, url) {
   if (!env.APP || !env.AUTH_SECRET) return { response: failure("Cobrança indisponível neste ambiente.", 503) };
   if (!sameOrigin(request, url)) return { response: failure("Origem da requisição inválida.", 403) };
   const auth = createAuth(env);
   let current;
-  try { current = await auth.api.getSession({ headers: request.headers }); } catch { /* no session */ }
+  try { current = await verifiedSession(auth, env, request.headers); } catch { /* no session */ }
   if (!current?.user?.id) return { response: failure("Entre na sua conta para continuar.", 401) };
   if (request.headers.get("Content-Type") !== "application/json") return { response: failure("Envie JSON com Content-Type application/json.", 415) };
   let input;
@@ -117,6 +120,18 @@ async function apiGet(env, path, query, mode = "production") {
   return providerRequest(env, path, { mode, method: "GET", query });
 }
 
+export async function abacateRefundCheckout(env, mode, id, externalId, reason, execute = false) {
+  const result = await apiGet(env, "/checkouts/get", { id }, mode);
+  const checkout = result?.checkout || result;
+  if (checkout?.id !== id || checkout?.externalId !== externalId || Boolean(checkout?.devMode) !== (mode === "sandbox")) throw new Error("checkout_owner_mismatch");
+  const status = String(checkout.status || "").toUpperCase();
+  if (status === "REFUNDED") return "succeeded";
+  if (status !== "PAID" && status !== "APPROVED") throw new Error("checkout_not_paid");
+  if (!execute) return "unknown";
+  await api(env, "/checkouts/refund", { id, reason }, mode);
+  return "pending";
+}
+
 function providerCheckoutUrl(value) {
   try {
     const url = new URL(value);
@@ -161,10 +176,17 @@ async function reconcileProviderSubscription(env, row, mode) {
   const status = subscriptionStatusForProvider(remote.status, row.status);
   if (status === row.status && providerUpdated === row.provider_updated_at) return { status, changed: false };
   const now = new Date().toISOString();
-  const result = await env.APP.prepare("UPDATE abacate_subscription SET status=?,provider_subscription_id=COALESCE(?,provider_subscription_id),provider_customer_id=COALESCE(?,provider_customer_id),method=COALESCE(?,method),provider_updated_at=?,cancel_requested_at=CASE WHEN ?='cancelled' THEN COALESCE(cancel_requested_at,?) WHEN ?='active' THEN NULL ELSE cancel_requested_at END,canceled_at=CASE WHEN ?='cancelled' THEN COALESCE(canceled_at,?) WHEN ?='active' THEN NULL ELSE canceled_at END,cancel_at_period_end=CASE WHEN ?='cancelled' THEN 0 ELSE cancel_at_period_end END,updated_at=? WHERE id=? AND (provider_updated_at IS NULL OR provider_updated_at<=?)")
-    .bind(status, remote.id, typeof remote.customerId === "string" ? remote.customerId : null, typeof remote.method === "string" ? remote.method : null, providerUpdated, status, now, status, status, now, status, status, now, row.id, providerUpdated).run();
+  const result = await env.APP.prepare("UPDATE abacate_subscription SET status=?,provider_subscription_id=COALESCE(?,provider_subscription_id),provider_customer_id=COALESCE(?,provider_customer_id),method=COALESCE(?,method),provider_updated_at=?,cancel_requested_at=CASE WHEN ?='cancelled' THEN COALESCE(cancel_requested_at,?) WHEN ?='active' THEN NULL ELSE cancel_requested_at END,canceled_at=CASE WHEN ?='cancelled' THEN COALESCE(canceled_at,?) WHEN ?='active' THEN NULL ELSE canceled_at END,cancel_at_period_end=CASE WHEN ?='cancelled' THEN 0 ELSE cancel_at_period_end END,updated_at=? WHERE id=? AND (status!='cancelled' OR ?='cancelled') AND (provider_updated_at IS NULL OR provider_updated_at<=?)")
+    .bind(status, remote.id, typeof remote.customerId === "string" ? remote.customerId : null, typeof remote.method === "string" ? remote.method : null, providerUpdated, status, now, status, status, now, status, status, now, row.id, status, providerUpdated).run();
   const current = await env.APP.prepare("SELECT status FROM abacate_subscription WHERE id=?").bind(row.id).first();
   return { status: current?.status || status, changed: Boolean(result.meta?.changes) };
+}
+
+export async function reconcileAbacateRow(env, row) {
+  const mode = row.dev_mode ? "sandbox" : "production";
+  if (!billingConfigured(env, mode)) return;
+  if (row.provider_subscription_id) return reconcileProviderSubscription(env, row, mode);
+  if (["creating", "pending"].includes(row.status)) return reconcileCheckout(env, row, mode);
 }
 
 function newId(prefix) {
@@ -176,8 +198,9 @@ export async function createCheckout(request, env, url) {
   const context = await getContext(request, env, url);
   if (context.response) return context.response;
   const mode = await getBillingMode(env);
+  if (mode === "production" && env.BILLING_PRODUCTION_ENABLED !== "true") return failure("Cobranças de produção aguardam validação operacional.", 503);
   const billing = billingSettings(env, mode);
-  if (!billing.apiKey || !billing.webhookSecret || !billing.productId) return failure("Assinaturas ainda não estão configuradas.", 503);
+  if (!billingConfigured(env, mode)) return failure("Assinaturas ainda não estão configuradas.", 503);
   const { member, userId, acceptLegal } = context;
   if (!await hasCurrentLegalAcceptance(env, userId)) {
     if (!acceptLegal) return failure("Leia e aceite os Termos de Uso e a Política de Privacidade atuais antes de assinar.", 428);
@@ -243,7 +266,7 @@ export async function cancelSubscription(request, env, url) {
   const context = await getContext(request, env, url);
   if (context.response) return context.response;
   const mode = await getBillingMode(env), billing = billingSettings(env, mode);
-  if (!billing.apiKey || !billing.webhookSecret || !billing.productId) return failure("Assinaturas ainda não estão configuradas.", 503);
+  if (!billingConfigured(env, mode)) return failure("Assinaturas ainda não estão configuradas.", 503);
   const devMode = billing.apiKey.startsWith("abc_dev_") ? 1 : 0;
   const active = await env.APP.prepare("SELECT id,provider_subscription_id,status,dev_mode,cancel_requested_at FROM abacate_subscription WHERE organization_id=? AND dev_mode=? AND status IN ('active','past_due','cancelled') ORDER BY created_at DESC LIMIT 1").bind(context.member.id, devMode).first();
   if (active?.status === "cancelled") return json({ ok: true, status: "cancelled" });
@@ -284,7 +307,7 @@ export async function reconcileBilling(request, env, url) {
   const context = await getContext(request, env, url);
   if (context.response) return context.response;
   const mode = await getBillingMode(env), config = billingSettings(env, mode);
-  if (!config.apiKey || !config.webhookSecret || !config.productId) return failure("Assinaturas ainda não estão configuradas.", 503);
+  if (!billingConfigured(env, mode)) return failure("Assinaturas ainda não estão configuradas.", 503);
   const devMode = config.apiKey.startsWith("abc_dev_") ? 1 : 0;
   const row = await env.APP.prepare("SELECT id,external_id,checkout_id,checkout_url,checkout_state,status,created_at,provider_subscription_id,provider_updated_at,cycle,period_end,dev_mode FROM abacate_subscription WHERE organization_id=? AND dev_mode=? AND status IN ('creating','pending','active','past_due','cancelled') ORDER BY created_at DESC LIMIT 1")
     .bind(context.member.id, devMode).first();
@@ -367,6 +390,23 @@ export function addCycle(date, cycle) {
   return result.toISOString();
 }
 
+export async function recordPaidPeriod(env, row, event, sub, payment) {
+  if (!["subscription.completed", "subscription.renewed"].includes(event.event)) return;
+  const paidAt = payment.paidAt || payment.updatedAt || event.createdAt;
+  const timestamp = Date.parse(paidAt);
+  if (!Number.isFinite(timestamp) || timestamp > Date.now() + 300000) throw new Error("invalid_payment_timestamp");
+  // The Kit Pro product is configured as a monthly subscription.
+  const cycle = String(sub.frequency || "MONTHLY").toUpperCase();
+  const end = addCycle(paidAt, cycle);
+  if (!end) throw new Error("unknown_billing_cycle");
+  const start = new Date(timestamp).toISOString(), now = new Date().toISOString();
+  await env.APP.batch([
+    env.APP.prepare("INSERT OR IGNORE INTO abacate_billing_event (event_id,event_type,received_at) VALUES (?,?,?)").bind(event.id, event.event, now),
+    env.APP.prepare("UPDATE abacate_subscription SET cycle=?,current_period_start=?,period_end=?,updated_at=? WHERE id=? AND status='active' AND changes()=1 AND (current_period_start IS NULL OR current_period_start<?)")
+      .bind(cycle, start, end, now, row.id, start),
+  ]);
+}
+
 export async function abacateWebhook(request, env, url) {
   if (!env.APP) return failure("Webhook não configurado.", 503);
   if (request.method !== "POST") return failure("Método não permitido.", 405);
@@ -395,7 +435,8 @@ export async function abacateWebhook(request, env, url) {
   if (!row) return json({ received: true });
   if (providerId) {
     try {
-      await reconcileProviderSubscription(env, { ...row, provider_subscription_id: providerId }, mode);
+      const reconciled = await reconcileProviderSubscription(env, { ...row, provider_subscription_id: providerId }, mode);
+      if (reconciled.status === "active") await recordPaidPeriod(env, row, event, sub, payment);
       const now = new Date().toISOString();
       await env.APP.prepare("INSERT OR IGNORE INTO abacate_billing_event (event_id,event_type,received_at) VALUES (?,?,?)").bind(event.id, event.event, now).run();
       return json({ received: true, reconciled: true });

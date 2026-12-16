@@ -1,0 +1,67 @@
+const status = document.getElementById("admin-status");
+    const controls = document.getElementById("admin-controls");
+    const login = document.getElementById("admin-login");
+    const token = document.getElementById("admin-token");
+    const buttons = { sandbox: document.getElementById("mode-sandbox"), production: document.getElementById("mode-production") };
+    const configured = { sandbox: false, production: false };
+    let currentMode = "production";
+    function setMode(mode) {
+      currentMode = mode;
+      for (const [name, button] of Object.entries(buttons)) button.setAttribute("aria-pressed", String(name === mode));
+    }
+    async function load() {
+      try {
+        const response = await fetch("/api/admin/billing-mode", { credentials: "same-origin", cache: "no-store" });
+        if (response.status === 401) { status.textContent = "Entre na conta Volup autorizada para abrir o painel."; login.hidden = false; return; }
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Não foi possível carregar o painel.");
+        setMode(data.mode);
+        controls.hidden = false;
+        configured.sandbox = Boolean(data.sandboxConfigured);
+        configured.production = Boolean(data.productionConfigured);
+        buttons.sandbox.disabled = !configured.sandbox;
+        buttons.production.disabled = !configured.production;
+        status.textContent = `Modo atual: ${data.mode === "sandbox" ? "sandbox" : "produção"}.`;
+      } catch (error) { status.textContent = error.message; status.dataset.error = "true"; }
+    }
+    async function change(mode) {
+      status.dataset.error = "false";
+      if (mode === currentMode) return;
+      const expected = mode === "production" ? "production" : "sandbox";
+      if (!confirm(`Alterar o modo global de cobrança para ${expected}?`)) return;
+      status.textContent = "Salvando…";
+      buttons.sandbox.disabled = true;
+      buttons.production.disabled = true;
+      try {
+        const response = await fetch("/api/admin/billing-mode", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", "X-Platform-Admin-Token": token.value }, body: JSON.stringify({ mode }) });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Não foi possível alterar o modo.");
+        setMode(data.mode);
+        token.value = "";
+        status.textContent = `Modo global alterado para ${data.mode === "sandbox" ? "sandbox" : "produção"}.`;
+      } catch {
+        status.textContent = "Não foi possível salvar a alteração. Verifique a conexão e tente novamente.";
+        status.dataset.error = "true";
+      } finally {
+        buttons.sandbox.disabled = !configured.sandbox;
+        buttons.production.disabled = !configured.production;
+      }
+    }
+    buttons.sandbox.addEventListener("click", () => change("sandbox"));
+    buttons.production.addEventListener("click", () => change("production"));
+    document.getElementById("refund-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const form = event.currentTarget, data = Object.fromEntries(new FormData(form));
+      const output = document.getElementById("refund-status");
+      if (!token.value) { output.textContent = "Informe a chave operacional."; return; }
+      if (!confirm("Confirmar solicitação de estorno integral neste ambiente?")) return;
+      output.textContent = "Consultando o provedor…";
+      try {
+        const response = await fetch("/api/admin/refunds", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", "X-Platform-Admin-Token": token.value }, body: JSON.stringify(data) });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "Falha na operação.");
+        output.textContent = `Estado do estorno: ${result.status}.`;
+      } catch (error) { output.textContent = error.message; }
+      finally { token.value = ""; }
+    });
+    load();

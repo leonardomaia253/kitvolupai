@@ -1,4 +1,4 @@
-import { createAuth } from "./auth.mjs";
+import { createAuth, verifiedSession } from "./auth.mjs";
 import { readBoundedBytes, readBoundedText } from "./request-body.mjs";
 
 const PROVIDERS = {
@@ -21,7 +21,7 @@ const originOK = (request, url) => {
 
 async function session(request, env) {
   if (!env.APP || !env.AUTH_SECRET) return null;
-  try { return await createAuth(env).api.getSession({ headers: request.headers }); } catch { return null; }
+  try { return await verifiedSession(createAuth(env, request), env, request.headers); } catch { return null; }
 }
 async function membership(env, organizationId, userId, admin = false) {
   const row = await env.APP.prepare("SELECT role FROM member WHERE organizationId = ? AND userId = ? LIMIT 1").bind(organizationId, userId).first();

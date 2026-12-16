@@ -1,5 +1,5 @@
 import { assets as bundledAssets } from "./.worker-assets.mjs";
-import { createAuth } from "./auth.mjs";
+import { createAuth, verifiedSession } from "./auth.mjs";
 import { abacateWebhook, billingConfigured, cancelSubscription, createCheckout, getBillingMode, reconcileBilling } from "./billing.mjs";
 import { platformBillingMode } from "./platform-admin.mjs";
 import { aiFeature } from "./ai.mjs";
@@ -7,6 +7,10 @@ import { acceptCurrentLegal, hasCurrentLegalAcceptance, PRIVACY_VERSION, TERMS_V
 import { readBoundedBytes, readBoundedText } from "./request-body.mjs";
 import { integrationApi, materialsApi } from "./integrations.mjs";
 import { documentUsage } from "./documents.mjs";
+import { signupConfigured, verifySignup } from "./signup-protection.mjs";
+import { stripeAction, stripeConfigured, stripeWebhook } from "./stripe-billing.mjs";
+import { refundPayment } from "./refunds.mjs";
+import { reconcileScheduled } from "./billing-scheduler.mjs";
 
 const encoder = new TextEncoder();
 const memory = new Map();
@@ -99,7 +103,7 @@ function headersFor(request, contentType) {
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
     "X-Frame-Options": "DENY",
-    "Content-Security-Policy": "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; font-src 'self'",
+    "Content-Security-Policy": "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' https://challenges.cloudflare.com; style-src 'self'; img-src 'self'; connect-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; font-src 'self'",
     "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
     "Content-Type": contentType,
   };
@@ -115,8 +119,8 @@ function noStoreJson(data, status = 200, headers = {}) {
   return json(data, status, { "Cache-Control": "no-store", "Vary": "Cookie", ...headers });
 }
 
-async function currentSession(auth, request) {
-  try { return await auth.api.getSession({ headers: request.headers }); }
+async function currentSession(auth, request, env) {
+  try { return await verifiedSession(auth, env, request.headers); }
   catch { return null; }
 }
 
@@ -130,7 +134,7 @@ async function organizationMembership(env, organizationId, userId) {
 async function linksOwner(request, env) {
   const cookie = request.headers.get("Cookie") || "";
   if (env.APP && env.AUTH_SECRET && /(?:^|;\s*)(?:__Secure-)?better-auth\.session_token=/.test(cookie)) {
-    const auth = createAuth(env), current = await currentSession(auth, request);
+    const auth = createAuth(env), current = await currentSession(auth, request, env);
     const organizationId = current?.session?.activeOrganizationId;
     if (current?.user?.id && organizationId && await organizationMembership(env, organizationId, current.user.id)) {
       return { value: `org_${organizationId}`, cookie: null, shared: true };
@@ -144,7 +148,7 @@ const workspaceCollections = new Set(["companies", "followups", "goal-scenarios"
 async function workspaceApi(request, env, url) {
   if (!env.APP || !env.AUTH_SECRET) return error("Contas ainda não estão configuradas neste ambiente.", 503);
   const auth = createAuth(env);
-  const current = await currentSession(auth, request);
+  const current = await currentSession(auth, request, env);
   if (!current?.user?.id) return noStoreJson({ error: "Entre na sua conta para continuar." }, 401);
 
   if (url.pathname === "/api/workspace" && request.method === "GET") {
@@ -159,14 +163,14 @@ async function workspaceApi(request, env, url) {
     if (results.length) {
       const subscriptions = await env.APP.prepare(`
         WITH ranked AS (
-          SELECT organization_id, id, plan, status, current_period_start, period_end, cancel_at_period_end, dev_mode, created_at,
+          SELECT organization_id, id, plan, status, current_period_start, period_end, cancel_at_period_end, dev_mode, created_at, provider,
             ROW_NUMBER() OVER (PARTITION BY organization_id ORDER BY CASE WHEN status IN ('active','past_due') THEN 0 ELSE 1 END, dev_mode ASC, created_at DESC) AS position
-          FROM abacate_subscription
+          FROM billing_subscription
           WHERE organization_id IN (SELECT value FROM json_each(?)) AND status IN ('creating','pending','active','past_due')
             AND (dev_mode = 0 OR (dev_mode = 1 AND ? = 1))
         )
         SELECT s.organization_id, s.plan, s.status, s.current_period_start AS currentPeriodStart,
-          s.period_end AS periodEnd, s.cancel_at_period_end AS cancelAtPeriodEnd, s.dev_mode AS devMode,
+          s.period_end AS periodEnd, s.cancel_at_period_end AS cancelAtPeriodEnd, s.dev_mode AS devMode, s.provider,
           CASE WHEN s.status = 'active' AND s.current_period_start IS NOT NULL THEN COUNT(u.id) ELSE 0 END AS aiUsed
         FROM ranked s
         LEFT JOIN usage_ledger u ON u.organization_id = s.organization_id AND u.feature = 'ai'
@@ -182,9 +186,11 @@ async function workspaceApi(request, env, url) {
       if (subscription) delete subscription.organization_id;
       return { ...org, subscription: subscription || { plan: "free", status: "free" }, aiUsage: { used, limit: 100, remaining: Math.max(0, 100 - used) } };
     });
-    const billingEnabled = billingConfigured(env, billingMode);
+    const checkoutAllowed = billingMode === "sandbox" || env.BILLING_PRODUCTION_ENABLED === "true";
+    const billingProviders = { abacatepay: billingConfigured(env, billingMode), stripe: stripeConfigured(env, billingMode) };
+    const billingEnabled = Object.values(billingProviders).some(Boolean);
     const platformAdmin = String(current.user.email || "").toLowerCase() === String(env.PLATFORM_ADMIN_EMAIL || "").toLowerCase();
-    return noStoreJson({ user: { id: current.user.id, name: current.user.name, email: current.user.email }, organizations, billingEnabled, billingMode, platformAdmin, accountEmailEnabled: Boolean(env.EMAIL && env.AUTH_EMAIL_FROM && env.ACCOUNT_EMAIL_ENABLED === "true"), legalAccepted, termsVersion: TERMS_VERSION, privacyVersion: PRIVACY_VERSION });
+    return noStoreJson({ user: { id: current.user.id, name: current.user.name, email: current.user.email }, organizations, billingEnabled, billingProviders, checkoutAllowed, billingMode, platformAdmin, accountEmailEnabled: Boolean(env.EMAIL && env.AUTH_EMAIL_FROM && env.ACCOUNT_EMAIL_ENABLED === "true"), legalAccepted, termsVersion: TERMS_VERSION, privacyVersion: PRIVACY_VERSION });
   }
 
   if (url.pathname !== "/api/workspace/data" || !["GET", "PUT"].includes(request.method)) return error("Método não permitido.", 405);
@@ -282,7 +288,7 @@ async function toolUsage(request, env, url) {
   try { body = JSON.parse(await readBoundedText(request, 4096)); } catch { return error("Solicitação inválida.", 400); }
   const tool = String(body?.tool || ""), policy = toolQuotas[tool];
   if (!policy || Object.keys(body).some((key) => key !== "tool" && key !== "organizationId")) return error("Ferramenta inválida.", 400);
-  const current = env.APP && env.AUTH_SECRET ? await currentSession(createAuth(env), request) : null;
+  const current = env.APP && env.AUTH_SECRET ? await currentSession(createAuth(env, request), request, env) : null;
   const calendarStart = new Date();
   let organizationId = "", tier = "free", limit = policy[0], periodStart = new Date(Date.UTC(calendarStart.getUTCFullYear(), calendarStart.getUTCMonth(), 1)), devMode = 0;
   if (current?.user?.id && body.organizationId) {
@@ -291,7 +297,7 @@ async function toolUsage(request, env, url) {
     organizationId = member.id;
     const mode = await getBillingMode(env); devMode = mode === "sandbox" ? 1 : 0;
     const now = new Date();
-    const subscription = await env.APP.prepare("SELECT current_period_start AS periodStart, period_end AS periodEnd FROM abacate_subscription WHERE organization_id=? AND status='active' AND dev_mode=? AND current_period_start<=? AND period_end>? ORDER BY created_at DESC LIMIT 1")
+    const subscription = await env.APP.prepare("SELECT current_period_start AS periodStart, period_end AS periodEnd FROM billing_subscription WHERE organization_id=? AND status='active' AND dev_mode=? AND current_period_start<=? AND period_end>? ORDER BY created_at DESC LIMIT 1")
       .bind(organizationId, devMode, now.toISOString(), now.toISOString()).first();
     if (subscription) { tier = "pro"; limit = policy[1]; periodStart = new Date(subscription.periodStart); }
   }
@@ -367,11 +373,11 @@ async function pagespeedApi(request, env, url) {
   let paid = false;
   try {
     if (env.APP && env.AUTH_SECRET) {
-      const session = await currentSession(createAuth(env), request);
+      const session = await currentSession(createAuth(env, request), request, env);
       const organizationId = session?.session?.activeOrganizationId;
       if (session?.user?.id && organizationId && await organizationMembership(env, organizationId, session.user.id)) {
         const billingMode = await getBillingMode(env), devMode = billingMode === "sandbox" ? 1 : 0;
-        const subscription = await env.APP.prepare("SELECT id FROM abacate_subscription WHERE organization_id=? AND status='active' AND dev_mode=? AND current_period_start<=? AND period_end>? ORDER BY created_at DESC LIMIT 1")
+        const subscription = await env.APP.prepare("SELECT id FROM billing_subscription WHERE organization_id=? AND status='active' AND dev_mode=? AND current_period_start<=? AND period_end>? ORDER BY created_at DESC LIMIT 1")
           .bind(organizationId, devMode, new Date().toISOString(), new Date().toISOString()).first();
         paid = Boolean(subscription);
       }
@@ -589,6 +595,9 @@ function restoreProposalForm(html, form) {
 }
 
 export default {
+  async scheduled(_event, env, ctx) {
+    ctx.waitUntil(reconcileScheduled(env));
+  },
   async fetch(request, env) {
     const url = new URL(request.url);
     try {
@@ -608,15 +617,30 @@ export default {
           headers: { "Location": destination.toString(), "Cache-Control": "no-store" },
         });
       }
+      if (url.pathname === "/api/auth-config" && request.method === "GET") {
+        return json({ signupEnabled: signupConfigured(env), siteKey: signupConfigured(env) ? env.TURNSTILE_SITE_KEY : null }, 200, { "Cache-Control": "no-store" });
+      }
+      if (/^\/api\/auth\/sign-up\/email\/?$/.test(url.pathname) && request.method === "POST") {
+        if (!signupConfigured(env)) return error("Cadastro público temporariamente indisponível.", 503);
+        if (!safeSameOrigin(request, url) || !await verifySignup(request, env, url.hostname)) return error("Confirme a verificação de segurança e tente novamente.", 403);
+      }
       if (url.pathname.startsWith("/api/auth/")) {
         if (!env.APP || !env.AUTH_SECRET) return error("Autenticação ainda não configurada.", 503);
+        if (/^\/api\/auth\/organization\//.test(url.pathname) || /^\/api\/auth\/passkey\/(generate-register-options|verify-registration|list-user-passkeys|delete-passkey|update-passkey|register)\/?$/.test(url.pathname)) {
+          const session = await currentSession(createAuth(env, request), request, env);
+          if (!session?.user?.id) return error("Confirme seu e-mail e entre na conta.", 401);
+        }
         return createAuth(env, request).handler(request);
       }
       if (url.pathname === "/api/integrations" || url.pathname.startsWith("/api/integrations/")) return await integrationApi(request, env, url);
       if (url.pathname === "/api/materials" || url.pathname.startsWith("/api/materials/")) return await materialsApi(request, env, url);
       if (url.pathname === "/api/legal/accept") return await acceptCurrentLegal(request, env, url);
       if (url.pathname === "/api/admin/billing-mode") return await platformBillingMode(request, env, url);
+      if (url.pathname === "/api/admin/refunds") return await refundPayment(request, env, url);
       if (url.pathname === "/api/webhooks/abacatepay") return await abacateWebhook(request, env, url);
+      if (url.pathname === "/api/webhooks/stripe") return await stripeWebhook(request, env, url);
+      const stripeRoute = url.pathname.match(/^\/api\/billing\/stripe\/(checkout|cancel|reconcile)$/);
+      if (stripeRoute && request.method === "POST") return await stripeAction(request, env, url, stripeRoute[1]);
       if (url.pathname === "/api/billing/checkout" && request.method === "POST") return await createCheckout(request, env, url);
       if (url.pathname === "/api/billing/cancel" && request.method === "POST") return await cancelSubscription(request, env, url);
       if (url.pathname === "/api/billing/reconcile" && request.method === "POST") return await reconcileBilling(request, env, url);

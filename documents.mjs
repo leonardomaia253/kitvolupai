@@ -1,4 +1,4 @@
-import { createAuth } from "./auth.mjs";
+import { createAuth, verifiedSession } from "./auth.mjs";
 import { getBillingMode } from "./billing.mjs";
 import { readBoundedText } from "./request-body.mjs";
 
@@ -22,7 +22,7 @@ function sameOrigin(request, url) {
 async function getUser(request, env) {
   if (!env.APP || !env.AUTH_SECRET) return { error: reply({ code: "accounts_unavailable", error: "Contas não estão configuradas." }, 503) };
   try {
-    const session = await createAuth(env).api.getSession({ headers: request.headers });
+    const session = await verifiedSession(createAuth(env, request), env, request.headers);
     if (session?.user?.id) return { user: session.user };
   } catch { /* treat an invalid session as unsigned */ }
   return { error: reply({ code: "authentication_required", error: "Entre na sua conta para acompanhar o uso da organização." }, 401) };
@@ -31,7 +31,7 @@ async function getUser(request, env) {
 async function getQuota(env, organizationId, devMode) {
   const now = Date.now();
   const subscription = await env.APP.prepare(
-    "SELECT id,current_period_start,period_end,dev_mode FROM abacate_subscription WHERE organization_id=? AND status='active' AND dev_mode=? AND current_period_start IS NOT NULL AND period_end>? ORDER BY created_at DESC LIMIT 1",
+    "SELECT id,current_period_start,period_end,dev_mode FROM billing_subscription WHERE organization_id=? AND status='active' AND dev_mode=? AND current_period_start IS NOT NULL AND period_end>? ORDER BY created_at DESC LIMIT 1",
   ).bind(organizationId, devMode, new Date(now).toISOString()).first();
   if (subscription && Date.parse(subscription.current_period_start) <= now && Date.parse(subscription.period_end) > now) {
     return { tier: "pro", limit: PRO_PERIOD_UNITS, devMode: subscription.dev_mode, periodStart: subscription.current_period_start, periodEnd: subscription.period_end };

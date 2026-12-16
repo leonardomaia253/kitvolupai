@@ -1,4 +1,4 @@
-import { createAuth } from "./auth.mjs";
+import { createAuth, verifiedSession } from "./auth.mjs";
 import { billingConfigured, getBillingMode } from "./billing.mjs";
 
 const encoder = new TextEncoder();
@@ -138,7 +138,7 @@ export async function aiFeature(request, env, url, feature) {
   if (!billingConfigured(env, billingMode)) return fail("billing_unavailable", "O plano Pro ainda não está configurado.", 503);
 
   let current;
-  try { current = await createAuth(env).api.getSession({ headers: request.headers }); } catch { /* unsigned */ }
+  try { current = await verifiedSession(createAuth(env, request), env, request.headers); } catch { /* unsigned */ }
   if (!current?.user?.id) return fail("authentication_required", "Entre na sua conta para usar os recursos de IA.", 401);
 
   const member = await env.APP.prepare("SELECT o.id FROM organization o JOIN member m ON m.organizationId=o.id WHERE o.id=? AND m.userId=? LIMIT 1")
@@ -153,7 +153,7 @@ export async function aiFeature(request, env, url, feature) {
     if (Number(rate?.hits || 0) > 10) return fail("rate_limited", "Muitas solicitações. Aguarde um minuto e tente novamente.", 429);
   }
 
-  const subscription = await env.APP.prepare("SELECT id,current_period_start,period_end,dev_mode FROM abacate_subscription WHERE organization_id=? AND status='active' AND (dev_mode=0 OR (dev_mode=1 AND ?=1)) ORDER BY dev_mode ASC,created_at DESC LIMIT 1")
+  const subscription = await env.APP.prepare("SELECT id,current_period_start,period_end,dev_mode FROM billing_subscription WHERE organization_id=? AND status='active' AND (dev_mode=0 OR (dev_mode=1 AND ?=1)) ORDER BY dev_mode ASC,created_at DESC LIMIT 1")
     .bind(member.id, billingMode === "sandbox" ? 1 : 0).first();
   if (!subscription || !subscription.current_period_start || !subscription.period_end || Date.parse(subscription.period_end) <= Date.now()) {
     return fail("subscription_required", "Este recurso exige o plano Pro ativo.", 402);

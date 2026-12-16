@@ -1,6 +1,7 @@
-import { createAuth } from "./auth.mjs";
+import { createAuth, verifiedSession } from "./auth.mjs";
 import { billingConfigured, getBillingMode } from "./billing.mjs";
 import { readBoundedText } from "./request-body.mjs";
+import { stripeConfigured } from "./stripe-billing.mjs";
 
 function response(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -26,13 +27,14 @@ export async function platformBillingMode(request, env, url) {
   }
 
   let current;
-  try { current = await createAuth(env).api.getSession({ headers: request.headers }); } catch { /* unsigned request */ }
+  try { current = await verifiedSession(createAuth(env, request), env, request.headers); } catch { /* unsigned request */ }
   if (!current?.user?.id) return response({ error: "Entre na conta administrativa." }, 401);
   if (String(current.user.email || "").toLowerCase() !== env.PLATFORM_ADMIN_EMAIL.toLowerCase()) return response({ error: "Acesso restrito ao administrador Volup." }, 403);
 
   if (request.method === "GET") {
     const mode = await getBillingMode(env);
-    return response({ mode, configured: billingConfigured(env, mode), sandboxConfigured: billingConfigured(env, "sandbox"), productionConfigured: billingConfigured(env, "production") });
+    const configured = mode => billingConfigured(env, mode) || stripeConfigured(env, mode);
+    return response({ mode, configured: configured(mode), sandboxConfigured: configured("sandbox"), productionConfigured: configured("production") });
   }
   if (request.method !== "POST") return response({ error: "Método não permitido." }, 405);
   if (!env.PLATFORM_ADMIN_TOKEN || !equalSecret(request.headers.get("X-Platform-Admin-Token") || "", env.PLATFORM_ADMIN_TOKEN)) return response({ error: "Chave operacional inválida." }, 401);
@@ -46,7 +48,7 @@ export async function platformBillingMode(request, env, url) {
   } catch (error) {
     return response({ error: error?.code === "body_too_large" ? "Requisição muito grande." : "Modo inválido." }, error?.code === "body_too_large" ? 413 : 400);
   }
-  if (!billingConfigured(env, input.mode)) return response({ error: `Credenciais de ${input.mode === "sandbox" ? "sandbox" : "produção"} incompletas; o modo não foi alterado.` }, 409);
+  if (!billingConfigured(env, input.mode) && !stripeConfigured(env, input.mode)) return response({ error: `Credenciais de ${input.mode === "sandbox" ? "sandbox" : "produção"} incompletas; o modo não foi alterado.` }, 409);
   const now = new Date().toISOString();
   await env.APP.prepare("INSERT INTO platform_setting (id,value,updated_at,updated_by) VALUES ('billing_mode',?,?,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at,updated_by=excluded.updated_by")
     .bind(input.mode, now, current.user.id).run();

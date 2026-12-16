@@ -1,0 +1,86 @@
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve, dirname } from "node:path";
+import { execFileSync } from "node:child_process";
+import { getPlatformProxy } from "wrangler";
+import { createAuth } from "../auth.mjs";
+import worker from "../worker.mjs";
+
+// This audit uses an isolated local D1 database. It never connects to remote bindings.
+const root = await mkdtemp(join(tmpdir(), "kit-tenant-audit-"));
+let proxy;
+try {
+  execFileSync(process.execPath, ["node_modules/wrangler/bin/wrangler.js", "d1", "migrations", "apply", "kitvolupai-app", "--local", "--persist-to", root], { stdio: "pipe", env: { ...process.env, CI: "true" } });
+  proxy = await getPlatformProxy({ configPath: resolve("wrangler.jsonc"), persist: { path: join(root, "v3") }, remoteBindings: false, envFiles: [] });
+  const env = { ...proxy.env, AUTH_SECRET: "local-audit-secret-32-characters-minimum", ACCOUNT_EMAIL_ENABLED: "false" };
+  const db = env.APP;
+  assert.ok(await db.prepare("SELECT name FROM sqlite_master WHERE name='billing_subscription'").first(), "isolated migration database missing");
+  const auth = createAuth(env);
+  const users = [];
+  for (const letter of ["a", "b"]) {
+    const response = await auth.api.signUpEmail({ body: { name: letter, email: `audit-${letter}@example.test`, password: "local-test-password-123" }, asResponse: true });
+    assert.equal(response.status, 200);
+    const user = (await response.json()).user;
+    await db.prepare("UPDATE user SET emailVerified=1 WHERE id=?").bind(user.id).run();
+    const cookie = response.headers.getSetCookie().map(value => value.split(";")[0]).join("; ");
+    assert.ok(cookie);
+    const org = `audit-org-${letter}`, now = new Date().toISOString();
+    await db.batch([
+      db.prepare("INSERT INTO organization (id,name,slug,createdAt) VALUES (?,?,?,?)").bind(org, letter, org, now),
+      db.prepare("INSERT INTO member (id,organizationId,userId,role,createdAt) VALUES (?,?,?,'owner',?)").bind(`member-${letter}`, org, user.id, now),
+    ]);
+    users.push({ cookie, org });
+  }
+  env.ACCOUNT_EMAIL_ENABLED = "true";
+  const [a, b] = users, origin = "https://kit.volupai.com", now = new Date().toISOString();
+  async function call(user, path, method = "GET", body) {
+    return worker.fetch(new Request(origin + path, { method, headers: { Cookie: user.cookie, Origin: origin, ...(body ? { "Content-Type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) }), env);
+  }
+  const payload = organizationId => ({ organizationId, stores: { leads: { changes: [{ id: "lead1", record: { name: "Private" }, updatedAt: now }], deletedIds: [] } } });
+  assert.equal((await call(a, "/api/workspace/data", "PUT", payload(a.org))).status, 200);
+  assert.equal((await call(b, "/api/workspace/data", "PUT", payload(a.org))).status, 403);
+  assert.equal((await call(b, `/api/workspace/data?organizationId=${a.org}`)).status, 403);
+  for (const path of ["/api/integrations", "/api/materials", "/api/documents/usage"]) {
+    assert.equal((await call(b, `${path}?organizationId=${a.org}`)).status, 403, path);
+  }
+  for (const path of ["/api/billing/checkout", "/api/billing/cancel", "/api/billing/reconcile", "/api/billing/stripe/checkout", "/api/billing/stripe/cancel"]) {
+    assert.equal((await call(b, path, "POST", { organizationId: a.org })).status, 403, path);
+  }
+  const own = await call(a, `/api/workspace/data?organizationId=${a.org}`);
+  assert.equal(own.status, 200);
+  const other = await call(b, `/api/workspace/data?organizationId=${b.org}`);
+  assert.equal(other.status, 200);
+  assert.ok(!(await other.text()).includes("Private"));
+  assert.ok((await own.text()).includes("Private"));
+  const account = await call(b, "/api/workspace");
+  const data = await account.json();
+  assert.deepEqual(data.organizations.map(org => org.id), [b.org]);
+  const outbox = [];
+  const emailEnv = { ...env, EMAIL: { async send(message) { outbox.push(message); } }, AUTH_EMAIL_FROM: "contato@volupai.com" };
+  const emailAuth = createAuth(emailEnv);
+  const signup = await emailAuth.api.signUpEmail({ body: { name: "c", email: "audit-c@example.test", password: "local-test-password-123", callbackURL: origin + "/conta/" }, asResponse: true });
+  assert.equal(signup.status, 200);
+  assert.equal(signup.headers.getSetCookie().length, 0);
+  const verifyLink = outbox.at(-1)?.text.match(/https:\/\/\S+/)?.[0];
+  assert.ok(verifyLink, "verification email missing");
+  const verified = await worker.fetch(new Request(verifyLink), emailEnv);
+  assert.equal(verified.status, 302);
+  assert.equal((await db.prepare("SELECT emailVerified FROM user WHERE email=?").bind("audit-c@example.test").first()).emailVerified, 1);
+  const reset = await worker.fetch(new Request(origin + "/api/auth/request-password-reset", { method: "POST", headers: { Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify({ email: "audit-c@example.test", redirectTo: origin + "/conta/" }) }), emailEnv);
+  assert.equal(reset.status, 200);
+  const resetLink = outbox.at(-1)?.text.match(/https:\/\/\S+/)?.[0];
+  assert.ok(resetLink, "reset email missing");
+  const redirect = await worker.fetch(new Request(resetLink), emailEnv);
+  assert.equal(redirect.status, 302);
+  const token = new URL(redirect.headers.get("Location")).searchParams.get("token");
+  assert.ok(token);
+  const changed = await worker.fetch(new Request(origin + "/api/auth/reset-password", { method: "POST", headers: { Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify({ token, newPassword: "new-local-test-password-456" }) }), emailEnv);
+  assert.equal(changed.status, 200);
+  assert.equal((await worker.fetch(new Request(origin + "/api/auth/reset-password", { method: "POST", headers: { Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify({ token, newPassword: "another-local-password-789" }) }), emailEnv)).status, 400);
+  console.log("Tenant isolation verified through Worker routes with local D1 and real authenticated sessions.");
+  console.log("Email verification and password reset verified with a local email outbox.");
+} finally {
+  if (proxy) await proxy.dispose();
+  if (dirname(resolve(root)) === resolve(tmpdir())) await rm(root, { recursive: true, force: true });
+}

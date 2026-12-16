@@ -6,6 +6,7 @@
   "routes": [{ "pattern": "kit.volupai.com", "custom_domain": true }],
   "compatibility_date": "2026-12-12",
   "compatibility_flags": ["nodejs_compat", "fetch_redirect_error"],
+  "triggers": { "crons": ["*/15 * * * *"] },
   "observability": {
     "enabled": true,
     "redact_query_string": true,
@@ -18,7 +19,8 @@
     "ABACATEPAY_PRO_PRODUCT_ID_SANDBOX": "prod_cgxu2UE3424S3AzfkjHpRtCu",
     "PLATFORM_ADMIN_EMAIL": "leonardomaia253@gmail.com",
     "AUTH_EMAIL_FROM": "contato@volupai.com",
-    "ACCOUNT_EMAIL_ENABLED": "false"
+    "ACCOUNT_EMAIL_ENABLED": "true",
+    "BILLING_PRODUCTION_ENABLED": "false"
   },
   "ai": { "binding": "AI" },
   "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["contato@volupai.com"] }],
