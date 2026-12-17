@@ -1,4 +1,5 @@
 import { readValidatedDocx } from './docx-guard.js';
+import { extractRtfText } from './rtf-text.js';
 const $ = (id) => document.getElementById(id);
 const operation = $('doc-operation');
 if (operation) {
@@ -502,14 +503,12 @@ if (operation) {
   }
 
   async function readTextSource(file) {
-    let value = await file.text();
     const extension = file.name.split('.').pop().toLowerCase();
+    let value = extension==='rtf' ? extractRtfText(new Uint8Array(await file.arrayBuffer())) : await file.text();
     if (extension === 'html' || extension === 'htm') {
       const parsed = new DOMParser().parseFromString(value, 'text/html');
       parsed.querySelectorAll('script,style,template,noscript,svg,iframe,object').forEach((node) => node.remove());
       value = parsed.body.innerText || parsed.body.textContent || '';
-    } else if (extension === 'rtf') {
-      value = value.replace(/\\'[0-9a-f]{2}/gi, ' ').replace(/\\(?:par|line)\b ?/gi, '\n').replace(/\\[a-z]+-?\d* ?/gi, '').replace(/[{}]/g, '').replace(/\\\\/g, '\\').replace(/\\[{}]/g, (match) => match.slice(1)).replace(/\n{3,}/g, '\n\n');
     }
     if (!value.trim()) throw new Error('O arquivo não contém texto para converter.');
     if (value.length > 1_000_000) throw new Error('O texto ultrapassa o limite de 1 milhão de caracteres.');

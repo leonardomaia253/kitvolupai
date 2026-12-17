@@ -2,6 +2,8 @@ import { test, expect } from './fixtures.mjs';
 import { PDFDocument } from 'pdf-lib';
 import { Document, Packer, Paragraph, Table, TableRow, TableCell, HeadingLevel } from 'docx';
 import catalog from '../frontend/src/data/catalog.json' with { type: 'json' };
+import { readFile } from 'node:fs/promises';
+import mammoth from 'mammoth';
 
 async function openTool(page, cover) {
   await page.goto('/ferramentas/');
@@ -230,6 +232,22 @@ test('text conversion produces a Word document', async ({ page }) => {
   const downloadPromise = page.waitForEvent('download');
   await page.locator('#doc-download').click();
   expect((await downloadPromise).suggestedFilename()).toMatch(/\.docx$/i);
+});
+
+test('RTF to Word preserves accented text and hides metadata',async({page})=>{
+  await openTool(page,'documents');
+  await page.locator('#doc-operation').selectOption('text-to-docx');
+  const rtf="{\\rtf1\\ansi\\ansicpg1252{\\fonttbl{\\f0 Arial;}} Ol\\'e1, a\\u231?\\u227?o}";
+  await page.locator('#doc-files').setInputFiles({name:'texto.rtf',mimeType:'application/rtf',buffer:Buffer.from(rtf)});
+  await completeSteps(page,{});
+  await page.locator('#doc-run').click();
+  await expect(page.locator('#doc-download')).toBeVisible();
+  const pending=page.waitForEvent('download');
+  await page.locator('#doc-download').click();
+  const download=await pending;
+  const {value}=await mammoth.extractRawText({buffer:await readFile(await download.path())});
+  expect(value).toContain('Olá, ação');
+  expect(value).not.toContain('Arial');
 });
 
 test('document conversion can discard an unresolved quota confirmation', async ({ page }) => {
