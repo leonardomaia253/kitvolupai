@@ -31,3 +31,22 @@ test('price calculator computes the requested discount', async ({ page }) => {
   await page.locator('#d-calc').click();
   await expect(page.locator('#d-result')).toContainText('900');
 });
+
+test('saved tool results confirm inline and do not duplicate',async({page})=>{
+  await page.goto('/ferramentas/precos-e-descontos/');
+  await page.locator('#d-price').fill('1000');
+  await page.locator('#d-rate').fill('10');
+  await page.locator('#d-limit').fill('15');
+  const panel=page.locator('.tool-panel:not([hidden])'), next=panel.locator('.flow-next');
+  while(await next.isVisible()) await next.click();
+  await page.locator('#d-calc').click();
+  const save=panel.getByRole('button',{name:'Salvar resultado'});
+  await save.click();
+  await expect(panel.getByRole('status').filter({hasText:'Resultado salvo'})).toBeVisible();
+  await save.click();
+  await expect(panel.getByText('Este resultado já está no histórico.')).toBeVisible();
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('kit:tool-history')).length)).toBe(1);
+  await panel.getByRole('button',{name:'Ver histórico'}).click();
+  await expect(page.locator('.history-panel')).toHaveAttribute('open','');
+  await expect(page.locator('#tool-history-list')).toContainText('Condição comercial');
+});

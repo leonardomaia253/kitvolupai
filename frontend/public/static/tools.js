@@ -208,18 +208,32 @@ function renderToolHistory() {
   }
 }
 function addToolHistory(type, title, data) {
+  if (!data || typeof data !== 'object') return {ok:false,message:'Gere um resultado antes de salvar.'};
   const serialized = JSON.stringify(data);
-  if (serialized.length > 16000) return say('backup-status', 'Este resultado é grande demais para guardar no histórico. Copie ou exporte o conteúdo.');
+  if (serialized.length > 16000) return {ok:false,message:'Resultado grande demais para o histórico. Copie ou exporte o conteúdo.'};
   const entries = readStore('tool-history');
-  if (entries.length >= 1000) return say('backup-status', 'O histórico atingiu mil resultados. Exclua registros antigos ou baixe um backup antes de continuar.');
+  if (entries.some(item=>item.type===type && JSON.stringify(item.data)===serialized)) return {ok:true,message:'Este resultado já está no histórico.'};
+  if (entries.length >= 1000) return {ok:false,message:'O histórico atingiu mil resultados. Exclua registros antigos antes de continuar.'};
   entries.unshift({ id: crypto.randomUUID(), type, title, data, createdAt: new Date().toISOString() });
-  if (writeStore('tool-history', entries)) { renderToolHistory(); say('backup-status', `Resultado salvo ${storageDescription()}.`); }
+  if (!writeStore('tool-history', entries)) return {ok:false,message:'Não foi possível salvar. Confira o espaço disponível no navegador.'};
+  renderToolHistory();
+  return {ok:true,message:`Resultado salvo ${storageDescription()}.`};
 }
 function addHistoryAction(afterId, type, title, getData) {
   const anchor = $(afterId), button = document.createElement('button');
   button.type = 'button'; button.className = 'tool-button secondary history-save-action'; button.textContent = 'Salvar resultado'; button.hidden = true;
-  anchor.after(button);
-  button.addEventListener('click', () => addToolHistory(type, title, getData()));
+  const status=document.createElement('span'); status.className='history-save-status'; status.setAttribute('role','status');
+  const view=document.createElement('button'); view.type='button'; view.className='text-button'; view.textContent='Ver histórico'; view.hidden=true;
+  anchor.after(button,status,view);
+  button.addEventListener('click',()=>{
+    const result=addToolHistory(type,title,getData());
+    status.textContent=result.message; view.hidden=!result.ok;
+  });
+  view.addEventListener('click',()=>{
+    const panel=$('tool-history-list').closest('details'); if(!panel)return;
+    panel.open=true; panel.querySelector('summary')?.focus();
+  });
+  button.markReady=()=>{button.hidden=false;status.textContent='';view.hidden=true;};
   return button;
 }
 $('tool-history-list').addEventListener('click', (event) => {
@@ -291,7 +305,7 @@ $('d-calc').addEventListener('click', () => {
   lastDiscountRecord = { context, referencePrice: price, discountPercent: rate, finalPrice, savings, approvalRequired: needsApproval, grossMarginPercent: margin, minimumMarginPercent: floor, reason };
   $('d-copy-approval').hidden = false;
   $('d-copy-approval').textContent = 'Copiar resumo da condição';
-  discountHistoryAction.hidden = false;
+  discountHistoryAction.markReady();
 });
 const discountHistoryAction = addHistoryAction('d-result', 'pricing', 'Condição comercial', () => lastDiscountRecord);
 $('d-copy-approval').addEventListener('click', async () => {
@@ -653,7 +667,7 @@ $('m-summarize').addEventListener('click', () => {
   meetingSummary = Object.entries(groups).filter(([, items]) => items.length).map(([heading, items]) => `${heading}\n${items.map((x) => `• ${x}`).join('\n')}`).join('\n\n');
   say('m-result', meetingSummary);
   $('m-create-tasks').hidden = meetingTasks.length === 0; $('m-copy').hidden = false;
-  lastMeetingRecord = { meeting: $('m-client').value.trim(), summary: meetingSummary }; meetingHistoryAction.hidden = false;
+  lastMeetingRecord = { meeting: $('m-client').value.trim(), summary: meetingSummary }; meetingHistoryAction.markReady();
 });
 $('m-create-tasks').addEventListener('click', async () => {
   const meeting = $('m-client').value.trim() || 'Reunião comercial';
@@ -680,7 +694,7 @@ $('m-ai-summarize').addEventListener('click', async () => {
   const today = todayISO();
   meetingTasks = (result.actions || []).map(item => { const due = item.due ? normalizeCRMDate(item.due) : ''; const usableDue = due && due >= today ? due : ''; return { action: item.task, owner: item.owner || '', date: usableDue || addDaysISO(today, 1), originalDue: due, suggestedDue: !due }; });
   say('m-result', meetingSummary || 'Não há tópicos para mostrar.'); $('m-create-tasks').hidden = meetingTasks.length === 0; $('m-copy').hidden = false;
-  lastMeetingRecord = { meeting: client, summary: meetingSummary }; meetingHistoryAction.hidden = false;
+  lastMeetingRecord = { meeting: client, summary: meetingSummary }; meetingHistoryAction.markReady();
 });
 
 // Contextual messages with a concrete CTA; WhatsApp opens only after the user asks.
@@ -704,7 +718,7 @@ $('msg-generate').addEventListener('click', () => {
   generatedMessage = channel === 'E-mail' ? `Assunto: ${subjects[kind]} — ${context}\n\n${first}\n\n${bodies[kind]}\n\n${next}\n\nAbraços,\n${company}` : `${first}\n\n${bodies[kind]}\n\n${next}\n\n${company}`;
   say('msg-result', generatedMessage); $('msg-count').textContent = `${generatedMessage.length} caracteres · Revise o tom, as informações e o próximo passo antes de enviar.`;
   $('msg-copy').hidden = false; $('msg-open').hidden = channel !== 'WhatsApp';
-  lastMessageRecord = { channel, kind, recipient: name, signature: company, context, nextStep: next, draft: generatedMessage }; messageHistoryAction.hidden = false;
+  lastMessageRecord = { channel, kind, recipient: name, signature: company, context, nextStep: next, draft: generatedMessage }; messageHistoryAction.markReady();
 });
 $('msg-copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(generatedMessage); say('msg-copy', 'Copiado ✓'); } catch { say('msg-result', 'Não foi possível acessar a área de transferência neste navegador.'); } });
 $('msg-open').addEventListener('click', () => { if (generatedMessage) window.open(`https://wa.me/?text=${encodeURIComponent(generatedMessage)}`, '_blank', 'noopener,noreferrer'); });
@@ -716,7 +730,7 @@ $('msg-ai-generate').addEventListener('click', async () => {
   generatedMessage = payload.channel === 'E-mail' ? `Assunto: ${result.subject}\n\n${result.body}\n\n${payload.signature}` : `${result.body}\n\n${payload.signature}`;
   say('msg-result', generatedMessage); $('msg-count').textContent = `${generatedMessage.length} caracteres · Revise nomes, fatos e próximo passo antes de enviar.`;
   $('msg-copy').hidden = false; $('msg-open').hidden = payload.channel !== 'WhatsApp';
-  lastMessageRecord = { ...payload, draft: generatedMessage }; messageHistoryAction.hidden = false;
+  lastMessageRecord = { ...payload, draft: generatedMessage }; messageHistoryAction.markReady();
 });
 
 // Goal dashboard shows pace, gap, and pipeline coverage, then stores named snapshots.
@@ -911,7 +925,7 @@ $('c-calc').addEventListener('click', () => {
   const basePay = eligible * base / 100, acceleratorPay = excess * accelerator / 100, total = basePay + acceleratorPay, effective = eligible ? total / eligible * 100 : 0;
   say('c-result', `Vendas líquidas elegíveis: ${brl(eligible)}\nAtingimento: ${attainment === null ? 'meta não informada' : `${attainment.toFixed(1)}%`} · Parcela acima da meta: ${brl(excess)}\nComissão base (${base}%): ${brl(basePay)}\nAcelerador (${accelerator}% somente no excedente): ${brl(acceleratorPay)}\nEstimativa total: ${brl(total)} · taxa efetiva: ${effective.toFixed(2)}%\n\nEstimativa baseada nas regras preenchidas; valide a base de cálculo e as condições do plano de comissão da empresa.`);
   lastCommissionRecord = { sales, cancelled, goal, basePercent: base, acceleratorPercent: accelerator, eligible, basePay, acceleratorPay, total };
-  commissionHistoryAction.hidden = false;
+  commissionHistoryAction.markReady();
 });
 let lastCommissionRecord = null;
 const commissionHistoryAction = addHistoryAction('c-result', 'commission', 'Estimativa de comissão', () => lastCommissionRecord);
@@ -933,7 +947,7 @@ $('cal-create').addEventListener('click', () => {
   $('cal-google').hidden = false;
   say('cal-result', `Convite criado para ${begin.toLocaleString('pt-BR')} até ${end.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}. O arquivo .ics pode ser anexado a um e-mail ou aberto no calendário. ${email ? `Convidado: ${email}.` : 'Adicione o e-mail do cliente se quiser incluí-lo como convidado.'}`);
   lastCalendarRecord = { client, contact, owner, email, start: begin.toISOString(), end: end.toISOString(), durationMinutes: duration, description };
-  calendarHistoryAction.hidden = false;
+  calendarHistoryAction.markReady();
 });
 let lastCalendarRecord = null;
 let lastCalendarOperationKey = "";
@@ -989,7 +1003,7 @@ $('cal-create-connected').addEventListener('click', async () => {
   if (payload.sendInvite && !payload.email) return say('cal-result', 'Informe o e-mail do contato para enviar o convite.');
   calendarNewButton.hidden = true;
   const provider = $('cal-provider').value; $('cal-create-connected').disabled = true; say('cal-result', 'Criando evento no calendário…');
-  try { const operationId = await calendarOperationId(provider, payload); const response = await fetch(`/api/integrations/${provider}/calendar/events`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...payload, operationId }) }); const data = await response.json(); if (!response.ok) throw new Error(data.error || 'Não foi possível criar o evento.'); const link = data.url ? ` ${data.url}` : ''; say('cal-result', `Evento criado no calendário conectado.${link}`); lastCalendarRecord = { ...payload, provider, eventId: data.id, eventUrl: data.url }; calendarHistoryAction.hidden = false; calendarNewButton.hidden = false; }
+  try { const operationId = await calendarOperationId(provider, payload); const response = await fetch(`/api/integrations/${provider}/calendar/events`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...payload, operationId }) }); const data = await response.json(); if (!response.ok) throw new Error(data.error || 'Não foi possível criar o evento.'); const link = data.url ? ` ${data.url}` : ''; say('cal-result', `Evento criado no calendário conectado.${link}`); lastCalendarRecord = { ...payload, provider, eventId: data.id, eventUrl: data.url }; calendarHistoryAction.markReady(); calendarNewButton.hidden = false; }
   catch (error) { say('cal-result', (error.message || 'Falha ao criar o evento.') + ' Tente novamente sem alterar os dados para consultar a mesma operação.'); }
   finally { $('cal-create-connected').disabled = false; }
 });
