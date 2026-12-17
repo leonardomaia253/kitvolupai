@@ -59,6 +59,30 @@ test('PDF merge produces a downloadable file', async ({ page }) => {
   expect(download.suggestedFilename()).toMatch(/\.pdf$/i);
 });
 
+for (const operation of ['reorder-pdf', 'rotate-pdf']) {
+  test(`PDF ${operation} preserves requested page geometry`, async ({ page }) => {
+    const pdf = await PDFDocument.create();
+    pdf.addPage([100, 200]); pdf.addPage([200, 300]); pdf.addPage([300, 400]);
+    await openTool(page, 'documents');
+    await page.locator('#doc-operation').selectOption(operation);
+    await page.locator('#doc-files').setInputFiles({ name: 'source.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await pdf.save()) });
+    await completeSteps(page, operation === 'reorder-pdf' ? { '#doc-page-order': '3, 1' } : { '#doc-rotation': '90' });
+    await page.locator('#doc-run').click();
+    await expect(page.locator('#doc-download')).toBeVisible({ timeout: 15000 });
+    const downloaded = page.waitForEvent('download');
+    await page.locator('#doc-download').click();
+    const stream = await (await downloaded).createReadStream();
+    const chunks = []; for await (const chunk of stream) chunks.push(chunk);
+    const result = await PDFDocument.load(Buffer.concat(chunks));
+    if (operation === 'reorder-pdf') {
+      expect(result.getPages().map(p => p.getWidth())).toEqual([300, 100]);
+    } else {
+      expect(result.getPageCount()).toBe(3);
+      expect(result.getPages().map(p => p.getRotation().angle)).toEqual([90, 90, 90]);
+    }
+  });
+}
+
 test('calendar generates an ICS invitation', async ({ page }) => {
   await openTool(page, 'calendar');
   await completeSteps(page, { '#cal-client': 'Acme', '#cal-owner': 'Ana', '#cal-date': '2027-02-10T14:00', '#cal-duration': '30' });

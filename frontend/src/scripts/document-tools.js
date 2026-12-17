@@ -129,6 +129,13 @@ if (operation) {
   function updateOperation() {
     if (pendingOutput) { operation.value = pendingOutput.operation; showError('Confirme ou descarte a operação pendente antes de mudar a conversão.'); return; }
     const isSplit = operation.value === 'split-pdf';
+    const isReorder = operation.value === 'reorder-pdf';
+    const isRotate = operation.value === 'rotate-pdf';
+    $('doc-order-field').hidden = !isReorder;
+    $('doc-page-order').disabled = !isReorder;
+    $('doc-page-order').required = isReorder;
+    $('doc-rotation-field').hidden = !isRotate;
+    $('doc-rotation').disabled = !isRotate;
     rangeField.hidden = !isSplit;
     rangeInput.disabled = !isSplit;
     rangeInput.required = isSplit;
@@ -316,6 +323,27 @@ if (operation) {
     return { blob: await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 4 } }), name: `${basename(selectedFiles[0].name)}-separado.zip`, pageCount: extractedPages };
   }
 
+  async function editPdf(PDFDocument, rotate) {
+    const source = await ensurePdfLibFile(selectedFiles[0], PDFDocument);
+    const count = source.getPageCount();
+    if (!count || count > MAX_PDF_PAGES) throw new Error(`Esta operação aceita até ${MAX_PDF_PAGES} páginas.`);
+    let indices = source.getPageIndices();
+    if (!rotate) {
+      const parts = $('doc-page-order').value.split(',').map(value => value.trim());
+      if (!parts.length || parts.length > MAX_PDF_PAGES || parts.some(value => !/^\d+$/.test(value) || +value < 1 || +value > count)) {
+        throw new Error(`Informe até ${MAX_PDF_PAGES} números de página entre 1 e ${count}, separados por vírgulas.`);
+      }
+      indices = parts.map(value => Number(value) - 1);
+    }
+    const output = await PDFDocument.create();
+    const library = rotate ? await import('pdf-lib') : null;
+    for (const page of await output.copyPages(source, indices)) {
+      if (rotate) page.setRotation(library.degrees((page.getRotation().angle + Number($('doc-rotation').value)) % 360));
+      output.addPage(page);
+    }
+    return { blob: new Blob([await output.save()], { type: 'application/pdf' }), name: `${basename(selectedFiles[0].name)}-editado.pdf`, pageCount: indices.length };
+  }
+
   async function makeImagesPdf(PDFDocument) {
     const output = await PDFDocument.create();
     for (let index = 0; index < selectedFiles.length; index++) {
@@ -492,6 +520,7 @@ if (operation) {
     const selected = operation.value;
     if (selected === 'merge-pdf') return makeMergedPdf(await loadPdfLib());
     if (selected === 'split-pdf') return makeSplitZip(await loadPdfLib());
+    if (selected === 'reorder-pdf' || selected === 'rotate-pdf') return editPdf(await loadPdfLib(), selected === 'rotate-pdf');
     if (selected === 'images-to-pdf') return makeImagesPdf(await loadPdfLib());
     if (selected === 'pdf-to-text') return makePdfText(selectedFiles[0]);
     if (selected === 'pdf-to-docx') return makePdfDocx(selectedFiles[0]);
@@ -615,13 +644,14 @@ if (operation) {
   }
 
   operation.addEventListener('change', updateOperation);
-  fileInput.addEventListener('change', () => {
+  function selectFiles() {
     if (pendingOutput) { fileInput.value = ''; showError('Confirme ou descarte a operação pendente antes de trocar os arquivos.'); return; }
     resetOutput(); clearResult();
     for (const file of fileInput.files || []) selectedFiles.push(file);
     fileInput.value = '';
     renderSelectedFiles();
-  });
+  }
+  fileInput.addEventListener('change', selectFiles);
   $('doc-clear').addEventListener('click', () => {
     if (pendingOutput) { showError('Confirme ou descarte a operação pendente antes de trocar de arquivos.'); return; }
     selectedFiles.splice(0); fileInput.value = ''; renderSelectedFiles(); resetOutput(); clearResult();
@@ -630,5 +660,7 @@ if (operation) {
   downloadButton.addEventListener('click', downloadReadyOutput);
   printButton.addEventListener('click', openPrintVersion);
   updateOperation();
+  // Preserve a selection made while the document editor module was loading.
+  if (fileInput.files?.length) selectFiles();
   refreshQuota().catch(() => {});
 }
