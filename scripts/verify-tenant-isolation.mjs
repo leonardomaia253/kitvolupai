@@ -73,6 +73,32 @@ try {
   async function call(user, path, method = "GET", body) {
     return worker.fetch(new Request(origin + path, { method, headers: { Cookie: user.cookie, Origin: origin, ...(body ? { "Content-Type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) }), env);
   }
+  const oauthEnv = { ...env, GOOGLE_CLIENT_ID: "test-client", GOOGLE_CLIENT_SECRET: "test-secret", INTEGRATION_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64") };
+  const connect = await worker.fetch(new Request(origin + "/api/integrations/google/connect", {
+    method: "POST", headers: { Cookie: a.cookie, Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify({ organizationId: a.org }),
+  }), oauthEnv);
+  assert.equal(connect.status, 200);
+  const state = new URL((await connect.json()).url).searchParams.get("state");
+  const callbackUrl = origin + "/api/integrations/google/callback?" + new URLSearchParams({ state, code: "test-code" });
+  const originalFetch = globalThis.fetch;
+  let exchanges = 0;
+  globalThis.fetch = async input => {
+    if (String(input).includes("oauth2.googleapis.com/token")) { exchanges++; return Response.json({ access_token: "test-access", refresh_token: "test-refresh" }); }
+    if (String(input).includes("openidconnect.googleapis.com")) return Response.json({ email: "audit-a@example.test" });
+    throw new Error("Unexpected external request");
+  };
+  try {
+    for (const cookie of [undefined, b.cookie]) {
+      const denied = await worker.fetch(new Request(callbackUrl, { headers: cookie ? { Cookie: cookie } : {} }), oauthEnv);
+      assert.match(denied.headers.get("Location"), /integration=error/);
+    }
+    assert.equal(exchanges, 0);
+    const accepted = await worker.fetch(new Request(callbackUrl, { headers: { Cookie: a.cookie } }), oauthEnv);
+    assert.match(accepted.headers.get("Location"), /integration=connected/);
+    assert.equal(exchanges, 1);
+    assert.ok(await db.prepare("SELECT provider FROM external_integration WHERE organization_id=? AND provider='google'").bind(a.org).first());
+    assert.equal(await db.prepare("SELECT provider FROM external_integration WHERE organization_id=?").bind(b.org).first(), null);
+  } finally { globalThis.fetch = originalFetch; }
   const payload = organizationId => ({ organizationId, stores: { leads: { changes: [{ id: "lead1", record: { name: "Private" }, updatedAt: now }], deletedIds: [] } } });
   assert.equal((await call(a, "/api/workspace/data", "PUT", payload(a.org))).status, 200);
   assert.equal((await call(b, "/api/workspace/data", "PUT", payload(a.org))).status, 403);
