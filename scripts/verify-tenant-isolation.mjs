@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { execFileSync } from "node:child_process";
@@ -8,9 +8,10 @@ import { createAuth } from "../auth.mjs";
 import worker from "../worker.mjs";
 import { saveConnection } from "../integrations.mjs";
 
-// This audit uses an isolated local D1 database. It never connects to remote bindings.
+// Accounts and data use isolated local D1. --live-ai additionally invokes the
+// remote Workers AI service with synthetic prompts and may incur charges.
 const root = await mkdtemp(join(tmpdir(), "kit-tenant-audit-"));
-let proxy;
+let proxy, aiProxy;
 try {
   execFileSync(process.execPath, ["node_modules/wrangler/bin/wrangler.js", "d1", "migrations", "apply", "kitvolupai-app", "--local", "--persist-to", root], { stdio: "pipe", env: { ...process.env, CI: "true" } });
   execFileSync(process.execPath, ["node_modules/wrangler/bin/wrangler.js", "d1", "migrations", "apply", "kitvolupai-links", "--local", "--persist-to", root], { stdio: "pipe", env: { ...process.env, CI: "true" } });
@@ -233,9 +234,33 @@ try {
   const changed = await worker.fetch(new Request(origin + "/api/auth/reset-password", { method: "POST", headers: { Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify({ token, newPassword: "new-local-test-password-456" }) }), emailEnv);
   assert.equal(changed.status, 200);
   assert.equal((await worker.fetch(new Request(origin + "/api/auth/reset-password", { method: "POST", headers: { Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify({ token, newPassword: "another-local-password-789" }) }), emailEnv)).status, 400);
+  if (process.argv.includes('--live-ai')) {
+    // Only the AI binding is remote. Accounts, entitlements and usage stay in local D1.
+    const configPath = join(root, 'ai-smoke.json');
+    await writeFile(configPath, JSON.stringify({ name: 'kitvolupai-ai-smoke', compatibility_date: '2026-12-12', ai: { binding: 'AI', remote: true } }));
+    aiProxy = await getPlatformProxy({ configPath, remoteBindings: true, envFiles: [] });
+    const aiEnv = { ...env, AI: aiProxy.env.AI, ABACATEPAY_API_KEY_SANDBOX: 'abc_dev_local_fixture', ABACATEPAY_WEBHOOK_SECRET_SANDBOX: 'local-fixture', ABACATEPAY_PRO_PRODUCT_ID_SANDBOX: 'prod_local_fixture' };
+    const start = new Date(Date.now() - 86400000).toISOString(), end = new Date(Date.now() + 86400000 * 30).toISOString();
+    await db.batch([
+      db.prepare("UPDATE platform_setting SET value='sandbox' WHERE id='billing_mode'"),
+      db.prepare("INSERT INTO abacate_subscription (id,organization_id,external_id,status,dev_mode,current_period_start,period_end,created_at,updated_at) VALUES (?,?,?,'active',1,?,?,?,?)").bind('ai-smoke-sub', a.org, 'ai-smoke-external', start, end, now, now),
+    ]);
+    for (const [feature, body] of [
+      ['meeting-summary', { organizationId: a.org, client: 'Empresa fictícia', notes: 'Foi combinado enviar a proposta amanhã. Ana ficará responsável.' }],
+      ['message-draft', { organizationId: a.org, channel: 'E-mail', purpose: 'followup', recipient: 'Cliente fictício', signature: 'Equipe comercial', context: 'A proposta foi enviada ontem.', nextStep: 'Confirmar recebimento' }],
+    ]) {
+      const request = user => new Request(origin + '/api/ai/' + feature, { method: 'POST', headers: { Cookie: user.cookie, Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      assert.equal((await worker.fetch(request(b), aiEnv)).status, 403);
+      const response = await worker.fetch(request(a), aiEnv);
+      assert.equal(response.status, 200, `Workers AI ${feature}: ${await response.clone().text()}`);
+      const output = await response.json(); assert.ok(output.result); assert.ok(output.remaining >= 0);
+      console.log(`Workers AI ${feature} verified with synthetic data.`);
+    }
+  }
   console.log("Tenant isolation verified through Worker routes with local D1 and real authenticated sessions.");
   console.log("Email verification and password reset verified with a local email outbox.");
 } finally {
+  if (aiProxy) await aiProxy.dispose();
   if (proxy) await proxy.dispose();
   if (dirname(resolve(root)) === resolve(tmpdir())) await rm(root, { recursive: true, force: true });
 }

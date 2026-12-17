@@ -31,6 +31,8 @@ Na AbacatePay, a API v2 recusou estornos de cobranças de assinatura no teste de
 
 ## Verificação operacional
 
+Para validar as duas gerações com o Workers AI real, execute `node scripts/verify-tenant-isolation.mjs --live-ai`. O teste usa contas e assinaturas fictícias em D1 local, envia dois prompts sintéticos ao serviço remoto e pode gerar cobrança de uso da IA. Ele verifica também o bloqueio de acesso entre organizações. Sem a opção, a auditoria não executa inferências remotas.
+
 Execute `pnpm test` e o script de isolamento antes de publicar. No ambiente de teste, confirme a entrega de cadastro e recuperação, conclua uma compra na AbacatePay, valide os eventos e as permissões Pro, simule falha e renovação, cancele e concilie um estorno. Verifique o resultado no painel do provedor e no D1. Não habilite produção enquanto houver divergências.
 
 Com `--wait`, `node scripts/smoke-abacate-sandbox.mjs` mostra o link e aguarda ate dez minutos pela confirmacao. Apos conciliar no D1 local, solicita o cancelamento da assinatura de teste. Sem confirmacao, termina com erro.
