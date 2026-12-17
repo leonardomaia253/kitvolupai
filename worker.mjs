@@ -13,6 +13,7 @@ import { refreshBillingHealth, registerMissingProductionWebhook } from "./billin
 import { reserveSeoQuota } from "./seo-quota.mjs";
 import { scanPlayRepository, validPlayInput } from "./play-audit.mjs";
 import { signPlayCursor, readPlayCursor } from "./play-cursor.mjs";
+import { cleanDurableRateLimits } from "./durable-rate-cleanup.mjs";
 import { saveProposal, savedProposalApi } from "./saved-proposals.mjs";
 
 const encoder = new TextEncoder();
@@ -51,7 +52,7 @@ async function allowDurable(env, request, key, max, windowMs, subject = clientKe
   const row = await env.LINKS.prepare(
     "INSERT INTO durable_rate_limits (key, window_start, hits) VALUES (?, ?, 1) ON CONFLICT(key) DO UPDATE SET hits = CASE WHEN excluded.window_start - durable_rate_limits.window_start >= ? THEN 1 ELSE MIN(durable_rate_limits.hits + 1, ?) END, window_start = CASE WHEN excluded.window_start - durable_rate_limits.window_start >= ? THEN excluded.window_start ELSE durable_rate_limits.window_start END RETURNING hits",
   ).bind(id, now, windowMs, max + 1, windowMs).first();
-  if (Math.random() < 0.01) await env.LINKS.prepare("DELETE FROM durable_rate_limits WHERE window_start < ?").bind(now - 86400000).run();
+  if (Math.random() < 0.01) await cleanDurableRateLimits(env.LINKS, now).catch(() => {});
   return Number(row?.hits || 0) <= max;
 }
 
