@@ -10,6 +10,7 @@ import { signupConfigured, verifySignup } from "./signup-protection.mjs";
 import { refundPayment } from "./refunds.mjs";
 import { reconcileScheduled } from "./billing-scheduler.mjs";
 import { reserveSeoQuota } from "./seo-quota.mjs";
+import { saveProposal, savedProposalApi } from "./saved-proposals.mjs";
 
 const encoder = new TextEncoder();
 const memory = new Map();
@@ -128,6 +129,15 @@ async function organizationMembership(env, organizationId, userId) {
   return env.APP.prepare(
     "SELECT o.id, o.name, o.slug, m.role FROM organization o JOIN member m ON m.organizationId = o.id WHERE o.id = ? AND m.userId = ? LIMIT 1",
   ).bind(organizationId, userId).first();
+}
+
+async function proposalAccess(request, env, organizationId) {
+  if (!env.APP || !env.AUTH_SECRET) return noStoreJson({ error: "Contas indisponíveis." }, 503);
+  if (request.method !== "GET" && !safeSameOrigin(request, new URL(request.url))) return error("Origem inválida.", 403);
+  const current = await currentSession(createAuth(env), request, env);
+  if (!current?.user?.id) return noStoreJson({ error: "Entre na conta para acessar propostas salvas." }, 401);
+  if (!await organizationMembership(env, organizationId, current.user.id)) return noStoreJson({ error: "Organização inválida." }, 403);
+  return { userId: current.user.id };
 }
 
 async function linksOwner(request, env) {
@@ -536,7 +546,7 @@ async function createLink(request, env, url) {
 
 function proposalData(form) {
   const get = key => String(form.get(key) || "").trim();
-  const proposal = { number: `PROP-${new Date().getFullYear()}-${String(Date.now() % 10000).padStart(4, "0")}`, date: new Date().toISOString().slice(0, 10), validUntil: get("valid_until"), seller: get("seller"), sellerEmail: get("seller_email"), client: get("client"), clientEmail: get("client_email"), title: get("title"), summary: get("summary"), terms: get("terms"), currency: get("currency") || "BRL", items: [] };
+  const proposal = { number: `PROP-${new Date().getFullYear()}-${crypto.randomUUID().replaceAll("-", "").slice(0, 12).toUpperCase()}`, date: new Date().toISOString().slice(0, 10), validUntil: get("valid_until"), seller: get("seller"), sellerEmail: get("seller_email"), client: get("client"), clientEmail: get("client_email"), title: get("title"), summary: get("summary"), terms: get("terms"), currency: get("currency") || "BRL", items: [] };
   if (!proposal.client || !proposal.seller || !proposal.title) throw new Error("Preencha o nome da empresa, o nome do cliente e o título da proposta.");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(proposal.validUntil) || Number.isNaN(Date.parse(proposal.validUntil))) throw new Error("Informe uma data de validade válida para a proposta.");
   if (!["BRL", "USD", "EUR"].includes(proposal.currency)) throw new Error("Selecione uma moeda válida.");
@@ -561,7 +571,7 @@ function proposalData(form) {
 function proposalHtml(p) {
   const money = value => new Intl.NumberFormat("pt-BR", { style: "currency", currency: p.currency }).format(value);
   const rows = p.items.map(item => `<tr><td>${enc(item.description)}</td><td>${item.quantity}</td><td>${money(item.unitPrice)}</td><td>${money(item.total)}</td></tr>`).join("");
-  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#f7f6f2"><title>Proposta ${enc(p.number)}</title><link rel="stylesheet" href="/static/style.css?v=2"><link rel="stylesheet" href="/static/volup-brand.css?v=5"></head><body class="document-body"><nav class="document-actions no-print" aria-label="Ações da proposta"><a class="back-link" href="/ferramentas/">Kit Comercial · Volup AI</a><button class="print-button" type="button" onclick="window.print()">Imprimir ou salvar PDF</button></nav><main class="proposal-document"><header class="doc-header"><div><h1>${enc(p.title)}</h1></div><p class="doc-number">${enc(p.number)}<br><span>Emitida em ${enc(p.date)}<br>Válida até ${enc(p.validUntil)}</span></p></header><div class="accent-rule" aria-hidden="true"></div><section class="parties" aria-label="Partes da proposta"><div><p class="label-small">Cliente</p><h2>${enc(p.client)}</h2><p>${enc(p.clientEmail)}</p></div><div><p class="label-small">Proponente</p><h2>${enc(p.seller)}</h2><p>${enc(p.sellerEmail)}</p></div></section>${p.summary ? `<section class="doc-section"><h2>Resumo</h2><p class="doc-copy">${enc(p.summary).replace(/\n/g,"<br>")}</p></section>` : ""}<section class="doc-section"><h2>Itens da proposta</h2><div class="proposal-table-wrap"><table><thead><tr><th scope="col">Descrição</th><th scope="col">Qtd.</th><th scope="col">Valor unitário</th><th scope="col">Total</th></tr></thead><tbody>${rows}</tbody></table></div><div class="totals"><div><span>Subtotal</span><strong>${money(p.subtotal)}</strong></div><div><span>Desconto</span><strong>${p.discount}%</strong></div><div><span>Impostos</span><strong>${p.tax}%</strong></div><div class="grand-total"><span>Total</span><strong>${money(p.grandTotal)}</strong></div></div></section>${p.terms ? `<section class="doc-section"><h2>Condições comerciais</h2><p class="doc-copy">${enc(p.terms).replace(/\n/g,"<br>")}</p></section>` : ""}<footer class="doc-footer"><span>Volup AI · Kit Comercial</span><span>${enc(p.number)}</span></footer></main></body></html>`;
+  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#f7f6f2"><title>Proposta ${enc(p.number)}</title><script src="/static/proposal-print.js" defer></script><link rel="stylesheet" href="/static/style.css?v=2"><link rel="stylesheet" href="/static/volup-brand.css?v=5"></head><body class="document-body"><nav class="document-actions no-print" aria-label="Ações da proposta"><a class="back-link" href="/ferramentas/">Kit Comercial · Volup AI</a><button class="print-button" type="button" id="print-proposal">Imprimir ou salvar PDF</button></nav><main class="proposal-document"><header class="doc-header"><div><h1>${enc(p.title)}</h1></div><p class="doc-number">${enc(p.number)}<br><span>Emitida em ${enc(p.date)}<br>Válida até ${enc(p.validUntil)}</span></p></header><div class="accent-rule" aria-hidden="true"></div><section class="parties" aria-label="Partes da proposta"><div><p class="label-small">Cliente</p><h2>${enc(p.client)}</h2><p>${enc(p.clientEmail)}</p></div><div><p class="label-small">Proponente</p><h2>${enc(p.seller)}</h2><p>${enc(p.sellerEmail)}</p></div></section>${p.summary ? `<section class="doc-section"><h2>Resumo</h2><p class="doc-copy">${enc(p.summary).replace(/\n/g,"<br>")}</p></section>` : ""}<section class="doc-section"><h2>Itens da proposta</h2><div class="proposal-table-wrap"><table><thead><tr><th scope="col">Descrição</th><th scope="col">Qtd.</th><th scope="col">Valor unitário</th><th scope="col">Total</th></tr></thead><tbody>${rows}</tbody></table></div><div class="totals"><div><span>Subtotal</span><strong>${money(p.subtotal)}</strong></div><div><span>Desconto</span><strong>${p.discount}%</strong></div><div><span>Impostos</span><strong>${p.tax}%</strong></div><div class="grand-total"><span>Total</span><strong>${money(p.grandTotal)}</strong></div></div></section>${p.terms ? `<section class="doc-section"><h2>Condições comerciais</h2><p class="doc-copy">${enc(p.terms).replace(/\n/g,"<br>")}</p></section>` : ""}<footer class="doc-footer"><span>Volup AI · Kit Comercial</span><span>${enc(p.number)}</span></footer></main></body></html>`;
 }
 
 function restoreProposalForm(html, form) {
@@ -631,6 +641,12 @@ export default {
         return createAuth(env, request).handler(request);
       }
       if (url.pathname === "/api/integrations" || url.pathname.startsWith("/api/integrations/")) return await integrationApi(request, env, url);
+      if (url.pathname === "/api/proposals" || url.pathname.startsWith("/api/proposals/")) {
+        return await savedProposalApi(request, env, url, async (req, org) => {
+          const access = await proposalAccess(req, env, org);
+          return access instanceof Response ? access : null;
+        }, proposalHtml, headersFor(request, "text/html; charset=utf-8"));
+      }
       if (url.pathname === "/api/materials" || url.pathname.startsWith("/api/materials/")) return await materialsApi(request, env, url);
       if (url.pathname === "/api/legal/accept") return await acceptCurrentLegal(request, env, url);
       if (url.pathname === "/api/admin/billing-mode") return await platformBillingMode(request, env, url);
@@ -687,6 +703,14 @@ export default {
           }
           else form = new URLSearchParams(raw);
           const p = proposalData(form);
+          if (form.get("save_proposal") === "yes") {
+            const organizationId = String(form.get("save_organization_id") || "");
+            const access = await proposalAccess(request, env, organizationId);
+            if (access instanceof Response) throw Object.assign(new Error("Entre na conta e selecione uma organização válida para salvar."), { status: access.status });
+            const saved = await saveProposal(env, access.userId, organizationId, String(form.get("request_key") || ""), p);
+            const document = proposalHtml(saved.proposal).replace("</main>", `<p class="no-print"><a class="print-button" href="/proposta/">Voltar às propostas</a> Proposta salva na organização.</p></main>`);
+            return new Response(document, { headers: { ...headersFor(request, "text/html; charset=utf-8"), "Cache-Control": "no-store" } });
+          }
           const quotaHeaders = new Headers(request.headers);
           quotaHeaders.set("Content-Type", "application/json");
           quotaHeaders.delete("Content-Length");
@@ -699,7 +723,7 @@ export default {
             const detail = await quota.json().catch(() => ({}));
             throw Object.assign(new Error(detail.error || "Não foi possível validar a cota."), { status: quota.status });
           }
-          return new Response(proposalHtml(p), { headers: { ...headersFor(request, "text/html; charset=utf-8"), "Content-Disposition": `inline; filename=proposta-${p.number}.html` } });
+          return new Response(proposalHtml(p), { headers: { ...headersFor(request, "text/html; charset=utf-8"), "Cache-Control": "no-store", "Content-Disposition": `inline; filename=proposta-${p.number}.html` } });
         } catch (e) {
           if (e?.code === "body_too_large") return error("Formulário muito grande.", 413);
           const escaped = enc(e.message || "Confira os dados da proposta.");

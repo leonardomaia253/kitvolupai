@@ -30,7 +30,8 @@
 - `kitvolupai-app` guarda identidade e dados comerciais. A migração do app fica em `migrations-app/`; as migrações de links ficam em `migrations/`.
 - Cada registro sincronizado tem identificador e data de atualização. Exclusões usam tombstones; alterações concorrentes são mescladas por registro e não apagam o workspace inteiro.
 - O endpoint autenticado pagina por coleção e identificador; a sincronização e a exportação percorrem todas as páginas. Marcadores de exclusão não são descartados pelo limite de página.
-- A sincronização cobre seis coleções, incluindo resultados salvos em `tool-history`. Propostas geradas e arquivos locais permanecem fora dessa sincronização. A biblioteca compartilhada tem API própria.
+- A sincronização cobre seis coleções, incluindo resultados salvos em `tool-history`. Propostas optadas para salvamento usam a tabela `saved_proposal`, com acesso por organização, exclusão e exportação pela conta. Arquivos locais permanecem no dispositivo. A biblioteca compartilhada tem API própria.
+- O salvamento de propostas reserva a cota e grava o documento em uma transação D1. Uma chave por solicitação impede duplicação em reenvios e rejeita conteúdo divergente.
 - Arquivos e planilhas não são enviados automaticamente para D1 ou R2.
 
 ### Cobranças

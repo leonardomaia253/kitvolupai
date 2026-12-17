@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 
 test('proposal is validated and rendered by the Worker', async ({ page }) => {
+  await page.addInitScript(() => { window.print = () => { window.printRequested = true; }; });
   await page.goto('/proposta/');
   await page.getByLabel('Empresa proponente').fill('Equipe comercial');
   await page.getByLabel('Nome do cliente').fill('Cliente de teste');
@@ -14,4 +15,30 @@ test('proposal is validated and rendered by the Worker', async ({ page }) => {
   expect((await response).status()).toBe(200);
   await expect(page.getByText('Projeto de teste').first()).toBeVisible();
   await expect(page.getByText(/900,00/).first()).toBeVisible();
+  await page.getByRole('button', { name: 'Imprimir ou salvar PDF' }).click();
+  await expect.poll(() => page.evaluate(() => window.printRequested)).toBe(true);
+});
+
+test('organization history can be selected and proposals explicitly saved', async ({ page }) => {
+  await page.route('**/api/workspace', route => route.fulfill({ json: { organizations: [{ id: 'org-test', name: 'Equipe' }] } }));
+  await page.route('**/api/proposals?**', route => route.fulfill({ json: { proposals: [{ id: '00000000-0000-4000-8000-000000000001', title: 'Proposta anterior', client: 'Cliente' }], nextOffset: null } }));
+  await page.goto('/proposta/');
+  await expect(page.getByText('Proposta anterior · Cliente')).toBeVisible();
+  await page.getByLabel('Salvar na organização').check();
+  await page.getByLabel('Empresa proponente').fill('Equipe');
+  await page.getByLabel('Nome do cliente').fill('Cliente');
+  await page.getByLabel('Título da proposta').fill('Nova proposta');
+  await page.getByLabel('Descrição', { exact: true }).fill('Serviço');
+  await page.getByLabel('Preço unitário').fill('100');
+  await page.getByLabel('Válida até').fill('2028-01-01');
+  let submitted;
+  await page.route('**/proposta', async route => {
+    submitted = new URLSearchParams(route.request().postData());
+    await route.fulfill({ contentType: 'text/html', body: '<h1>Salvo</h1>' });
+  });
+  await page.getByRole('button', { name: 'Gerar proposta' }).click();
+  await expect(page.getByRole('heading', { name: 'Salvo' })).toBeVisible();
+  expect(submitted.get('save_proposal')).toBe('yes');
+  expect(submitted.get('save_organization_id')).toBe('org-test');
+  expect(submitted.get('request_key')).toMatch(/^[0-9a-f-]{36}$/);
 });

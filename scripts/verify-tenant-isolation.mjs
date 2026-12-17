@@ -44,6 +44,26 @@ try {
   for (let i = 0; i < 10; i++) assert.equal((await proposal(a, a.org)).status, 200);
   assert.equal((await proposal(a, a.org)).status, 429);
   assert.equal((await proposal(b, b.org)).status, 200);
+  const key = crypto.randomUUID();
+  async function save(user, org, title = 'Projeto salvo') {
+    const form = new URLSearchParams({ save_proposal: 'yes', save_organization_id: org, request_key: key, seller: 'Equipe', client: 'Cliente', title, valid_until: '2028-01-01', item_description: 'Serviço', item_quantity: '1', item_price: '100' });
+    return worker.fetch(new Request(origin + '/proposta', { method: 'POST', headers: { Cookie: user.cookie, Origin: origin, 'Content-Type': 'application/x-www-form-urlencoded' }, body: form }), env);
+  }
+  assert.equal((await save(a, b.org)).status, 403);
+  assert.equal((await save(b, b.org)).status, 200);
+  assert.equal((await save(b, b.org)).status, 200);
+  assert.equal((await save(b, b.org, 'Conteúdo diferente')).status, 409);
+  const list = await call(b, `/api/proposals?organizationId=${b.org}&export=1`);
+  assert.equal(list.status, 200);
+  const saved = (await list.json()).proposals;
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].content.title, 'Projeto salvo');
+  assert.equal((await call(a, `/api/proposals/${saved[0].id}?organizationId=${b.org}`)).status, 403);
+  assert.equal((await call(b, `/api/proposals/${saved[0].id}?organizationId=${b.org}`)).status, 200);
+  assert.equal((await call(b, `/api/proposals/${saved[0].id}?organizationId=${b.org}`, 'DELETE')).status, 200);
+  assert.equal((await call(b, `/api/proposals/${saved[0].id}?organizationId=${b.org}`)).status, 404);
+  const usage = await db.prepare("SELECT COUNT(*) AS count FROM usage_ledger WHERE organization_id=? AND idempotency_key=?").bind(b.org, `saved-proposal:${key}`).first();
+  assert.equal(usage.count, 1);
   async function quota(ip) {
     return worker.fetch(new Request(origin + "/api/tools/usage", { method: "POST", headers: { Origin: origin, "Content-Type": "application/json", "CF-Connecting-IP": ip }, body: JSON.stringify({ tool: "calendar" }) }), env);
   }

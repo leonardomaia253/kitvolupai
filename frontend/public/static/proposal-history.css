@@ -1,0 +1,8 @@
+#proposal-save-options, #proposal-history { margin-top: 1.25rem; }
+#proposal-save-options[hidden], #proposal-history[hidden], #proposal-history-more[hidden] { display: none; }
+#proposal-save-options label { display: block; margin-bottom: .75rem; }
+#proposal-save-options input[type=checkbox] { width: auto; margin-right: .4rem; }
+#proposal-history-list { padding: 0; list-style: none; }
+#proposal-history-list li { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .6rem 0; border-bottom: 1px solid #e4e7e1; }
+#proposal-history-list a { color: #164536; overflow-wrap: anywhere; }
+#proposal-history-list button, #proposal-history-more { padding: .5rem .75rem; cursor: pointer; }

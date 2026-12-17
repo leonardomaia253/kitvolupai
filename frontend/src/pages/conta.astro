@@ -313,7 +313,7 @@
       try {
         const organization = workspace.organizations.find((item) => item.id === organizationId);
         if (!organization) throw new Error("A organização selecionada não está disponível na sua conta.");
-        const stores = Object.fromEntries(["companies", "followups", "goal-scenarios", "leads", "stale"].map((key) => [key, []]));
+        const stores = Object.fromEntries(["companies", "followups", "goal-scenarios", "leads", "stale", "tool-history"].map((key) => [key, []]));
         const encoder = new TextEncoder(); let cursor = null, initialized = false, pages = 0, downloadedBytes = 0;
         do {
           const params = new URLSearchParams({ organizationId }); if (cursor) params.set("cursor", cursor);
@@ -326,7 +326,17 @@
           cursor = page.nextCursor || null;
           if (++pages > 1000) throw new Error("A exportação ultrapassou o limite de páginas. Contate o suporte para receber os dados.");
         } while (cursor);
-        const exported = { format: "kitvolupai-workspace-export", version: 1, exportedAt: new Date().toISOString(), organization: { id: organization.id, name: organization.name }, initialized, stores };
+        const proposals = []; let offset = 0;
+        do {
+          const params = new URLSearchParams({ organizationId, offset: String(offset), export: "1" });
+          const response = await fetch(`/api/proposals?${params}`, { credentials: "same-origin", cache: "no-store" });
+          if (!response.ok) throw new Error("Não foi possível exportar as propostas.");
+          const page = await response.json(); proposals.push(...page.proposals);
+          downloadedBytes += encoder.encode(JSON.stringify(page.proposals)).length;
+          if (downloadedBytes > 50 * 1024 * 1024) throw new Error("A exportação excede 50 MB. Contate o suporte.");
+          offset = page.nextOffset;
+        } while (offset !== null);
+        const exported = { format: "kitvolupai-workspace-export", version: 1, exportedAt: new Date().toISOString(), organization: { id: organization.id, name: organization.name }, initialized, stores, proposals };
         const blob = new Blob([JSON.stringify(exported, null, 2)], { type: "application/json" });
         if (blob.size > 50 * 1024 * 1024) throw new Error("A exportação excede 50 MB. Remova dados antigos e tente novamente.");
         const link = document.createElement("a"), objectUrl = URL.createObjectURL(blob);

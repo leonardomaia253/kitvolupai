@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="/static/volup-brand.css?v=5">
   <link rel="stylesheet" href="/static/ux-fixes.css?v=4">
   <link rel="stylesheet" href="/static/product-ui.css?v=1">
+  <link rel="stylesheet" href="/static/proposal-history.css?v=1">
 </head>
 <body>
   <header class="topbar"><a class="brand" href="/ferramentas/" aria-label="Volup AI — voltar para todas as ferramentas">Volup AI</a></header>
@@ -45,12 +46,24 @@
           <label>Válida até *<input name="valid_until" type="date" required></label>
           <label>Condições comerciais<textarea name="terms" rows="2" maxlength="2000" placeholder="Pagamento, prazos, escopo e observações..."></textarea></label>
         </div>
+        <div id="proposal-save-options" hidden>
+          <label><input type="checkbox" name="save_proposal" value="yes" id="proposal-save"> Salvar na organização</label>
+          <label>Organização<select name="save_organization_id" id="proposal-organization"></select></label>
+          <input type="hidden" name="request_key" id="proposal-request-key">
+        </div>
         <button class="submit-button" type="submit">Gerar proposta</button>
-        <p class="form-foot">O documento abre pronto para revisar, imprimir ou salvar em PDF. Os dados são processados para gerar a proposta e não ficam salvos numa conta.</p>
+        <p class="form-foot">Revise, imprima ou salve em PDF. Para guardar no histórico da equipe, entre na sua conta e selecione a opção de salvar.</p>
       </form>
+    </section>
+    <section class="form-card" id="proposal-history" hidden aria-labelledby="proposal-history-title">
+      <h2 id="proposal-history-title">Propostas salvas</h2>
+      <label>Organização do histórico<select id="proposal-history-org"></select></label>
+      <p id="proposal-history-status" role="status"></p>
+      <ul id="proposal-history-list"></ul>
+      <button type="button" id="proposal-history-more" hidden>Carregar mais</button>
     </section>
   </main>
   <footer class="footer"><span>Ferramentas comerciais open source da Volup AI.</span><a href="/privacidade/">Privacidade</a><a href="/termos/">Termos</a><a href="mailto:contato@volupai.com">Suporte</a></footer>
-  <script src="/static/proposal-form.js" defer></script><script src="/static/tool-quotas.js?v=2" defer></script>
+  <script src="/static/proposal-form.js?v=2" defer></script><script src="/static/tool-quotas.js?v=2" defer></script>
 </body>
 </html>

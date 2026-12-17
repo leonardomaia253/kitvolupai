@@ -2,7 +2,7 @@ import { createAuth, verifiedSession } from "./auth.mjs";
 import { readBoundedText } from "./request-body.mjs";
 
 export const TERMS_VERSION = "2026-12-12.1";
-export const PRIVACY_VERSION = "2026-12-12";
+export const PRIVACY_VERSION = "2026-12-17";
 
 export async function hasCurrentLegalAcceptance(env, userId) {
   const row = await env.APP.prepare(
