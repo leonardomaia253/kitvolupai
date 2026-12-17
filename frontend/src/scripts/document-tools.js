@@ -32,6 +32,21 @@ if (operation) {
   let objectUrl = '';
   let running = false;
   let pendingUsageKey = '';
+  const discardPending = document.createElement('button');
+  discardPending.type = 'button';
+  discardPending.className = 'tool-button secondary';
+  discardPending.textContent = 'Descartar resultado pendente';
+  discardPending.hidden = true;
+  runButton.insertAdjacentElement('afterend', discardPending);
+  discardPending.addEventListener('click', () => {
+    if (running || !pendingOutput) return;
+    resetOutput();
+    clearResult();
+    result.textContent = 'Resultado descartado. Se a confirmação anterior chegou ao servidor, o uso pode ter sido contabilizado.';
+    runButton.textContent = 'Processar arquivo';
+    discardPending.hidden = true;
+    refreshQuota().catch(() => {});
+  });
 
   function storageOrganization() {
     try { return sessionStorage.getItem('kit:active-organization') || ''; } catch { return ''; }
@@ -43,6 +58,7 @@ if (operation) {
     readyOutput = null;
     pendingOutput = null;
     pendingUsageKey = '';
+    discardPending.hidden = true;
     downloadRow.hidden = true;
     printButton.hidden = true;
     downloadButton.textContent = 'Baixar resultado';
@@ -589,6 +605,7 @@ if (operation) {
   async function run() {
     if (running) return;
     running = true; runButton.disabled = true; runButton.textContent = pendingOutput ? 'Confirmando limite…' : 'Processando no navegador…';
+    discardPending.disabled = true;
     clearResult();
     if (!pendingOutput) resetOutput();
     try {
@@ -608,6 +625,8 @@ if (operation) {
       showError(error?.message || 'A operação falhou. Confira os arquivos e tente novamente.');
     } finally {
       running = false; runButton.disabled = false; runButton.textContent = pendingOutput ? 'Tentar confirmar e liberar' : 'Processar arquivo';
+      discardPending.hidden = !pendingOutput;
+      discardPending.disabled = false;
     }
   }
 

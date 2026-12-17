@@ -232,6 +232,22 @@ test('text conversion produces a Word document', async ({ page }) => {
   expect((await downloadPromise).suggestedFilename()).toMatch(/\.docx$/i);
 });
 
+test('document conversion can discard an unresolved quota confirmation', async ({ page }) => {
+  await page.route('**/api/documents/usage*', route => route.fulfill({
+    status: route.request().method() === 'POST' ? 503 : 200,
+    json: route.request().method() === 'POST' ? { error: 'Confirmação indisponível' } : { tier: 'free', used: 0, limit: 30, remaining: 30 },
+  }));
+  await page.goto('/ferramentas/documentos/');
+  await page.evaluate(() => sessionStorage.setItem('kit:active-organization', 'test-org'));
+  await page.locator('#doc-operation').selectOption('text-to-docx');
+  await page.locator('#doc-files').setInputFiles({ name: 'texto.txt', mimeType: 'text/plain', buffer: Buffer.from('Teste') });
+  await completeSteps(page, {});
+  await page.locator('#doc-run').click();
+  await page.getByRole('button', { name: 'Descartar resultado pendente' }).click();
+  await expect(page.locator('#doc-result')).toContainText('Resultado descartado');
+  await expect(page.getByRole('button', { name: 'Descartar resultado pendente' })).toBeHidden();
+});
+
 test('Word print conversion preserves headings and tables', async ({ page }) => {
   const document = new Document({ sections: [{ children: [
     new Paragraph({ text: 'Proposta', heading: HeadingLevel.HEADING_1 }),
