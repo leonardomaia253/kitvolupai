@@ -1,4 +1,4 @@
-:root{--ink:#202b27;--muted:#737d77;--green:#1b5948;--green-dark:#164536;--line:#e4e7e1;--paper:#fff;--canvas:#f7f6f2;--accent:#d9edc7}
+:root{--ink:#202b27;--muted:#526159;--green:#1b5948;--green-dark:#164536;--line:#e4e7e1;--paper:#fff;--canvas:#f7f6f2;--accent:#d9edc7}
 body,button,input,select,textarea{font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
 h1,h2,h3,.brand,.board-brand,.form-heading h2,.section-title h3,.tool-card summary b,.doc-header h1,.doc-section h2,.grand-total strong{font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
 .brand,.site-wordmark,.account-brand{font-weight:600}

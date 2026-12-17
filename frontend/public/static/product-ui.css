@@ -3,7 +3,7 @@
   --ui-page: var(--canvas, #f7f6f2);
   --ui-surface: var(--paper, #fff);
   --ui-text: var(--ink, #202b27);
-  --ui-muted: var(--muted, #737d77);
+  --ui-muted: var(--muted, #526159);
   --ui-line: var(--line, #e4e7e1);
   --ui-primary: var(--green, #1b5948);
   --ui-primary-soft: var(--accent, #d9edc7);
@@ -185,7 +185,7 @@
   outline-offset: 2px;
 }
 .tools-page .focus-stage input::placeholder,
-.tools-page .focus-stage textarea::placeholder { color: #737d77; opacity: 1; }
+.tools-page .focus-stage textarea::placeholder { color: #526159; opacity: 1; }
 
 .tools-page .flow-step-heading { max-width: 760px; margin: 0 0 18px; }
 .tools-page .flow-step-heading h2 {

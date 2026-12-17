@@ -31,6 +31,8 @@ pnpm exec playwright install chromium
 pnpm run test:e2e
 ```
 
+Os testes incluem verificações automatizadas de acessibilidade nas páginas públicas em desktop e mobile. Para auditar uma instalação publicada, execute `node scripts/audit-accessibility.mjs https://kit.volupai.com`. A revisão manual com teclado e leitor de tela continua necessária.
+
 Os testes de navegador compilam o Astro e iniciam um Worker local com bancos D1 temporários. As chamadas externas são simuladas quando indicado nos testes. O script `scripts/smoke-workers-ai.mjs --live` usa o serviço remoto de IA e pode gerar custos. O servidor Go em `main.go` é uma implementação local legada e não oferece a paridade de autenticação, cobrança e integrações do Worker.
 
 ## Publicação

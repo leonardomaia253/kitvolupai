@@ -17,6 +17,7 @@
     "cf:dev": "pnpm run build && pnpm exec wrangler dev"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.66.0",
     "astro": "7.4.6",
     "wrangler": "4.173.1"
