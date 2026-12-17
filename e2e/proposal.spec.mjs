@@ -14,6 +14,9 @@ test('proposal is validated and rendered by the Worker', async ({ page }) => {
   await page.getByRole('button', { name: 'Gerar proposta' }).click();
   expect((await response).status()).toBe(200);
   await expect(page.getByText('Projeto de teste').first()).toBeVisible();
+  const logo = page.locator('.document-actions a.volup-brand img');
+  await expect(logo).toBeVisible();
+  await expect.poll(() => logo.evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
   await expect(page.getByText(/900,00/).first()).toBeVisible();
   await page.getByRole('button', { name: 'Imprimir ou salvar PDF' }).click();
   await expect.poll(() => page.evaluate(() => window.printRequested)).toBe(true);

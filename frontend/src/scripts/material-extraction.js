@@ -31,3 +31,4 @@ window.kitExtractMaterial = async function extractMaterial(file) {
   }
   throw new Error('Formato não suportado. Use TXT, Markdown, CSV, PDF ou DOCX.');
 };
+window.dispatchEvent(new Event('kit:material-extraction-ready'));

@@ -789,11 +789,16 @@ $('materials-files').addEventListener('change', async (e) => {
   const selection = ++materialSelection;
   const files = [...e.target.files];
   materials = []; $('materials-share').disabled = true; $('materials-search').disabled = true;
-  if (files.length > 100 || files.some((f) => f.size > 5 * 1024 * 1024) || files.reduce((n, f) => n + f.size, 0) > 25 * 1024 * 1024) { materials = []; $('materials-query').disabled = true; $('materials-mode').disabled = true; $('materials-search').disabled = true; $('materials-share').disabled = true; return say('materials-result', 'Selecione até 100 arquivos, com no máximo 5 MB cada e 25 MB no total.'); }
+  if (files.length > 100 || files.some((f) => f.size > 5 * 1024 * 1024) || files.reduce((n, f) => n + f.size, 0) > 25 * 1024 * 1024) { materials = []; $('materials-mode').disabled = true; $('materials-search').disabled = true; $('materials-share').disabled = true; return say('materials-result', 'Selecione até 100 arquivos, com no máximo 5 MB cada e 25 MB no total.'); }
   say('materials-result', 'Extraindo texto dos arquivos…');
   try {
     const extracted = [];
     for (const file of files) {
+      if (!window.kitExtractMaterial) await new Promise((resolve, reject) => {
+        const ready = () => { clearTimeout(timeout); resolve(); };
+        const timeout = setTimeout(() => { window.removeEventListener('kit:material-extraction-ready', ready); reject(new Error('Não foi possível carregar o leitor. Atualize a página e tente novamente.')); }, 15000);
+        window.addEventListener('kit:material-extraction-ready', ready, { once: true });
+      });
       const text = await window.kitExtractMaterial(file);
       if (!text.trim()) throw new Error(`${file.name} não contém texto pesquisável. PDFs digitalizados precisam de OCR.`);
       extracted.push({ name: file.name.slice(0, 255), text, file });
@@ -804,7 +809,7 @@ $('materials-files').addEventListener('change', async (e) => {
     if (selection !== materialSelection) return;
     return say('materials-result', error.message || 'Não foi possível ler os arquivos. Confira os formatos e tente novamente.');
   }
-  $('materials-query').disabled = !files.length; $('materials-mode').disabled = !files.length; $('materials-search').disabled = !files.length;
+  $('materials-mode').disabled = !files.length; $('materials-search').disabled = !files.length;
   say('materials-result', `${materials.length} arquivos carregados em memória nesta sessão. Digite termos para encontrar materiais e trechos correspondentes.`);
   $('materials-share').disabled = !files.length || !activeOrg();
 });
@@ -858,7 +863,7 @@ function searchMaterials() {
   if (hits.length > 100) { const note = document.createElement('p'); note.textContent = `Exibindo 100 de ${hits.length} arquivos.`; result.append(note); }
 }
 $('materials-search').addEventListener('click', searchMaterials);
-$('materials-query').addEventListener('keydown', (e) => { if (e.key === 'Enter') searchMaterials(); });
+$('materials-query').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (materials.length) searchMaterials(); else $('materials-search-shared').click(); } });
 
 // UTM-aware short links, with D1-backed per-owner click counters on Cloudflare.
 async function refreshLinks() {
