@@ -54,3 +54,8 @@ O Kit registra a operação no D1 e evita reenviar uma nota confirmada. Se a res
 ## Limites dos conectores
 
 O Kit não cria leads ou negócios no CRM, não sincroniza agendas continuamente e não envia e-mail comercial. Importações via CSV permanecem locais; convites de calendário são criados no provedor quando o usuário escolhe enviar convite. A busca de materiais extrai texto de PDF e DOCX no navegador.
+# Diagnóstico do checkout transparente AbacatePay
+
+Na verificação pelo navegador em `kit.volupai.com`, o SDK carregou e montou o formulário. A tentativa de tokenização sandbox recebeu HTTP 403 em `POST https://api.abacatepay.com/public/checkout/card/session`. A resposta não incluiu `Access-Control-Allow-Origin`, portanto o navegador apresentou erro de rede/CORS. Nenhuma cobrança foi enviada nesse teste.
+
+O operador deve confirmar com a AbacatePay a habilitação de cartões transparentes e a associação da chave pública ao ambiente. A causa exata do 403 depende dos registros do provedor. Consulte a [documentação do SDK](https://docs.abacatepay.com/pages/transparents/abacatepay-js). Mantenha a produção desabilitada até validar tokenização, cobrança e reconciliação em sandbox.

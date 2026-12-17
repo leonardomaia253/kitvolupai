@@ -53,9 +53,12 @@ export async function mountTransparentCheckout(root, config, onSubmit) {
       if(result.status==='approved') { uncertain=true; status.textContent='Assinatura confirmada.'; }
       else if(result.status==='rejected') status.textContent='Pagamento recusado. Confira os dados e tente novamente.';
       else { uncertain=true; status.textContent='Pagamento em confirmação. Não tente pagar novamente.'; }
-    } catch {
+    } catch(error) {
       uncertain=sent;
-      status.textContent=sent?'Não foi possível confirmar o pagamento. Consulte o status antes de tentar novamente.':'Não foi possível autenticar o cartão. Confira os dados e tente novamente.';
+      if(sent) status.textContent='Não foi possível confirmar o pagamento. Consulte o status antes de tentar novamente.';
+      else if(['NETWORK','PROVIDER_LOAD'].includes(error?.code)) status.textContent='O serviço de cartão da AbacatePay não respondeu. Verifique sua conexão ou tente mais tarde. Se persistir, o operador deve verificar a habilitação do checkout transparente com a AbacatePay.';
+      else if(error?.code==='THREE_DS_FAILED') status.textContent='A autenticação do banco não foi concluída. Tente novamente ou use outro cartão.';
+      else status.textContent='Não foi possível autenticar o cartão. Confira os dados e tente novamente.';
     } finally {busy=false;update();}
   });
   return ()=>{destroyed=true; checkout.destroy(); root.replaceChildren();};
