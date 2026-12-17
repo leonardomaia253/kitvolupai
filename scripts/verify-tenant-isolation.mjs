@@ -6,6 +6,7 @@ import { execFileSync } from "node:child_process";
 import { getPlatformProxy } from "wrangler";
 import { createAuth } from "../auth.mjs";
 import worker from "../worker.mjs";
+import { saveConnection } from "../integrations.mjs";
 
 // This audit uses an isolated local D1 database. It never connects to remote bindings.
 const root = await mkdtemp(join(tmpdir(), "kit-tenant-audit-"));
@@ -99,6 +100,42 @@ try {
     assert.ok(await db.prepare("SELECT provider FROM external_integration WHERE organization_id=? AND provider='google'").bind(a.org).first());
     assert.equal(await db.prepare("SELECT provider FROM external_integration WHERE organization_id=?").bind(b.org).first(), null);
   } finally { globalThis.fetch = originalFetch; }
+  await saveConnection(oauthEnv, a.org, "microsoft", { access_token: "test-access", refresh_token: "test-refresh" }, { account: "audit-a@example.test" }, "audit-owner");
+  for (const provider of ["google", "microsoft"]) {
+    const operationId = crypto.randomUUID();
+    const body = { organizationId: a.org, operationId, start: "2027-01-15T10:00:00Z", end: "2027-01-15T10:30:00Z", timeZone: "UTC", subject: "Demo", description: "Pauta" };
+    let event, posts = 0;
+    globalThis.fetch = async (input, init = {}) => {
+      const path = String(input);
+      if (init.method === "POST") {
+        posts++;
+        const sent = JSON.parse(init.body);
+        const id = provider === "google" ? sent.id : sent.transactionId;
+        assert.match(id, /^[a-f0-9]{64}$/);
+        if (!event) {
+          event = { id, extendedProperties: sent.extendedProperties, htmlLink: "https://calendar.example/event", webLink: "https://calendar.example/event" };
+          throw new Error("response lost after provider accepted");
+        }
+        assert.equal(id, event.id);
+        return provider === "google" ? new Response("", { status: 409 }) : Response.json(event, { status: 201 });
+      }
+      if (provider === "google" && path.endsWith("/" + event?.id)) return Response.json(event);
+      throw new Error("Unexpected external request");
+    };
+    const create = (user, payload) => worker.fetch(new Request(origin + `/api/integrations/${provider}/calendar/events`, {
+      method: "POST", headers: { Cookie: user.cookie, Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify(payload),
+    }), oauthEnv);
+    try {
+      assert.equal((await create(b, body)).status, 403);
+      assert.equal((await create(a, body)).status, 503);
+      const recovered = await create(a, body);
+      assert.equal(recovered.status, 200);
+      assert.equal((await recovered.json()).id, event.id);
+      assert.equal((await create(a, body)).status, 200);
+      assert.equal(posts, 2);
+      assert.equal((await create(a, { ...body, subject: "Alterada" })).status, 409);
+    } finally { globalThis.fetch = originalFetch; }
+  }
   const payload = organizationId => ({ organizationId, stores: { leads: { changes: [{ id: "lead1", record: { name: "Private" }, updatedAt: now }], deletedIds: [] } } });
   assert.equal((await call(a, "/api/workspace/data", "PUT", payload(a.org))).status, 200);
   assert.equal((await call(b, "/api/workspace/data", "PUT", payload(a.org))).status, 403);

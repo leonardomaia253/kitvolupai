@@ -11,7 +11,7 @@
     'tool-search': { tool: 'materials', free: 20, pro: 200, actions: ['materials-search', 'materials-search-shared', 'materials-share'] },
     'tool-short': { tool: 'links', free: 20, pro: 500, actions: ['short-create'] },
     'tool-commission': { tool: 'commission', free: 50, pro: 500, actions: ['c-calc'] },
-    'tool-calendar': { tool: 'calendar', free: 5, pro: 100, actions: ['cal-create', 'cal-check-availability', 'cal-create-connected'] },
+    'tool-calendar': { tool: 'calendar', free: 5, pro: 100, actions: ['cal-create', 'cal-check-availability'] },
     'tool-crm': { tool: 'crm', free: 20, pro: 200, actions: ['crm-load-provider', 'crm-ask'], changes: ['crm-file'] },
   };
   const proposalPolicy = { tool: 'proposal', free: 10, pro: 100 };

@@ -909,6 +909,30 @@ $('cal-create').addEventListener('click', () => {
   calendarHistoryAction.hidden = false;
 });
 let lastCalendarRecord = null;
+let lastCalendarOperationKey = "";
+const calendarOperations = new Map();
+const calendarNewButton = document.createElement('button');
+calendarNewButton.type = 'button'; calendarNewButton.className = 'tool-button secondary';
+calendarNewButton.textContent = 'Criar outro evento'; calendarNewButton.hidden = true;
+$('cal-create-connected').after(calendarNewButton);
+calendarNewButton.addEventListener('click', () => {
+  calendarOperations.delete(lastCalendarOperationKey);
+  try { sessionStorage.removeItem(lastCalendarOperationKey); } catch {}
+  lastCalendarOperationKey = ""; calendarNewButton.hidden = true;
+  say('cal-result', 'Pronto para criar outro evento.');
+});
+async function calendarOperationId(provider, payload) {
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([provider, payload])));
+  const hash = Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('');
+  const key = 'kit:calendar-operation:' + hash;
+  let operationId = calendarOperations.get(key);
+  try { operationId ||= sessionStorage.getItem(key); } catch {}
+  if (!operationId) operationId = crypto.randomUUID();
+  calendarOperations.set(key, operationId);
+  try { sessionStorage.setItem(key, operationId); } catch {}
+  lastCalendarOperationKey = key;
+  return operationId;
+}
 const calendarHistoryAction = addHistoryAction('cal-result', 'calendar-invite', 'Convite de demonstração', () => lastCalendarRecord);
 $('cal-google').addEventListener('click', () => { const url = $('cal-google').dataset.url; if (url) window.open(url, '_blank', 'noopener,noreferrer'); });
 $('cal-provider').addEventListener('change', async () => {
@@ -936,9 +960,10 @@ $('cal-create-connected').addEventListener('click', async () => {
   const payload = calendarPayload(); if (!payload) return;
   if (!$('cal-client').value.trim() || !$('cal-owner').value.trim()) return say('cal-result', 'Informe cliente e responsável antes de criar o evento.');
   if (payload.sendInvite && !payload.email) return say('cal-result', 'Informe o e-mail do contato para enviar o convite.');
+  calendarNewButton.hidden = true;
   const provider = $('cal-provider').value; $('cal-create-connected').disabled = true; say('cal-result', 'Criando evento no calendário…');
-  try { const response = await fetch(`/api/integrations/${provider}/calendar/events`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }); const data = await response.json(); if (!response.ok) throw new Error(data.error || 'Não foi possível criar o evento.'); const link = data.url ? ` ${data.url}` : ''; say('cal-result', `Evento criado no calendário conectado.${link}`); lastCalendarRecord = { ...payload, provider, eventId: data.id, eventUrl: data.url }; calendarHistoryAction.hidden = false; }
-  catch (error) { say('cal-result', error.message || 'Falha ao criar o evento.'); }
+  try { const operationId = await calendarOperationId(provider, payload); const response = await fetch(`/api/integrations/${provider}/calendar/events`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...payload, operationId }) }); const data = await response.json(); if (!response.ok) throw new Error(data.error || 'Não foi possível criar o evento.'); const link = data.url ? ` ${data.url}` : ''; say('cal-result', `Evento criado no calendário conectado.${link}`); lastCalendarRecord = { ...payload, provider, eventId: data.id, eventUrl: data.url }; calendarHistoryAction.hidden = false; calendarNewButton.hidden = false; }
+  catch (error) { say('cal-result', (error.message || 'Falha ao criar o evento.') + ' Tente novamente sem alterar os dados para consultar a mesma operação.'); }
   finally { $('cal-create-connected').disabled = false; }
 });
 

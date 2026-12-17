@@ -1,5 +1,7 @@
 import { createAuth, verifiedSession } from "./auth.mjs";
 import { readBoundedBytes, readBoundedText } from "./request-body.mjs";
+import { calendarOperation } from "./calendar-operations.mjs";
+import { getBillingMode } from "./billing.mjs";
 
 const PROVIDERS = {
   hubspot: { label: "HubSpot", id: "HUBSPOT_CLIENT_ID", secret: "HUBSPOT_CLIENT_SECRET", authorize: "https://app.hubspot.com/oauth/authorize", token: "https://api.hubapi.com/oauth/v1/token", scopes: ["crm.objects.deals.read", "crm.objects.contacts.read", "crm.objects.companies.read"] },
@@ -216,16 +218,67 @@ async function calendarAction(request, env, url, provider, action) {
   if (!await membership(env, orgId, current.user.id)) return fail("Você não tem acesso a esta organização.", 403);
   const start = Date.parse(body.start || ""), end = Date.parse(body.end || ""), zone = String(body.timeZone || "UTC");
   if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start || end - start > 86400000) return fail("Informe um período válido, de até 24 horas.");
+  try { new Intl.DateTimeFormat("pt-BR", { timeZone: zone }); } catch { return fail("Informe um fuso horário válido."); }
+  if (action === "events") {
+    const connection = await currentConnection(env, orgId, provider);
+    if (!connection) return fail("Conecte este calendário antes de continuar.", 409);
+    const email = body.sendInvite ? String(body.email || "").trim() : "";
+    if (body.sendInvite && (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) return fail("Informe um e-mail válido para o convite.");
+    const payload = {
+      start: new Date(start).toISOString(), end: new Date(end).toISOString(), zone,
+      subject: String(body.subject || "Demonstração comercial").slice(0, 200),
+      description: String(body.description || "").slice(0, 4000), email,
+    };
+    const mode = await getBillingMode(env), devMode = mode === "sandbox" ? 1 : 0;
+    const now = new Date();
+    const entitlement = await env.APP.prepare("SELECT current_period_start AS periodStart FROM billing_entitlement WHERE organization_id=? AND dev_mode=? AND current_period_start<=? AND access_until>? ORDER BY created_at DESC LIMIT 1")
+      .bind(orgId, devMode, now.toISOString(), now.toISOString()).first();
+    const periodStart = entitlement?.periodStart || new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
+    const result = await calendarOperation(env, {
+      organizationId: orgId, provider, operationId: body.operationId,
+      userId: current.user.id, connectionAt: connection.row.connectedAt, payload,
+      quota: { devMode, periodStart, limit: entitlement ? 100 : 5 },
+    }, async (providerId, hash) => {
+      let response;
+      if (provider === "google") {
+        const base = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
+        response = await apiFetch(env, orgId, provider, base + "?sendUpdates=all", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            id: providerId, extendedProperties: { private: { kitPayloadHash: hash } },
+            summary: payload.subject, description: payload.description,
+            start: { dateTime: payload.start, timeZone: payload.zone }, end: { dateTime: payload.end, timeZone: payload.zone },
+            attendees: email ? [{ email }] : [],
+          }),
+        });
+        if (response?.status === 409) {
+          response = await apiFetch(env, orgId, provider, base + "/" + providerId);
+          const existing = await response?.json();
+          if (!response?.ok || existing?.id !== providerId || existing?.extendedProperties?.private?.kitPayloadHash !== hash) throw new Error("calendar_conflict");
+          return { id: existing.id, url: existing.htmlLink };
+        }
+      } else {
+        response = await apiFetch(env, orgId, provider, "https://graph.microsoft.com/v1.0/me/events", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            transactionId: providerId, subject: payload.subject, body: { contentType: "text", content: payload.description },
+            start: { dateTime: payload.start, timeZone: "UTC" }, end: { dateTime: payload.end, timeZone: "UTC" },
+            attendees: email ? [{ emailAddress: { address: email }, type: "required" }] : [],
+          }),
+        });
+      }
+      if (!response?.ok) throw new Error("calendar_provider_failed");
+      const data = await response.json();
+      return { id: data.id, url: data.htmlLink || data.webLink };
+    });
+    return result.error ? fail(result.error, result.status) : json(result);
+  }
   let response;
   if (action === "availability" && provider === "google") {
     response = await apiFetch(env, orgId, provider, "https://www.googleapis.com/calendar/v3/freeBusy", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ timeMin: new Date(start).toISOString(), timeMax: new Date(end).toISOString(), timeZone: zone, items: [{ id: "primary" }] }) });
   } else if (action === "availability") {
     const connection = await currentConnection(env, orgId, provider); if (!connection) return fail("Conecte este calendário antes de continuar.", 409);
     response = await apiFetch(env, orgId, provider, "https://graph.microsoft.com/v1.0/me/calendar/getSchedule", { method: "POST", headers: { "Content-Type": "application/json", Prefer: `outlook.timezone=\"${zone.replaceAll('"','')}\"` }, body: JSON.stringify({ schedules: [connection.metadata.account].filter(Boolean), startTime: { dateTime: new Date(start).toISOString(), timeZone: "UTC" }, endTime: { dateTime: new Date(end).toISOString(), timeZone: "UTC" }, availabilityViewInterval: 30 }) });
-  } else if (provider === "google") {
-    response = await apiFetch(env, orgId, provider, "https://www.googleapis.com/calendar/v3/calendars/primary/events?sendUpdates=all", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ summary: String(body.subject || "Demonstração comercial").slice(0, 200), description: String(body.description || "").slice(0, 4000), start: { dateTime: new Date(start).toISOString(), timeZone: zone }, end: { dateTime: new Date(end).toISOString(), timeZone: zone }, attendees: body.sendInvite && body.email ? [{ email: String(body.email).slice(0, 254) }] : [] }) });
-  } else {
-    response = await apiFetch(env, orgId, provider, "https://graph.microsoft.com/v1.0/me/events", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ subject: String(body.subject || "Demonstração comercial").slice(0, 200), body: { contentType: "text", content: String(body.description || "").slice(0, 4000) }, start: { dateTime: new Date(start).toISOString(), timeZone: "UTC" }, end: { dateTime: new Date(end).toISOString(), timeZone: "UTC" }, attendees: body.sendInvite && body.email ? [{ emailAddress: { address: String(body.email).slice(0, 254) }, type: "required" }] : [] }) });
   }
   if (!response) return fail("Conecte este calendário antes de continuar.", 409);
   const data = await response.json().catch(() => ({}));
