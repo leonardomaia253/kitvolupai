@@ -318,13 +318,19 @@ export async function createCheckout(request, env, url) {
   }
 }
 
+// The provider cancels immediately. Keep access through the already paid period.
+export async function markVoluntaryCancellation(env, id, now) {
+  return env.APP.prepare("UPDATE abacate_subscription SET status='cancelled',cancel_at_period_end=CASE WHEN current_period_start IS NOT NULL AND period_end>? THEN 1 ELSE 0 END,payment_grace_until=NULL,payment_retry_cancelled=0,canceled_at=?,provider_updated_at=?,updated_at=? WHERE id=? AND status IN ('active','past_due')")
+    .bind(now, now, now, now, id).run();
+}
+
 export async function cancelSubscription(request, env, url) {
   const context = await getContext(request, env, url);
   if (context.response) return context.response;
   const mode = await getBillingMode(env), billing = billingSettings(env, mode);
   if (!billingConfigured(env, mode)) return failure("Assinaturas ainda não estão configuradas.", 503);
   const devMode = billing.apiKey.startsWith("abc_dev_") ? 1 : 0;
-  const active = await env.APP.prepare("SELECT id,provider_subscription_id,status,dev_mode,cancel_requested_at FROM abacate_subscription WHERE organization_id=? AND dev_mode=? AND status IN ('active','past_due','cancelled') ORDER BY created_at DESC LIMIT 1").bind(context.member.id, devMode).first();
+  const active = await env.APP.prepare("SELECT id,provider_subscription_id,checkout_id,status,dev_mode,cancel_requested_at FROM abacate_subscription WHERE organization_id=? AND dev_mode=? AND status IN ('active','past_due','cancelled') ORDER BY created_at DESC LIMIT 1").bind(context.member.id, devMode).first();
   if (active?.status === "cancelled") return json({ ok: true, status: "cancelled" });
   if (!active?.provider_subscription_id) return failure("Nenhuma assinatura ativa foi encontrada.", 404);
   const now = new Date().toISOString();
@@ -335,10 +341,11 @@ export async function cancelSubscription(request, env, url) {
   } else {
     try {
       const current = await apiGet(env, "/subscriptions/get", { id: active.provider_subscription_id }, active.dev_mode === 1 ? "sandbox" : "production");
-      const providerStatus = String(current?.status || current?.subscription?.status || "").toUpperCase();
+      const remote = current?.subscription || current;
+      if (remote?.id !== active.provider_subscription_id || remote.devMode !== (active.dev_mode === 1) || (active.checkout_id && remote.checkoutId !== active.checkout_id)) return json({ ok: true, status: "cancellation_in_progress" }, 202);
+      const providerStatus = String(remote.status || "").toUpperCase();
       if (["CANCELLED", "CANCELED"].includes(providerStatus)) {
-        await env.APP.prepare("UPDATE abacate_subscription SET status='cancelled',cancel_at_period_end=0,payment_grace_until=NULL,payment_retry_cancelled=0,canceled_at=?,provider_updated_at=?,updated_at=? WHERE id=? AND status IN ('active','past_due')")
-          .bind(now, now, now, active.id).run();
+        await markVoluntaryCancellation(env, active.id, now);
         return json({ ok: true, status: "cancelled" });
       }
       if (Date.now() - Date.parse(active.cancel_requested_at) < 30000) return json({ ok: true, status: "cancellation_in_progress" }, 202);
@@ -347,7 +354,7 @@ export async function cancelSubscription(request, env, url) {
   try {
     await api(env, "/subscriptions/cancel", { id: active.provider_subscription_id }, active.dev_mode === 1 ? "sandbox" : "production");
     const finishedAt = new Date().toISOString();
-    await env.APP.prepare("UPDATE abacate_subscription SET status='cancelled',cancel_at_period_end=0,payment_grace_until=NULL,payment_retry_cancelled=0,canceled_at=?,provider_updated_at=?,updated_at=? WHERE id=? AND status IN ('active','past_due')").bind(finishedAt, finishedAt, finishedAt, active.id).run();
+    await markVoluntaryCancellation(env, active.id, finishedAt);
     return json({ ok: true, status: "cancelled" });
   } catch (error) {
     console.error("AbacatePay cancellation failed:", error?.message || "unknown error");
