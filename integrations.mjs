@@ -69,34 +69,73 @@ async function tokenRequest(provider, env, body) {
 }
 async function saveConnection(env, organizationId, provider, token, metadata, userId) {
   const value = { accessToken: token.access_token, refreshToken: token.refresh_token || "", expiresAt: Date.now() + Math.max(60, Number(token.expires_in || 3600) - 60) * 1000, apiDomain: token.api_domain || "" };
-  await env.APP.prepare("INSERT INTO external_integration (organization_id, provider, credentials, metadata, connected_by, connected_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(organization_id, provider) DO UPDATE SET credentials=excluded.credentials, metadata=excluded.metadata, connected_by=excluded.connected_by, connected_at=excluded.connected_at, updated_at=excluded.updated_at")
+  await env.APP.prepare("INSERT INTO external_integration (organization_id, provider, credentials, metadata, connected_by, connected_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(organization_id, provider) DO UPDATE SET credentials=excluded.credentials, metadata=excluded.metadata, connected_by=excluded.connected_by, connected_at=excluded.connected_at, updated_at=excluded.updated_at, refresh_lease_id=NULL, refresh_lease_until=NULL")
     .bind(organizationId, provider, await encrypt(env, value), JSON.stringify(metadata || {}), userId, new Date().toISOString(), new Date().toISOString()).run();
 }
 async function currentConnection(env, organizationId, provider) {
-  const row = await env.APP.prepare("SELECT credentials, metadata, connected_at AS connectedAt FROM external_integration WHERE organization_id=? AND provider=?").bind(organizationId, provider).first();
+  const row = await env.APP.prepare("SELECT credentials, metadata, connected_by, connected_at AS connectedAt FROM external_integration WHERE organization_id=? AND provider=?").bind(organizationId, provider).first();
   if (!row) return null;
   return { row, tokens: await decrypt(env, row.credentials), metadata: JSON.parse(row.metadata || "{}") };
 }
 async function refreshConnection(env, organizationId, provider, connection) {
   const { tokens, row, metadata } = connection;
   if (tokens.expiresAt > Date.now() || !tokens.refreshToken) return connection;
-  const updated = await tokenRequest(provider, env, { grant_type: "refresh_token", refresh_token: tokens.refreshToken });
-  await saveConnection(env, organizationId, provider, updated, metadata, row.connected_by);
-  return currentConnection(env, organizationId, provider);
+  const lease = crypto.randomUUID();
+  const now = Date.now();
+  const claim = await env.APP.prepare("UPDATE external_integration SET refresh_lease_id=?,refresh_lease_until=? WHERE organization_id=? AND provider=? AND credentials=? AND (refresh_lease_until IS NULL OR refresh_lease_until<?)")
+    .bind(lease, now + 20000, organizationId, provider, row.credentials, now).run();
+  if (!claim.meta?.changes) {
+    // Another request may be rotating a single-use refresh token.
+    for (let attempt = 0; attempt < 24; attempt++) {
+      const latest = await currentConnection(env, organizationId, provider);
+      if (!latest) throw new Error("integration_disconnected");
+      if (latest.row.credentials !== row.credentials) return latest;
+      await new Promise(resolve => setTimeout(resolve, Math.min(1000, 250 + attempt * 100)));
+    }
+    throw new Error("integration_refresh_busy");
+  }
+  try {
+    const updated = await tokenRequest(provider, env, { grant_type: "refresh_token", refresh_token: tokens.refreshToken });
+    const next = {
+      accessToken: updated.access_token,
+      refreshToken: updated.refresh_token || tokens.refreshToken,
+      expiresAt: Date.now() + Math.max(60, Number(updated.expires_in || 3600) - 60) * 1000,
+      apiDomain: updated.api_domain || tokens.apiDomain || "",
+    };
+    await env.APP.prepare("UPDATE external_integration SET credentials=?,updated_at=?,refresh_lease_id=NULL,refresh_lease_until=NULL WHERE organization_id=? AND provider=? AND refresh_lease_id=? AND credentials=?")
+      .bind(await encrypt(env, next), new Date().toISOString(), organizationId, provider, lease, row.credentials).run();
+    const latest = await currentConnection(env, organizationId, provider);
+    if (!latest) throw new Error("integration_disconnected");
+    return latest;
+  } finally {
+    await env.APP.prepare("UPDATE external_integration SET refresh_lease_id=NULL,refresh_lease_until=NULL WHERE organization_id=? AND provider=? AND refresh_lease_id=?")
+      .bind(organizationId, provider, lease).run();
+  }
 }
+export { saveConnection, currentConnection, refreshConnection, providerTarget };
 async function apiFetch(env, organizationId, provider, url, init = {}) {
   let connection = await currentConnection(env, organizationId, provider);
   if (!connection) return null;
   connection = await refreshConnection(env, organizationId, provider, connection);
-  const target = provider === "pipedrive" && connection.tokens.apiDomain ? new URL(url.pathname + url.search, connection.tokens.apiDomain).toString() : url;
+  const target = providerTarget(provider, url, connection.tokens.apiDomain);
   const response = await fetch(target, { ...init, headers: { ...(init.headers || {}), Authorization: `Bearer ${connection.tokens.accessToken}` }, signal: AbortSignal.timeout(15000), redirect: "error" });
   if (response.status === 401 && connection.tokens.refreshToken) {
     const expired = { ...connection, tokens: { ...connection.tokens, expiresAt: 0 } };
     connection = await refreshConnection(env, organizationId, provider, expired);
-    const retryTarget = provider === "pipedrive" && connection.tokens.apiDomain ? new URL(url.pathname + url.search, connection.tokens.apiDomain).toString() : url;
+    const retryTarget = providerTarget(provider, url, connection.tokens.apiDomain);
     return fetch(retryTarget, { ...init, headers: { ...(init.headers || {}), Authorization: `Bearer ${connection.tokens.accessToken}` }, signal: AbortSignal.timeout(15000), redirect: "error" });
   }
   return response;
+}
+function providerTarget(provider, url, apiDomain) {
+  if (provider !== "pipedrive" || !apiDomain) return url;
+  const domain = new URL(apiDomain);
+  if (domain.protocol !== "https:" || domain.username || domain.password || domain.port ||
+      !(domain.hostname === "pipedrive.com" || domain.hostname.endsWith(".pipedrive.com"))) {
+    throw new Error("invalid_pipedrive_domain");
+  }
+  const source = new URL(url);
+  return new URL(source.pathname + source.search, domain.origin).toString();
 }
 async function listConnections(request, env, url) {
   const current = await session(request, env);
@@ -127,9 +166,9 @@ async function connect(request, env, url, provider) {
 async function callback(request, env, url, provider) {
   const params = url.searchParams, state = await verifyState(params.get("state"), env.AUTH_SECRET || "");
   if (params.has("error") || !state || state.provider !== provider || !params.get("code")) return Response.redirect(`${url.origin}/conta/?integration=error`, 303);
-  // OAuth providers return by top-level navigation; relying on the session cookie
-  // here breaks in browsers that suppress cross-site cookies. Signed state binds
-  // this short-lived callback to the initiating user and organization.
+  // Bind the callback to the browser session that initiated authorization.
+  const current = await session(request, env);
+  if (!current?.user?.id || current.user.id !== state.userId) return Response.redirect(`${url.origin}/conta/?integration=error`, 303);
   if (!await membership(env, state.orgId, state.userId, true)) return Response.redirect(`${url.origin}/conta/?integration=error`, 303);
   try {
     const token = await tokenRequest(provider, env, { grant_type: "authorization_code", code: params.get("code"), redirect_uri: callbackUrl(url, provider) });
