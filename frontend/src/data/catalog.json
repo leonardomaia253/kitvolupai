@@ -1,0 +1,122 @@
+[
+  {
+    "id": "tool-discount",
+    "slug": "precos-e-descontos",
+    "group": "Receita",
+    "image": "discount",
+    "title": "Preço e desconto",
+    "description": "Veja o preço final, a regra de aprovação e a margem"
+  },
+  {
+    "id": "tool-cnpj",
+    "slug": "consulta-cnpj",
+    "group": "Prospecção",
+    "image": "cnpj",
+    "title": "Consulta de CNPJ",
+    "description": "Confira o cadastro antes de iniciar a prospecção"
+  },
+  {
+    "id": "tool-lead",
+    "slug": "qualificar-leads",
+    "group": "Prospecção",
+    "image": "lead",
+    "title": "Avaliar oportunidade",
+    "description": "Registre o que foi confirmado e escolha a próxima pergunta"
+  },
+  {
+    "id": "tool-csv",
+    "slug": "limpar-planilha",
+    "group": "Operação",
+    "image": "csv",
+    "title": "Limpar lista de contatos",
+    "description": "Limpe cadastros de contatos antes de importar no CRM"
+  },
+  {
+    "id": "tool-followup",
+    "slug": "follow-ups",
+    "group": "Relacionamento",
+    "image": "followup",
+    "title": "Agenda de oportunidades",
+    "description": "Próximas ações, contatos sem retorno e status"
+  },
+  {
+    "id": "tool-meeting",
+    "slug": "notas-de-reuniao",
+    "group": "Relacionamento",
+    "image": "meeting",
+    "title": "Organizar notas de reunião",
+    "description": "Modo local gratuito ou organização com IA Pro"
+  },
+  {
+    "id": "tool-messages",
+    "slug": "mensagens",
+    "group": "Relacionamento",
+    "image": "messages",
+    "title": "Escrever mensagem comercial",
+    "description": "Modelo local gratuito ou adaptação com IA Pro"
+  },
+  {
+    "id": "tool-goals",
+    "slug": "metas",
+    "group": "Receita",
+    "image": "goals",
+    "title": "Acompanhar meta comercial",
+    "description": "Compare vendas, pipeline ponderado e período"
+  },
+  {
+    "id": "tool-search",
+    "slug": "materiais",
+    "group": "Operação",
+    "image": "materials",
+    "title": "Busca em materiais",
+    "description": "Pesquise arquivos locais ou na biblioteca da equipe"
+  },
+  {
+    "id": "tool-short",
+    "slug": "links-rastreaveis",
+    "group": "Operação",
+    "image": "links",
+    "title": "Links com métricas",
+    "description": "Marque a campanha e acompanhe cliques"
+  },
+  {
+    "id": "tool-commission",
+    "slug": "comissoes",
+    "group": "Receita",
+    "image": "commission",
+    "title": "Estimar comissão",
+    "description": "Aplique a regra da empresa a vendas e meta"
+  },
+  {
+    "id": "tool-calendar",
+    "slug": "demonstracoes",
+    "group": "Relacionamento",
+    "image": "calendar",
+    "title": "Criar convite de demonstração",
+    "description": "Gere um evento .ics ou use um calendário conectado"
+  },
+  {
+    "id": "tool-crm",
+    "slug": "pipeline-crm",
+    "group": "Prospecção",
+    "image": "crm",
+    "title": "Revisar pipeline do CRM",
+    "description": "Filtre negócios e adicione-os à agenda unificada"
+  },
+  {
+    "id": "tool-documents",
+    "slug": "documentos",
+    "group": "Operação",
+    "image": "documents",
+    "title": "Editar e converter documentos",
+    "description": "Una, separe e converta PDFs, Word, texto e imagens"
+  },
+  {
+    "id": "tool-seo",
+    "slug": "auditoria-seo",
+    "group": "Marketing",
+    "image": "seo",
+    "title": "Analisar SEO da página",
+    "description": "Receba um diagnóstico técnico com prioridades"
+  }
+]

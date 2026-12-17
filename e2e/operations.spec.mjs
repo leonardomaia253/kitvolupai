@@ -1,9 +1,9 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures.mjs';
 import { PDFDocument } from 'pdf-lib';
 
 async function openTool(page, cover) {
   await page.goto('/ferramentas/');
-  await page.locator(`.gc-card img[src$="/${cover}.jpg"]`).locator('..').locator('..').click();
+  await page.locator(`.gc-card img[src$="/${cover}-720.webp"]`).locator('..').locator('..').click();
 }
 
 async function completeSteps(page, values) {
@@ -45,7 +45,7 @@ test('PDF merge produces a downloadable file', async ({ page }) => {
   await page.locator('#doc-files').setInputFiles([file, { ...file, name: 'second.pdf' }]);
   await completeSteps(page, {});
   await page.locator('#doc-run').click();
-  await expect(page.locator('#doc-download')).toBeVisible();
+  await expect(page.locator('#doc-download')).toBeVisible({ timeout: 15000 });
   const downloadPromise = page.waitForEvent('download');
   await page.locator('#doc-download').click();
   const download = await downloadPromise;

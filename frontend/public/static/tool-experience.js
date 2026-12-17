@@ -16,42 +16,32 @@
   entries.splice(0,entries.length,...entries.filter(Boolean));
   workspace.querySelectorAll('.tool-result').forEach((result)=>{if(!result.hasAttribute('aria-live'))result.setAttribute('aria-live','polite');});
   const app=document.createElement('section'); app.className='tool-app';
-  const directory=document.createElement('div'); directory.className='tool-launcher';
-  const controls=document.createElement('div'); controls.className='launcher-controls';
-  const areaLabel=document.createElement('label');areaLabel.className='launcher-area-filter';
-  const areaSelect=document.createElement('select');areaSelect.className='launcher-filter-select';areaSelect.setAttribute('aria-label','Filtrar por área');areaLabel.append(areaSelect);
-  const search=document.createElement('label'); search.className='launcher-search';
-  search.innerHTML='<input type="search" placeholder="Buscar ferramenta" aria-label="Buscar ferramenta">';
-  controls.append(areaLabel,search);
-  const emptySearch=document.createElement('p'); emptySearch.className='launcher-empty';emptySearch.setAttribute('role','status');emptySearch.setAttribute('aria-live','polite');emptySearch.textContent='Nenhuma tarefa encontrada. Tente outro termo.';emptySearch.hidden=true;
-  const grid=document.createElement('div');grid.className='gc-grid';grid.setAttribute('aria-label','Ferramentas comerciais');
-  directory.append(controls,emptySearch,grid);
+  const directory=document.querySelector('.tool-launcher');
+  if(!directory)return;
+  function setPageMetadata(entry){
+    document.title=entry?`${entry.title} · Kit Volup AI`:'Ferramentas Comerciais — Kit Volup AI';
+    const canonical=document.querySelector('link[rel="canonical"]');
+    if(canonical)canonical.href='https://kit.volupai.com/ferramentas/'+(entry?entry.slug+'/':'');
+    const description=document.querySelector('meta[name="description"]');
+    if(description)description.content=entry?entry.description:'Ferramentas para organizar oportunidades, preparar propostas e acompanhar o trabalho comercial da sua equipe.';
+  }
+  const areaSelect=directory.querySelector('.launcher-filter-select');
+  const search=directory.querySelector('.launcher-search');
+  const emptySearch=directory.querySelector('.launcher-empty');
+  const grid=directory.querySelector('.gc-grid');
   let activeGroup='Todas';
-  const groups=['Todas',...new Set(entries.map((entry)=>entry.group))];
-  for(const group of groups){const option=document.createElement('option');option.value=group;option.textContent=group==='Todas'?'Todas as áreas':group;areaSelect.append(option);}
-  const photoFiles={
-    'tool-discount':'discount.jpg','tool-cnpj':'cnpj.jpg','tool-lead':'lead.jpg',
-    'tool-csv':'csv.jpg','tool-followup':'followup.jpg','tool-meeting':'meeting.jpg',
-    'tool-messages':'messages.jpg','tool-goals':'goals.jpg','tool-search':'materials.jpg',
-    'tool-short':'links.jpg','tool-commission':'commission.jpg','tool-calendar':'calendar.jpg',
-    'tool-crm':'crm.jpg','tool-documents':'documents.jpg','tool-seo':'seo.jpg'
-  };
   let visibleEntries=[...entries];
   const cards=[];
   const searchInput=search.querySelector('input');
   function filterEntries(){const query=searchInput.value.trim().toLocaleLowerCase('pt-BR');visibleEntries=entries.filter((entry)=>(activeGroup==='Todas'||entry.group===activeGroup)&&(!query||(entry.title+' '+entry.description+' '+entry.group).toLocaleLowerCase('pt-BR').includes(query)));cards.forEach(({entry,card})=>{card.hidden=!visibleEntries.includes(entry);});emptySearch.hidden=visibleEntries.length>0;}
   entries.forEach((entry)=>{
-    const card=document.createElement('button');card.type='button';card.className='gc-card';card.setAttribute('aria-label',`Abrir ferramenta: ${entry.title}`);
-    const poster=document.createElement('span');poster.className='gc-poster';
-    const photo=document.createElement('img');photo.className='gc-photo';photo.src='/static/tool-covers/'+photoFiles[entry.id];photo.alt='';photo.loading='lazy';photo.decoding='async';photo.draggable=false;
-    photo.addEventListener('error',()=>{poster.classList.add('photo-unavailable');},{once:true});entry.image=photo.src;poster.append(photo);
-    const copy=document.createElement('span');copy.className='gc-card-copy';
-    const category=document.createElement('span');category.className='gc-card-category';category.textContent=entry.group;
-    const title=document.createElement('strong');title.className='gc-card-title';title.textContent=entry.title;
-    const description=document.createElement('span');description.className='gc-card-description';description.textContent=entry.description;
-    copy.append(category,title,description);card.append(poster,copy);
-    card.addEventListener('click',()=>openTool(entry,true));
-    cards.push({entry,card});grid.append(card);
+    const card=[...grid.querySelectorAll('.gc-card')].find(node=>node.dataset.toolId===entry.id);
+    if(!card)return;
+    card.addEventListener('click',(event)=>{
+      if(event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+      event.preventDefault();openTool(entry,true);
+    });
+    cards.push({entry,card});
   });
   searchInput.addEventListener('input',filterEntries);
   areaSelect.addEventListener('change',()=>{activeGroup=areaSelect.value;filterEntries();});
@@ -146,6 +136,7 @@
   }
   entries.forEach(makeFlow);
   function showDirectory(push,moveFocus=false){
+    setPageMetadata(null);
     document.body.classList.remove('focused-tool-page');directory.hidden=false;focus.hidden=true;
     entries.forEach((item)=>{item.panel.hidden=true;});
     if(push)history.pushState({kitDirectory:true},'','/ferramentas/');
@@ -154,6 +145,7 @@
   }
   function openTool(entry,push){
     if(!entry)return;
+    setPageMetadata(entry);
     document.body.classList.add('focused-tool-page');directory.hidden=true;focus.hidden=false;
     entry.panel.open=true;
     label.textContent=entry.group;
@@ -177,5 +169,6 @@
   let legacy=location.hash.replace(/^#/,'');
   if(legacy==='tool-stale')legacy='tool-followup';
   const initial=entries.find((entry)=>entry.slug===path||entry.id===path||entry.id===legacy);
+  document.body.classList.add('js-tools-ready');
   if(initial)openTool(initial,false);else{history.replaceState({kitDirectory:true},'','/ferramentas/');showDirectory(false);}
 })();

@@ -1,0 +1,24 @@
+import { test, expect } from '@playwright/test';
+
+test('catalog links and images are available before JavaScript', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, javaScriptEnabled: false });
+  try {
+    const page = await context.newPage();
+    await page.goto('/ferramentas/');
+    await expect(page.locator('.gc-card[href^="/ferramentas/"]')).toHaveCount(15);
+    await expect(page.locator('.gc-card img').first()).toHaveAttribute('width', '720');
+    await page.locator('.gc-card').first().click();
+    await expect(page).toHaveTitle('Preço e desconto · Kit Volup AI');
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', 'https://kit.volupai.com/ferramentas/precos-e-descontos/');
+  } finally { await context.close(); }
+});
+
+test('catalog filtering and navigation update metadata', async ({ page }) => {
+  await page.goto('/ferramentas/');
+  await page.getByRole('searchbox', { name: 'Buscar ferramenta' }).fill('CNPJ');
+  await expect(page.locator('.gc-card:visible')).toHaveCount(1);
+  await page.locator('.gc-card:visible').click();
+  await expect(page).toHaveTitle('Consulta de CNPJ · Kit Volup AI');
+  await page.locator('.flow-back').click();
+  await expect(page).toHaveTitle('Ferramentas Comerciais — Kit Volup AI');
+});

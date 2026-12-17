@@ -1,4 +1,3 @@
-import { directToolPages } from "./tool-routes.mjs";
 import { createAuth, verifiedSession } from "./auth.mjs";
 import { abacateWebhook, billingConfigured, cancelSubscription, createCheckout, getBillingMode, reconcileBilling } from "./billing.mjs";
 import { platformBillingMode } from "./platform-admin.mjs";
@@ -332,9 +331,9 @@ async function staticAssetResponse(request, env) {
   if (!env.ASSETS) return new Response("Assets unavailable", { status: 503 });
   const url = new URL(request.url);
   const parts = url.pathname.split("/").filter(Boolean);
-  if (parts.length === 2 && parts[0] === "ferramentas" && directToolPages.has(parts[1])) {
-    url.pathname = "/ferramentas/";
-    return env.ASSETS.fetch(new Request(url, request));
+  if (parts.length === 2 && parts[0] === "ferramentas" && parts[1] === "propostas-paradas") {
+    url.pathname = "/ferramentas/follow-ups/";
+    return Response.redirect(url.href, 301);
   }
   return env.ASSETS.fetch(request);
 }
@@ -688,6 +687,18 @@ export default {
           }
           else form = new URLSearchParams(raw);
           const p = proposalData(form);
+          const quotaHeaders = new Headers(request.headers);
+          quotaHeaders.set("Content-Type", "application/json");
+          quotaHeaders.delete("Content-Length");
+          const quotaRequest = new Request(new URL("/api/tools/usage", url), {
+            method: "POST", headers: quotaHeaders,
+            body: JSON.stringify({ tool: "proposal", ...(form.get("organization_id") ? { organizationId: String(form.get("organization_id")) } : {}) }),
+          });
+          const quota = await toolUsage(quotaRequest, env, new URL(quotaRequest.url));
+          if (!quota.ok) {
+            const detail = await quota.json().catch(() => ({}));
+            throw Object.assign(new Error(detail.error || "Não foi possível validar a cota."), { status: quota.status });
+          }
           return new Response(proposalHtml(p), { headers: { ...headersFor(request, "text/html; charset=utf-8"), "Content-Disposition": `inline; filename=proposta-${p.number}.html` } });
         } catch (e) {
           if (e?.code === "body_too_large") return error("Formulário muito grande.", 413);
@@ -698,7 +709,7 @@ export default {
           const restored = restoreProposalForm(html, form);
           const alert = `<div class="form-error" role="alert" tabindex="-1">${escaped}</div>`;
           const formPage = restored.replace('<form action="/proposta"', `${alert}<form action="/proposta"`);
-          return new Response(formPage, { status: 422, headers: headersFor(request, "text/html; charset=utf-8") });
+          return new Response(formPage, { status: e.status || 422, headers: headersFor(request, "text/html; charset=utf-8") });
         }
       }
       if (request.method !== "GET" && request.method !== "HEAD") return error("Método não permitido.", 405);

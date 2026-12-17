@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures.mjs';
 
 const tools = [
   'discount', 'cnpj', 'lead', 'csv', 'followup', 'meeting', 'messages',
@@ -12,7 +12,7 @@ for (const tool of tools) {
     page.on('pageerror', error => errors.push(error.message));
     await page.goto('/ferramentas/');
     await expect(page.locator('.gc-card')).toHaveCount(tools.length);
-    const card = page.locator(`.gc-card img[src$="/${cover[tool] || tool}.jpg"]`).locator('..').locator('..');
+    const card = page.locator(`.gc-card img[src$="/${cover[tool] || tool}-720.webp"]`).locator('..').locator('..');
     await card.click();
     await expect(page.locator(`.tool-panel[data-tool-id="tool-${tool}"]`)).toBeVisible();
     await expect(page.locator('.flow-topbar .flow-back')).toBeVisible();

@@ -473,3 +473,20 @@
 @media (prefers-reduced-motion: reduce) {
   .tools-page *, .tools-page *::before, .tools-page *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
 }
+
+/* The catalog is rendered by Astro before scripts initialize. */
+.tools-page { --ui-muted: #46564e; --muted: #46564e; }
+.tools-page .tool-grid[hidden], .tools-page .tool-workspace { display: none !important; }
+.tools-page .gc-card { text-decoration: none; }
+.tools-page .gc-card[hidden] { display: none !important; }
+.tools-page .tool-launcher[hidden], .tools-page.js-tools-ready .server-tool-heading { display: none !important; }
+.tools-page .server-tool-heading h1 { color: var(--ui-text); font-size: 28px; font-weight: 600; }
+.tools-page .gc-poster { position: relative; overflow: hidden; background: #dce7d9; }
+.tools-page .gc-photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.tools-page .gc-card-category, .tools-page .gc-card-description { color: #46564e; }
+@media (min-width: 761px) {
+  .tools-page .gc-poster { aspect-ratio: 16 / 9; height: auto; min-height: 0; }
+}
+@media (max-width: 760px) {
+  .tools-page .gc-poster { height: auto; min-height: 112px; }
+}

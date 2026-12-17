@@ -29,7 +29,7 @@
   };
   const cards = new Map();
   for (const [id, item] of Object.entries(policy)) {
-    const card = document.getElementById(id);
+    const card = document.querySelector(`.tool-panel[data-tool-id="${id}"]`) || document.getElementById(id);
     if (!card) continue;
     cards.set(item.tool, { card, item }); ensureBadge(card, item);
   }
@@ -64,7 +64,7 @@
   }
   const byElement = new Map();
   for (const { card, item } of cards.values()) {
-    for (const id of item.actions) { const node = document.getElementById(id); if (node) byElement.set(node, { card, item }); }
+    for (const id of item.actions || []) { const node = document.getElementById(id); if (node) byElement.set(node, { card, item }); }
     for (const id of item.changes || []) { const node = document.getElementById(id); if (node) byElement.set(node, { card, item, change: true }); }
   }
   const replay = new WeakSet();
@@ -94,14 +94,12 @@
       node.dispatchEvent(new Event('change', { bubbles: true }));
     });
   }, true);
-  document.addEventListener('submit', (event) => {
-    const form = event.target;
-    if (form !== proposalForm) return;
-    if (replay.has(form)) { replay.delete(form); return; }
-    event.preventDefault(); event.stopImmediatePropagation();
-    const submitter = event.submitter;
-    void reserve(proposalForm, proposalPolicy).then((ok) => {
-      if (ok) { replay.add(proposalForm); proposalForm.requestSubmit(submitter || undefined); }
-    });
-  }, true);
+  proposalForm?.addEventListener('submit', () => {
+    let organization = proposalForm.querySelector('input[name="organization_id"]');
+    if (!organization) {
+      organization = document.createElement('input'); organization.type = 'hidden'; organization.name = 'organization_id';
+      proposalForm.append(organization);
+    }
+    organization.value = activeOrg();
+  });
 })();

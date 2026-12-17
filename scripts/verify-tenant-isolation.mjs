@@ -12,6 +12,7 @@ const root = await mkdtemp(join(tmpdir(), "kit-tenant-audit-"));
 let proxy;
 try {
   execFileSync(process.execPath, ["node_modules/wrangler/bin/wrangler.js", "d1", "migrations", "apply", "kitvolupai-app", "--local", "--persist-to", root], { stdio: "pipe", env: { ...process.env, CI: "true" } });
+  execFileSync(process.execPath, ["node_modules/wrangler/bin/wrangler.js", "d1", "migrations", "apply", "kitvolupai-links", "--local", "--persist-to", root], { stdio: "pipe", env: { ...process.env, CI: "true" } });
   proxy = await getPlatformProxy({ configPath: resolve("wrangler.jsonc"), persist: { path: join(root, "v3") }, remoteBindings: false, envFiles: [] });
   const env = { ...proxy.env, AUTH_SECRET: "local-audit-secret-32-characters-minimum", ACCOUNT_EMAIL_ENABLED: "false" };
   const db = env.APP;
@@ -34,6 +35,21 @@ try {
   }
   env.ACCOUNT_EMAIL_ENABLED = "true";
   const [a, b] = users, origin = "https://kit.volupai.com", now = new Date().toISOString();
+  async function proposal(user, organizationId, valid = true) {
+    const form = new URLSearchParams({ organization_id: organizationId, seller: "Equipe", client: "Cliente", title: valid ? "Projeto" : "", valid_until: "2028-01-01", item_description: "Serviço", item_quantity: "1", item_price: "100" });
+    return worker.fetch(new Request(origin + "/proposta", { method: "POST", headers: { Cookie: user.cookie, Origin: origin, "Content-Type": "application/x-www-form-urlencoded" }, body: form }), env);
+  }
+  assert.equal((await proposal(a, a.org, false)).status, 422);
+  assert.equal((await proposal(b, a.org)).status, 403);
+  for (let i = 0; i < 10; i++) assert.equal((await proposal(a, a.org)).status, 200);
+  assert.equal((await proposal(a, a.org)).status, 429);
+  assert.equal((await proposal(b, b.org)).status, 200);
+  async function quota(ip) {
+    return worker.fetch(new Request(origin + "/api/tools/usage", { method: "POST", headers: { Origin: origin, "Content-Type": "application/json", "CF-Connecting-IP": ip }, body: JSON.stringify({ tool: "calendar" }) }), env);
+  }
+  for (let i = 0; i < 5; i++) assert.equal((await quota("192.0.2.10")).status, 200);
+  assert.equal((await quota("192.0.2.10")).status, 429);
+  assert.equal((await quota("192.0.2.11")).status, 200);
   async function call(user, path, method = "GET", body) {
     return worker.fetch(new Request(origin + path, { method, headers: { Cookie: user.cookie, Origin: origin, ...(body ? { "Content-Type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) }), env);
   }
