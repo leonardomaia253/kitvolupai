@@ -39,3 +39,18 @@ test('CSV oficial preserva estrutura, remove respostas de exemplo e preenche esc
   assert.equal(result.find(r=>r[0]==='PSL_DATA_TYPES_PERSONAL' && r[1]==='PSL_NAME')[2],'');
   assert.deepEqual(parseCsv(writeCsv([['a,b','linha\n"citada"']])),[['a,b','linha\n"citada"']]);
 });
+test('repositório público lê arquivos fixados sem enviar token ao host raw',async()=>{
+  const sha='b'.repeat(40), calls=[];
+  const fetcher=async(url,opts)=>{
+    calls.push([url,opts]);
+    if(url.startsWith('https://raw.githubusercontent.com/')) return new Response('android.permission.RECORD_AUDIO');
+    if(url.includes('/git/trees/')) return Response.json({tree:[{type:'blob',path:'AndroidManifest.xml',size:100,sha}]});
+    if(url.includes('/commits/')) return Response.json({sha,commit:{tree:{sha}}});
+    return Response.json({default_branch:'main',private:false});
+  };
+  const result=await scanPlayRepository({repository:'owner/repo',token:'github_pat_example'},fetcher);
+  assert.equal(result.findings[0].id,'microphone');
+  const [url,options]=calls.at(-1);
+  assert.ok(url.includes('/'+sha+'/AndroidManifest.xml'));
+  assert.equal(options.headers.Authorization,undefined);
+});

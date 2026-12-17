@@ -64,10 +64,19 @@ export async function scanPlayRepository({ repository, token = '' }, fetcher = f
   for (const file of files) {
     if (!/^[a-f0-9]{40}$/.test(file.sha || '')) { failed++; continue; }
     try {
-      const blob = await get('/git/blobs/' + file.sha, 100000);
-      if (blob.encoding !== 'base64' || typeof blob.content !== 'string') throw new Error();
-      const bytes = Uint8Array.from(atob(blob.content.replace(/\s/g, '')), c => c.charCodeAt(0));
-      const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      let text;
+      if (repo.private === false) {
+        const path = file.path.split('/').map(encodeURIComponent).join('/');
+        const raw = await fetcher('https://raw.githubusercontent.com/' + repository + '/' + commit.sha + '/' + path,
+          { redirect: 'error', signal: AbortSignal.timeout(10000), headers: { 'User-Agent': 'KitVolupAI-PlayAudit' } });
+        if (!raw.ok) throw new Error();
+        text = await readBoundedText(raw, 64000);
+      } else {
+        const blob = await get('/git/blobs/' + file.sha, 100000);
+        if (blob.encoding !== 'base64' || typeof blob.content !== 'string') throw new Error();
+        const bytes = Uint8Array.from(atob(blob.content.replace(/\s/g, '')), c => c.charCodeAt(0));
+        text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      }
       findings.push(...inspectPlayFile(file.path, text)); scanned++;
       if (/AndroidManifest\.xml$/i.test(file.path)) manifestsScanned++;
     } catch { failed++; }
