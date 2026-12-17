@@ -82,3 +82,8 @@ h1,h2,h3,.brand,.board-brand,.form-heading h2,.section-title h3,.tool-card summa
 @media(max-width:600px){.document-actions{height:auto;min-height:64px;padding:10px 20px;gap:12px}.back-link{font-size:14px}.proposal-document{width:100%;min-height:0;padding:28px 20px}.doc-header{flex-direction:column;gap:16px}.doc-number{text-align:left;white-space:normal}.parties{grid-template-columns:1fr;gap:20px;padding:18px}.proposal-table-wrap table{font-size:13px}.proposal-table-wrap th,.proposal-table-wrap td{padding:10px 8px}.totals{max-width:100%}.topbar{min-height:64px;height:auto;padding:10px 20px;gap:14px;flex-wrap:wrap}.top-nav{width:100%;flex-wrap:wrap;gap:0 18px}.top-nav a{font-size:15px}.item-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 44px;gap:10px}.item-row label:first-child{grid-column:1/-1}.remove-item{grid-column:3;grid-row:2;width:44px;height:48px}.fields input,.fields textarea,.fields select,.item-row input{min-height:48px}.form-card{padding:24px 18px}}
 @media(max-width:600px){.proposal-layout{margin:18px auto 32px}.proposal-title h1{font-size:26px}.proposal-title p{font-size:15px}.proposal-layout .form-card{padding:18px 14px}}
 @media print{.doc-brand img{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
+
+.document-actions .volup-brand{display:inline-flex;align-items:center;width:154px;min-height:44px;flex:none}
+.document-actions .volup-brand img{display:block;width:100%;height:auto}
+.document-actions .volup-brand:focus-visible{outline:2px solid var(--green);outline-offset:3px}
+@media(max-width:600px){.document-actions .volup-brand{width:132px}}
