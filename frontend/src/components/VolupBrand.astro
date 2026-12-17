@@ -2,7 +2,7 @@
 const { class: className = "" } = Astro.props;
 ---
 <a class:list={["volup-brand", className]} href="/ferramentas/" aria-label="Volup AI — ferramentas">
-  <img src="/static/volup-logo-cropped.png" width="401" height="144" alt="" decoding="async" />
+  <img src="/static/volup-logo-cropped.png?v=1" width="401" height="144" alt="" loading="eager" fetchpriority="high" decoding="async" />
 </a>
 <style is:global>
   a.volup-brand {
