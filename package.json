@@ -20,9 +20,11 @@
     "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.66.0",
     "astro": "7.4.6",
+    "postcss": "^8.5.35",
     "wrangler": "4.173.1"
   },
   "dependencies": {
+    "@astrojs/react": "^7.1.10",
     "@better-auth/passkey": "1.7.30",
     "better-auth": "1.7.30",
     "docx": "9.16.2",
@@ -30,6 +32,8 @@
     "mammoth": "1.13.1",
     "pdf-lib": "1.17.1",
     "pdfjs-dist": "6.5.438",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "stripe": "^23.3.0"
   },
   "packageManager": "pnpm@11.25.0"

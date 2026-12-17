@@ -8,6 +8,7 @@ Aplicação open source para tarefas comerciais, publicada em [kit.volupai.com](
 - Preços e descontos, consulta de CNPJ, qualificação, limpeza de CSV e agenda de oportunidades.
 - Notas de reunião e mensagens com geração local ou IA Pro, metas, comissões, materiais, links rastreáveis e convites de calendário.
 - Consulta de pipeline por CSV ou conectores autorizados, conversão de documentos no navegador e auditoria de URL via PageSpeed.
+- Preparação de dados para consulta ou solicitação de D-U-N-S na Dun & Bradstreet. O portal oficial verifica a titularidade e emite o número.
 - Contas, passkeys, organizações, sincronização das coleções suportadas, cotas e assinatura Pro via AbacatePay.
 
 As capacidades dependem de configuração. A IA envia o texto fornecido ao Workers AI. Conversões de documentos ocorrem localmente e a fidelidade depende do formato. PDFs digitalizados não têm OCR. Consulte [integrações](docs/integracoes.md) e [operação](docs/operacao-comercial.md) para os limites e serviços externos.
@@ -32,6 +33,8 @@ pnpm run test:e2e
 ```
 
 Os testes incluem verificações automatizadas de acessibilidade nas páginas públicas em desktop e mobile. Para auditar uma instalação publicada, execute `node scripts/audit-accessibility.mjs https://kit.volupai.com`. A revisão manual com teclado e leitor de tela continua necessária.
+
+O catálogo usa componentes visuais inspirados em shadcn/ui. A referência das quatro seções capturadas está em `/design-system/` e não é indexada. Os fluxos comerciais mantêm seus controles e integrações próprios.
 
 Os testes de navegador compilam o Astro e iniciam um Worker local com bancos D1 temporários. As chamadas externas são simuladas quando indicado nos testes. O script `scripts/smoke-workers-ai.mjs --live` usa o serviço remoto de IA e pode gerar custos. O servidor Go em `main.go` é uma implementação local legada e não oferece a paridade de autenticação, cobrança e integrações do Worker.
 

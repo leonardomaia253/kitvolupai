@@ -287,7 +287,7 @@ const toolQuotas = {
   pricing: [100, 1000], cnpj: [20, 200], leads: [50, 500], csv: [10, 100],
   followups: [50, 500], meetings: [20, 200], messages: [20, 200], goals: [20, 200],
   materials: [20, 200], links: [20, 500], commission: [50, 500],
-  calendar: [5, 100], crm: [20, 200], proposal: [10, 100],
+  calendar: [5, 100], crm: [20, 200], duns: [20, 200], proposal: [10, 100],
 };
 
 async function toolUsage(request, env, url) {

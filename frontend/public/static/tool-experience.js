@@ -72,6 +72,7 @@ function initializeToolExperience() {
   focus.append(bar,header,stage); app.append(directory,focus); workspace.replaceWith(app);
   function makeFlow(entry){
     const content=entry.content; if(!content||content.dataset.flowReady)return; content.dataset.flowReady='true';
+    if(entry.id==='tool-duns')return;
     const anchor=content.querySelector(':scope > .crm-provider-actions,:scope > .tool-fields,:scope > label,:scope > .file-drop,:scope > .material-search,:scope > .cnpj-search-form');
     const fieldset=content.querySelector(':scope > .tool-fields');
     const sequence=[];

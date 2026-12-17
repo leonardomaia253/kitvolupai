@@ -13,6 +13,7 @@
     'tool-commission': { tool: 'commission', free: 50, pro: 500, actions: ['c-calc'] },
     'tool-calendar': { tool: 'calendar', free: 5, pro: 100, actions: ['cal-create', 'cal-check-availability'] },
     'tool-crm': { tool: 'crm', free: 20, pro: 200, actions: ['crm-load-provider', 'crm-ask'], changes: ['crm-file'] },
+    'tool-duns': { tool: 'duns', free: 20, pro: 200, actions: ['duns-prepare'] },
   };
   const proposalPolicy = { tool: 'proposal', free: 10, pro: 100 };
   const pending = new Map();
@@ -73,6 +74,7 @@
     const entry = node && byElement.get(node);
     if (!entry || entry.change || replay.has(node)) { if (node && replay.has(node)) replay.delete(node); return; }
     event.preventDefault(); event.stopImmediatePropagation();
+    if (node.form && !node.form.reportValidity()) return;
     if (node.disabled) return;
     node.disabled = true;
     void reserve(entry.card, entry.item).then((ok) => {

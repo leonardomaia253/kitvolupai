@@ -1,0 +1,22 @@
+---
+const { id } = Astro.props;
+const paths: Record<string, string> = {
+  "tool-discount": "M4 7h16v10H4z M8 10l8 4 M8 14h.01 M16 10h.01",
+  "tool-cnpj": "M4 21V5h11v16 M15 9h5v12 M7 8h4 M7 12h4 M7 16h4 M2 21h20",
+  "tool-lead": "M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2 M14 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M18 8l2 2 3-4",
+  "tool-csv": "M5 3h10l4 4v14H5z M14 3v5h5 M8 12h8 M8 16h8",
+  "tool-followup": "M8 3v4 M16 3v4 M4 6h16v15H4z M4 10h16 M8 15l3 3 5-5",
+  "tool-meeting": "M5 3h14v18H5z M8 8h8 M8 12h8 M8 16h5",
+  "tool-messages": "M3 5h18v14H3z M3 6l9 7 9-7",
+  "tool-goals": "M4 20V4 M4 20h17 M8 16v-4 M13 16V8 M18 16V5",
+  "tool-search": "M16 10a6 6 0 1 1-12 0 6 6 0 0 1 12 0 M14 14l7 7",
+  "tool-short": "M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-2 2 M14 11a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l2-2",
+  "tool-commission": "M12 2v20 M18 6H9a4 4 0 0 0 0 8h6a3 3 0 0 1 0 6H6",
+  "tool-calendar": "M4 6h16v15H4z M8 3v5 M16 3v5 M4 11h16 M9 15h6",
+  "tool-crm": "M4 5h16v14H4z M8 9h8 M8 13h5 M8 16h3",
+  "tool-documents": "M8 3h9l4 4v14H8z M17 3v5h4 M5 6H3v15h2",
+  "tool-seo": "M4 20V4 M4 20h17 M7 15l4-5 4 3 6-8"
+  ,"tool-duns": "M4 21V4h12v17 M16 9h4v12 M7 8h6 M7 12h6 M7 16h6 M2 21h20"
+};
+---
+<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={paths[id] || "M4 4h16v16H4z M8 8h8 M8 12h8"} /></svg>

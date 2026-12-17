@@ -61,7 +61,7 @@ function initToolWorkspace() {
     'tool-cnpj': 'Prospecção', 'tool-lead': 'Prospecção', 'tool-crm': 'Prospecção',
     'tool-followup': 'Relacionamento', 'tool-meeting': 'Relacionamento', 'tool-messages': 'Relacionamento', 'tool-calendar': 'Relacionamento',
     'tool-csv': 'Operação', 'tool-search': 'Operação', 'tool-short': 'Operação', 'tool-documents': 'Operação',
-    'tool-seo': 'Marketing',
+    'tool-seo': 'Marketing', 'tool-duns': 'Prospecção',
   };
   const slugs = {
     'tool-discount':'precos-e-descontos','tool-cnpj':'consulta-cnpj','tool-lead':'qualificar-leads',
@@ -70,7 +70,7 @@ function initToolWorkspace() {
     'tool-search':'materiais','tool-short':'links-rastreaveis','tool-commission':'comissoes',
     'tool-calendar':'demonstracoes','tool-crm':'pipeline-crm',
     'tool-documents':'documentos',
-    'tool-seo':'auditoria-seo',
+    'tool-seo':'auditoria-seo', 'tool-duns':'duns',
   };
 
   const shell = document.createElement('section');

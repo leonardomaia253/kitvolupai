@@ -1,10 +1,13 @@
 import { defineConfig } from 'astro/config';
+import react from '@astrojs/react';
 
 export default defineConfig({
   srcDir: './frontend/src',
   publicDir: './frontend/public',
   outDir: './frontend/dist',
   output: 'static',
+  build: { inlineStylesheets: 'never' },
+  integrations: [react()],
   trailingSlash: 'always',
   vite: {
     server: {

@@ -118,5 +118,13 @@
     "image": "seo",
     "title": "Analisar SEO da página",
     "description": "Receba um diagnóstico técnico com prioridades"
+  },
+  {
+    "id": "tool-duns",
+    "slug": "duns",
+    "group": "Prospecção",
+    "image": "duns",
+    "title": "D-U-N-S da empresa",
+    "description": "Prepare a consulta ou solicitação na Dun & Bradstreet"
   }
 ]

@@ -1,10 +1,13 @@
 import { test, expect } from './fixtures.mjs';
 import { PDFDocument } from 'pdf-lib';
 import { Document, Packer, Paragraph, Table, TableRow, TableCell, HeadingLevel } from 'docx';
+import catalog from '../frontend/src/data/catalog.json' with { type: 'json' };
 
 async function openTool(page, cover) {
   await page.goto('/ferramentas/');
-  await page.locator(`.gc-card img[src$="/${cover}-720.webp"]`).locator('..').locator('..').click();
+  const tool = catalog.find(item => item.image === cover);
+  if (!tool) throw new Error('Ferramenta desconhecida: ' + cover);
+  await page.locator(`.gc-card[data-tool-id="${tool.id}"]`).click();
   await expect(page.locator('body')).toHaveClass(/js-tools-ready/);
   await expect(page.locator('.tool-panel:not([hidden])')).toBeVisible();
 }
@@ -14,6 +17,7 @@ async function completeSteps(page, values) {
     for (const [selector, value] of Object.entries(values)) {
       const field = page.locator(selector);
       if (await field.isVisible()) {
+        await expect(field).toBeEnabled({ timeout: 15000 });
         if (await field.evaluate(node => node.tagName === 'SELECT')) await field.selectOption(value);
         else await field.fill(value);
       }
