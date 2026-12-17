@@ -1,4 +1,6 @@
 import { test, expect } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+const catalog = JSON.parse(readFileSync(new URL('../frontend/src/data/catalog.json', import.meta.url), 'utf8'));
 
 test('catalog does not load the tool workspace runtime', async ({ page }) => {
   const requests = [];
@@ -13,8 +15,8 @@ test('catalog links and icons are available before JavaScript', async ({ browser
   try {
     const page = await context.newPage();
     await page.goto('/ferramentas/');
-    await expect(page.locator('.gc-card[href^="/ferramentas/"]')).toHaveCount(16);
-    await expect(page.locator('.gc-card .gc-tool-icon svg')).toHaveCount(16);
+    await expect(page.locator('.gc-card[href^="/ferramentas/"]')).toHaveCount(catalog.length);
+    await expect(page.locator('.gc-card .gc-tool-icon svg')).toHaveCount(catalog.length);
     await page.locator('.gc-card').first().click();
     await expect(page).toHaveTitle('Preço e desconto · Kit Volup AI');
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', 'https://kit.volupai.com/ferramentas/precos-e-descontos/');

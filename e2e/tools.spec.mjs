@@ -1,16 +1,14 @@
 import { test, expect } from './fixtures.mjs';
-
-const tools = [
-  'discount', 'cnpj', 'lead', 'csv', 'followup', 'meeting', 'messages',
-  'goals', 'search', 'short', 'commission', 'calendar', 'crm', 'documents', 'seo',
-];
+import { readFileSync } from 'node:fs';
+const catalog = JSON.parse(readFileSync(new URL('../frontend/src/data/catalog.json', import.meta.url), 'utf8'));
+const tools = catalog.map(tool => tool.id.slice(5));
 
 for (const tool of tools) {
   test(`${tool} opens and returns to the catalog`, async ({ page }) => {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.goto('/ferramentas/');
-    await expect(page.locator('.gc-card')).toHaveCount(tools.length + 1);
+    await expect(page.locator('.gc-card')).toHaveCount(tools.length);
     const card = page.locator(`.gc-card[data-tool-id="tool-${tool}"]`);
     await card.click();
     await expect(page.locator(`.tool-panel[data-tool-id="tool-${tool}"]`)).toBeVisible();

@@ -308,18 +308,20 @@ async function playAudit(request, env, url) {
   if (!await allowDurable(env, request, 'play-scan', 30, 3600000)) return noStoreJson({ error: 'Limite de análises por hora atingido.' }, 429);
   const quotaRequest = new Request(url.origin + '/api/tools/usage', { method: 'POST', headers: request.headers,
     body: JSON.stringify({ tool: 'play', ...(input.organizationId ? { organizationId: input.organizationId } : {}) }) });
-  const quota = await toolUsage(quotaRequest, env, new URL(quotaRequest.url));
-  if (!quota.ok) return quota;
+  const reservation = {};
+  const quota = await toolUsage(quotaRequest, env, new URL(quotaRequest.url), reservation);
+  if (!quota.ok) { if (reservation.release) await reservation.release().catch(() => {}); return quota; }
   try {
     const report = await scanPlayRepository(input);
     return noStoreJson({ ...report, quota: await quota.json() });
   } catch (error) {
+    if (reservation.release) await reservation.release().catch(() => console.error('Play audit quota release failed.'));
     const messages = { invalid_input: 'Informe owner/repositório e um token GitHub válido.', github_rate_limited: 'GitHub limitou as consultas. Tente mais tarde.', github_access_denied: 'Repositório indisponível ou sem permissão de leitura.' };
     return noStoreJson({ error: messages[error.message] || 'Não foi possível concluir a leitura do repositório.' }, error.message === 'invalid_input' ? 400 : error.message === 'github_rate_limited' ? 429 : 502);
   }
 }
 
-async function toolUsage(request, env, url) {
+async function toolUsage(request, env, url, reservation = null) {
   if (request.method !== "POST" || !safeSameOrigin(request, url) || request.headers.get("Content-Type") !== "application/json") return error("Origem ou formato inválido.", 403);
   if (!env.LINKS) return noStoreJson({ code: "quota_unavailable", error: "Não foi possível validar a cota agora." }, 503);
   let body;
@@ -342,13 +344,15 @@ async function toolUsage(request, env, url) {
   const now = new Date();
   if (organizationId) {
     try {
+      const usageId = crypto.randomUUID();
       const result = await env.APP.prepare("INSERT INTO usage_ledger (id,organization_id,user_id,feature,units,idempotency_key,created_at,dev_mode) SELECT ?,?,?,?,1,?,?,? WHERE COALESCE((SELECT SUM(units) FROM usage_ledger WHERE organization_id=? AND feature=? AND dev_mode=? AND created_at>=?),0)<?")
-        .bind(crypto.randomUUID(), organizationId, current.user.id, `tool:${tool}`, crypto.randomUUID(), now.toISOString(), devMode, organizationId, `tool:${tool}`, devMode, periodStart.toISOString(), limit).run();
+        .bind(usageId, organizationId, current.user.id, `tool:${tool}`, crypto.randomUUID(), now.toISOString(), devMode, organizationId, `tool:${tool}`, devMode, periodStart.toISOString(), limit).run();
       if (Number(result?.meta?.changes || 0) !== 1) {
         const count = await env.APP.prepare("SELECT COALESCE(SUM(units),0) AS used FROM usage_ledger WHERE organization_id=? AND feature=? AND dev_mode=? AND created_at>=?").bind(organizationId, `tool:${tool}`, devMode, periodStart.toISOString()).first();
         const used = Number(count?.used || limit);
         return noStoreJson({ code: "usage_limit_reached", error: tier === "free" ? "A cota gratuita desta ferramenta acabou. O plano Pro amplia seu limite." : "A cota Pro desta ferramenta foi atingida neste ciclo.", tier, used, limit, remaining: 0, upgradeRequired: tier === "free", planUrl: "/conta/" }, 429);
       }
+      if (reservation) reservation.release = () => env.APP.prepare("DELETE FROM usage_ledger WHERE id=? AND organization_id=? AND feature=?").bind(usageId, organizationId, `tool:${tool}`).run();
       const count = await env.APP.prepare("SELECT COALESCE(SUM(units),0) AS used FROM usage_ledger WHERE organization_id=? AND feature=? AND dev_mode=? AND created_at>=?").bind(organizationId, `tool:${tool}`, devMode, periodStart.toISOString()).first();
       const used = Number(count?.used || 0);
       return noStoreJson({ tier, used, limit, remaining: Math.max(0, limit - used) });
@@ -362,6 +366,7 @@ async function toolUsage(request, env, url) {
       .bind(key, windowStart, windowStart, limit + 1, windowStart).first();
     const used = Number(row?.hits || 0);
     if (used > limit) return noStoreJson({ code: "usage_limit_reached", error: "A cota gratuita desta ferramenta neste mês foi atingida. Entre na conta e assine o Pro para ampliar o limite.", tier: "free", used: limit, limit, remaining: 0, upgradeRequired: true, planUrl: "/conta/" }, 429);
+    if (reservation) reservation.release = () => env.LINKS.prepare("UPDATE durable_rate_limits SET hits=MAX(0,MIN(hits,?)-1) WHERE key=? AND window_start=?").bind(limit, key, windowStart).run();
     return noStoreJson({ tier: "free", used, limit, remaining: limit - used });
   } catch { return noStoreJson({ code: "quota_unavailable", error: "Não foi possível validar a cota agora." }, 503); }
 }

@@ -2,6 +2,10 @@ import { test, expect } from "@playwright/test";
 
 test("calendar retries reuse the same operation until explicitly reset", async ({ page }) => {
   const operations = [];
+  await page.addInitScript(() => sessionStorage.setItem("kit:active-organization", "test-org"));
+  await page.route("**/api/auth/get-session", route => route.fulfill({ json: { user: { id: "test-user" }, session: { activeOrganizationId: "test-org" } } }));
+  await page.route("**/api/workspace", route => route.fulfill({ json: { organizations: [{ id: "test-org" }] } }));
+  await page.route("**/api/workspace/data?*", route => route.fulfill({ json: { initialized: true, stores: {} } }));
   await page.route("**/api/integrations?*", route => route.fulfill({ json: { providers: [{ id: "google", connected: true }] } }));
   await page.route("**/api/integrations/google/calendar/events", async route => {
     operations.push(route.request().postDataJSON().operationId);
@@ -9,7 +13,6 @@ test("calendar retries reuse the same operation until explicitly reset", async (
   });
   await page.goto("/ferramentas/demonstracoes/");
   await expect(page.locator("body")).toHaveClass(/js-tools-ready/);
-  await page.evaluate(() => sessionStorage.setItem("kit:active-organization", "test-org"));
   await page.locator("#cal-client").fill("Empresa");
   await page.locator("#cal-owner").fill("Vendedor");
   await page.locator(".tool-panel:not([hidden]) .flow-next").click();

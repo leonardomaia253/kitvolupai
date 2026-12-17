@@ -81,6 +81,7 @@ export async function scanPlayRepository({ repository, token = '' }, fetcher = f
       if (/AndroidManifest\.xml$/i.test(file.path)) manifestsScanned++;
     } catch { failed++; }
   }
+  if (files.length && scanned === 0) throw new Error('github_read_failed');
   return { repository, commit: commit.sha, scanned, failed, manifestsScanned, selected: files.length, treeTruncated: Boolean(tree.truncated),
     coverageLimited: tree.truncated || selectPlayFiles(tree.tree, 25).length > 24, findings };
 }
