@@ -1,5 +1,5 @@
 import { createAuth, verifiedSession } from "./auth.mjs";
-import { abacateWebhook, billingConfigured, cancelSubscription, createCheckout, getBillingMode, reconcileBilling } from "./billing.mjs";
+import { abacateWebhook, billingConfigured, cancelSubscription, createCheckout, getBillingMode, productionCheckoutAllowed, reconcileBilling } from "./billing.mjs";
 import { platformBillingMode } from "./platform-admin.mjs";
 import { aiFeature } from "./ai.mjs";
 import { acceptCurrentLegal, hasCurrentLegalAcceptance, PRIVACY_VERSION, TERMS_VERSION } from "./legal.mjs";
@@ -200,7 +200,7 @@ async function workspaceApi(request, env, url) {
       if (subscription) delete subscription.organization_id;
       return { ...org, subscription: subscription || { plan: "free", status: "free" }, aiUsage: { used, limit: 100, remaining: Math.max(0, 100 - used) } };
     });
-    const checkoutAllowed = billingMode === "sandbox" || env.BILLING_PRODUCTION_ENABLED === "true";
+    const checkoutAllowed = billingMode === "sandbox" || await productionCheckoutAllowed(env);
     const billingProviders = { abacatepay: billingConfigured(env, billingMode) };
     const billingEnabled = Object.values(billingProviders).some(Boolean);
     const platformAdmin = String(current.user.email || "").toLowerCase() === String(env.PLATFORM_ADMIN_EMAIL || "").toLowerCase();

@@ -85,6 +85,30 @@ try {
   assert.equal(readiness.productionCheckoutEnabled, false);
   assert.equal(readiness.integrations.find(p => p.id === "google").configured, true);
   assert.ok(!JSON.stringify(readiness).includes("test-secret"));
+  {
+  const billingAdmin = { ...adminEnv, PLATFORM_ADMIN_TOKEN: 'local-admin-test-token', ABACATEPAY_API_KEY: 'abc_prod_fixture', ABACATEPAY_WEBHOOK_SECRET: 'fixture-webhook-secret', ABACATEPAY_PRO_PRODUCT_ID: 'prod_fixture', ABACATEPAY_API_KEY_SANDBOX: 'abc_dev_fixture', ABACATEPAY_WEBHOOK_SECRET_SANDBOX: 'fixture-sandbox-secret', ABACATEPAY_PRO_PRODUCT_ID_SANDBOX: 'prod_sandbox' };
+  const changeMode = (user, mode, token = 'local-admin-test-token') => worker.fetch(new Request(origin + '/api/admin/billing-mode', { method: 'POST', headers: { Cookie: user.cookie, Origin: origin, 'Content-Type': 'application/json', 'X-Platform-Admin-Token': token }, body: JSON.stringify({ mode }) }), billingAdmin);
+  const originalFetch = globalThis.fetch;
+  let healthy = false;
+  try {
+    globalThis.fetch = async target => {
+      const path = new URL(target).pathname;
+      if (path.endsWith('/products/get')) return Response.json({ success: true, data: { id: 'prod_fixture', devMode: false, status: 'ACTIVE', currency: 'BRL', price: 9990, cycle: 'MONTHLY' } });
+      if (path.endsWith('/webhooks/list')) return Response.json({ success: true, data: healthy ? [{ endpoint: origin + '/api/webhooks/abacatepay', devMode: false, v2: true, events: ['subscription.completed','subscription.renewed','subscription.payment_failed','subscription.plan_changed','subscription.cancelled'] }] : [] });
+      throw new Error('Unexpected external request');
+    };
+    assert.equal((await changeMode(b, 'production')).status, 403);
+    assert.equal((await changeMode(a, 'production', 'wrong')).status, 401);
+    assert.equal((await changeMode(a, 'production')).status, 409);
+    healthy = true;
+    assert.equal((await changeMode(a, 'production')).status, 200);
+    const enabled = await worker.fetch(new Request(origin + '/api/admin/billing-mode', { headers: { Cookie: a.cookie } }), billingAdmin);
+    assert.equal((await enabled.json()).productionCheckoutEnabled, true);
+    assert.equal((await changeMode(a, 'sandbox')).status, 200);
+    const disabled = await worker.fetch(new Request(origin + '/api/admin/billing-mode', { headers: { Cookie: a.cookie } }), billingAdmin);
+    assert.equal((await disabled.json()).productionCheckoutEnabled, false);
+  } finally { globalThis.fetch = originalFetch; }
+  }
   const materialText = "Proposta comercial de teste\n".repeat(12000);
   const materialForm = new FormData();
   materialForm.set("file", new File([materialText], "proposta.txt", { type: "text/plain" }));

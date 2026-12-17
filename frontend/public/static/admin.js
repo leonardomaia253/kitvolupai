@@ -4,7 +4,7 @@ const status = document.getElementById("admin-status");
     const token = document.getElementById("admin-token");
     const buttons = { sandbox: document.getElementById("mode-sandbox"), production: document.getElementById("mode-production") };
     const configured = { sandbox: false, production: false };
-    let currentMode = "production";
+    let currentMode = "sandbox", productionAuthorized = false;
     function setMode(mode) {
       currentMode = mode;
       for (const [name, button] of Object.entries(buttons)) button.setAttribute("aria-pressed", String(name === mode));
@@ -19,6 +19,7 @@ const status = document.getElementById("admin-status");
         controls.hidden = false;
         configured.sandbox = Boolean(data.sandboxConfigured);
         configured.production = Boolean(data.productionConfigured);
+        productionAuthorized = Boolean(data.productionCheckoutEnabled);
         const readiness = document.getElementById("readiness-list");
         const rows = [
           ["AbacatePay sandbox", configured.sandbox ? "Configurado" : "Pendente"],
@@ -57,7 +58,7 @@ const status = document.getElementById("admin-status");
     }
     async function change(mode) {
       status.dataset.error = "false";
-      if (mode === currentMode) return;
+      if (mode === currentMode && (mode !== 'production' || productionAuthorized)) return;
       const expected = mode === "production" ? "production" : "sandbox";
       if (!confirm(`Alterar o modo global de cobrança para ${expected}?`)) return;
       status.textContent = "Salvando…";
@@ -68,10 +69,11 @@ const status = document.getElementById("admin-status");
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || "Não foi possível alterar o modo.");
         setMode(data.mode);
+        productionAuthorized = data.mode === 'production';
         token.value = "";
         status.textContent = `Modo global alterado para ${data.mode === "sandbox" ? "sandbox" : "produção"}.`;
-      } catch {
-        status.textContent = "Não foi possível salvar a alteração. Verifique a conexão e tente novamente.";
+      } catch (error) {
+        status.textContent = error.message || "Não foi possível salvar a alteração. Verifique a conexão e tente novamente.";
         status.dataset.error = "true";
       } finally {
         buttons.sandbox.disabled = !configured.sandbox;

@@ -17,6 +17,12 @@ export async function getBillingMode(env) {
   return setting?.value === "sandbox" ? "sandbox" : "production";
 }
 
+export async function productionCheckoutAllowed(env) {
+  if (!env.APP || !billingConfigured(env, "production")) return false;
+  const row = await env.APP.prepare("SELECT value FROM platform_setting WHERE id='billing_production_authorized' LIMIT 1").first();
+  return row?.value === "production";
+}
+
 function billingSettings(env, mode = "production") {
   if (mode === "sandbox") {
     return {
@@ -250,7 +256,7 @@ export async function createCheckout(request, env, url) {
   const context = await getContext(request, env, url);
   if (context.response) return context.response;
   const mode = await getBillingMode(env);
-  if (mode === "production" && env.BILLING_PRODUCTION_ENABLED !== "true") return failure("Cobranças de produção aguardam validação operacional.", 503);
+  if (mode === "production" && !await productionCheckoutAllowed(env)) return failure("Cobranças de produção aguardam autorização operacional.", 503);
   const billing = billingSettings(env, mode);
   if (!billingConfigured(env, mode)) return failure("Assinaturas ainda não estão configuradas.", 503);
   const { member, userId, acceptLegal } = context;

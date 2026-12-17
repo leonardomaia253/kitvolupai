@@ -1,5 +1,6 @@
 import { createAuth, verifiedSession } from "./auth.mjs";
-import { billingConfigured, getBillingMode } from "./billing.mjs";
+import { billingConfigured, getBillingMode, productionCheckoutAllowed } from "./billing.mjs";
+import { checkBillingProvider } from "./billing-health.mjs";
 import { readBoundedText } from "./request-body.mjs";
 import { integrationReadiness } from "./integrations.mjs";
 
@@ -45,7 +46,7 @@ export async function platformBillingMode(request, env, url) {
       configured: configured(mode),
       sandboxConfigured: configured("sandbox"),
       productionConfigured: configured("production"),
-      productionCheckoutEnabled: env.BILLING_PRODUCTION_ENABLED === "true",
+      productionCheckoutEnabled: await productionCheckoutAllowed(env),
       integrations: integrationReadiness(env),
       providerHealth,
       schedulerHealth,
@@ -64,8 +65,16 @@ export async function platformBillingMode(request, env, url) {
     return response({ error: error?.code === "body_too_large" ? "Requisição muito grande." : "Modo inválido." }, error?.code === "body_too_large" ? 413 : 400);
   }
   if (!billingConfigured(env, input.mode)) return response({ error: `Credenciais de ${input.mode === "sandbox" ? "sandbox" : "produção"} incompletas; o modo não foi alterado.` }, 409);
+  if (input.mode === "production") {
+    const health = await checkBillingProvider(env, "production");
+    if (health.product !== "ok" || health.webhook !== "ok") return response({ error: "Produto ou webhook de produção não validado na AbacatePay. O modo não foi alterado." }, 409);
+  }
   const now = new Date().toISOString();
-  await env.APP.prepare("INSERT INTO platform_setting (id,value,updated_at,updated_by) VALUES ('billing_mode',?,?,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at,updated_by=excluded.updated_by")
-    .bind(input.mode, now, current.user.id).run();
+  const setting = env.APP.prepare("INSERT INTO platform_setting (id,value,updated_at,updated_by) VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at,updated_by=excluded.updated_by");
+  await env.APP.batch([
+    setting.bind("billing_mode", input.mode, now, current.user.id),
+    env.APP.prepare("INSERT INTO platform_setting (id,value,updated_at,updated_by) VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at,updated_by=excluded.updated_by")
+      .bind("billing_production_authorized", input.mode, now, current.user.id),
+  ]);
   return response({ mode: input.mode, configured: true });
 }
