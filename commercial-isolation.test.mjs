@@ -4,7 +4,21 @@ import { DatabaseSync } from "node:sqlite";
 import { readdirSync, readFileSync } from "node:fs";
 import { createHmac } from "node:crypto";
 import { stripeStatus, stripeWebhook } from "./stripe-billing.mjs";
-import { recordPaidPeriod, recordFailedPayment, abacateRefundCheckout, subscriptionStatusForProvider, reconcileAbacateRow } from "./billing.mjs";
+import { recordPaidPeriod, recordFailedPayment, recordProviderCancellation, abacateRefundCheckout, subscriptionStatusForProvider, reconcileAbacateRow } from "./billing.mjs";
+
+test("partial cancellation events preserve the retry grace policy", async () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    for (const file of readdirSync("migrations-app").filter(f => f.endsWith(".sql")).sort()) db.exec(readFileSync("migrations-app/" + file, "utf8"));
+    db.exec("INSERT INTO organization (id,name,slug,createdAt) VALUES ('a','A','a','2026'); INSERT INTO abacate_subscription (id,organization_id,external_id,status,dev_mode,period_end,created_at,updated_at) VALUES ('s','a','ext','cancelled',1,'2026-02-01T00:00:00.000Z','2026','2026')");
+    const APP = { prepare(sql) { return { bind(...args) { return { async run() { return db.prepare(sql).run(...args); } }; } }; } };
+    await recordProviderCancellation({ APP }, "s", "max_payment_retries_exceeded", "2026-02-03T00:00:00Z");
+    await recordProviderCancellation({ APP }, "s", undefined, "2026-02-03T00:00:00Z");
+    const row = db.prepare("SELECT payment_retry_cancelled,payment_grace_until FROM abacate_subscription WHERE id='s'").get();
+    assert.equal(row.payment_retry_cancelled, 1);
+    assert.equal(row.payment_grace_until, "2026-02-08T00:00:00.000Z");
+  } finally { db.close(); }
+});
 
 test("migrations enforce one open provider per tenant and isolate entitlements", () => {
   const db = new DatabaseSync(":memory:");

@@ -223,6 +223,9 @@ async function reconcileProviderSubscription(env, row, mode) {
 }
 
 export async function recordProviderCancellation(env, id, reason, eventTime, policy) {
+  // A partial or repeated webhook must not erase a cancellation policy already
+  // recovered from the provider's subscription endpoint.
+  if (!reason && !policy) return;
   const exhausted = reason === "max_payment_retries_exceeded";
   const paidUntilEnd = policy === "NEXT_CYCLE" || (typeof reason === "string" && reason.startsWith("Cancelada pelo cliente no portal"));
   const timestamp = Date.parse(eventTime);
