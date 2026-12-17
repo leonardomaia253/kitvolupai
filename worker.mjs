@@ -20,6 +20,8 @@ import { signPlayCursor, readPlayCursor } from "./play-cursor.mjs";
 import { cleanDurableRateLimits } from "./durable-rate-cleanup.mjs";
 import { saveProposal, savedProposalApi } from "./saved-proposals.mjs";
 
+import { validWorkspaceTimestamp, upsertWorkspaceChange, upsertWorkspaceDeletion } from './workspace-records.mjs';
+
 const encoder = new TextEncoder();
 const memory = new Map();
 const windows = new Map();
@@ -264,7 +266,7 @@ async function workspaceApi(request, env, url) {
     for (const item of records.changes) {
       if (!item || Array.isArray(item) || typeof item !== "object" || Object.keys(item).some(key => !["id", "record", "updatedAt"].includes(key)) || !item.record || Array.isArray(item.record) || typeof item.record !== "object") return error("Há um registro com formato inválido.", 400);
       const id = String(item.id || ""), updatedAt = String(item.updatedAt || "");
-      if (!/^[A-Za-z0-9_-]{1,120}$/.test(id) || seen.has(id) || !Number.isFinite(Date.parse(updatedAt))) return error("Cada registro precisa ter identificador e data de atualização válidos.", 400);
+      if (!/^[A-Za-z0-9_-]{1,120}$/.test(id) || seen.has(id) || !validWorkspaceTimestamp(updatedAt)) return error("Cada registro precisa ter identificador e data de atualização válidos.", 400);
       const serialized = JSON.stringify(item.record);
       if (encoder.encode(serialized).length > 65536) return error("Um registro excede 64 KB.", 413);
       seen.add(id);
@@ -272,14 +274,14 @@ async function workspaceApi(request, env, url) {
     for (const item of records.deletedIds) {
       if (!item || Array.isArray(item) || typeof item !== "object" || Object.keys(item).some(key => !["id", "updatedAt"].includes(key))) return error("Há uma exclusão com formato inválido.", 400);
       const id = String(item.id || ""), updatedAt = String(item.updatedAt || "");
-      if (!/^[A-Za-z0-9_-]{1,120}$/.test(id) || seen.has(id) || !Number.isFinite(Date.parse(updatedAt))) return error("Cada exclusão precisa ter identificador e data de atualização válidos.", 400);
+      if (!/^[A-Za-z0-9_-]{1,120}$/.test(id) || seen.has(id) || !validWorkspaceTimestamp(updatedAt)) return error("Cada exclusão precisa ter identificador e data de atualização válidos.", 400);
       seen.add(id);
     }
     if (records.changes.length) statements.push(env.APP.prepare(
-      "INSERT INTO commercial_record (organization_id, collection, record_id, user_id, payload, updated_at, deleted) SELECT ?, ?, json_extract(item.value, '$.id'), ?, json_extract(item.value, '$.record'), json_extract(item.value, '$.updatedAt'), 0 FROM json_each(?) AS item WHERE 1 ON CONFLICT(organization_id, collection, record_id) DO UPDATE SET user_id = excluded.user_id, payload = excluded.payload, updated_at = excluded.updated_at, deleted = 0 WHERE excluded.updated_at >= commercial_record.updated_at",
+      upsertWorkspaceChange,
     ).bind(member.id, collection, current.user.id, JSON.stringify(records.changes)));
     if (records.deletedIds.length) statements.push(env.APP.prepare(
-      "INSERT INTO commercial_record (organization_id, collection, record_id, user_id, payload, updated_at, deleted) SELECT ?, ?, json_extract(item.value, '$.id'), ?, '{}', json_extract(item.value, '$.updatedAt'), 1 FROM json_each(?) AS item WHERE 1 ON CONFLICT(organization_id, collection, record_id) DO UPDATE SET user_id = excluded.user_id, payload = '{}', updated_at = excluded.updated_at, deleted = 1 WHERE excluded.updated_at >= commercial_record.updated_at",
+      upsertWorkspaceDeletion,
     ).bind(member.id, collection, current.user.id, JSON.stringify(records.deletedIds)));
   }
   statements.push(env.APP.prepare(
