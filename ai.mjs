@@ -1,5 +1,6 @@
 import { createAuth, verifiedSession } from "./auth.mjs";
 import { billingConfigured, getBillingMode } from "./billing.mjs";
+import { findEntitlement } from './entitlements.mjs';
 
 const encoder = new TextEncoder();
 const MODEL = "@cf/google/gemma-4-26b-a4b-it";
@@ -153,8 +154,7 @@ export async function aiFeature(request, env, url, feature) {
     if (Number(rate?.hits || 0) > 10) return fail("rate_limited", "Muitas solicitações. Aguarde um minuto e tente novamente.", 429);
   }
 
-  const subscription = await env.APP.prepare("SELECT id,current_period_start,access_until,dev_mode FROM billing_entitlement WHERE organization_id=? AND (dev_mode=0 OR (dev_mode=1 AND ?=1)) AND access_until>? ORDER BY dev_mode ASC,created_at DESC LIMIT 1")
-    .bind(member.id, billingMode === "sandbox" ? 1 : 0, new Date().toISOString()).first();
+  const subscription = await findEntitlement(env, member.id, billingMode);
   if (!subscription || !subscription.current_period_start || !subscription.access_until || Date.parse(subscription.access_until) <= Date.now() || Date.parse(subscription.current_period_start) > Date.now()) {
     return fail("subscription_required", "Este recurso exige o plano Pro ativo.", 402);
   }

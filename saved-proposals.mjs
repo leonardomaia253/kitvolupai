@@ -1,14 +1,15 @@
+import { findEntitlement } from './entitlements.mjs';
 import { getBillingMode } from './billing.mjs';
 
 const fail = (message, status) => Object.assign(new Error(message), { status });
 
 export async function saveProposal(env, userId, organizationId, requestKey, proposal) {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestKey)) throw fail('Identificador de salvamento inválido.', 400);
-  const mode = await getBillingMode(env), devMode = mode === 'sandbox' ? 1 : 0;
+  const mode = await getBillingMode(env);
   const now = new Date(), timestamp = now.toISOString();
-  const entitlement = await env.APP.prepare('SELECT current_period_start AS start FROM billing_entitlement WHERE organization_id=? AND dev_mode=? AND current_period_start<=? AND access_until>? ORDER BY created_at DESC LIMIT 1')
-    .bind(organizationId, devMode, timestamp, timestamp).first();
-  const start = entitlement?.start || new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
+  const entitlement = await findEntitlement(env, organizationId, mode, timestamp);
+  const devMode = entitlement?.dev_mode ?? 0;
+  const start = entitlement?.current_period_start || new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
   const limit = entitlement ? 100 : 10;
   const { number, date, ...content } = proposal;
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(content))));

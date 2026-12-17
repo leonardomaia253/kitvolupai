@@ -1,3 +1,4 @@
+import { findEntitlement } from './entitlements.mjs';
 import { createAuth, verifiedSession } from "./auth.mjs";
 import { abacateWebhook, billingConfigured, cancelSubscription, createCheckout, getBillingMode, productionCheckoutAllowed, reconcileBilling } from "./billing.mjs";
 import { platformBillingMode } from "./platform-admin.mjs";
@@ -347,11 +348,10 @@ async function toolUsage(request, env, url, reservation = null) {
     const member = await organizationMembership(env, String(body.organizationId), current.user.id);
     if (!member) return noStoreJson({ error: "Organização inválida." }, 403);
     organizationId = member.id;
-    const mode = await getBillingMode(env); devMode = mode === "sandbox" ? 1 : 0;
-    const now = new Date();
-    const subscription = await env.APP.prepare("SELECT current_period_start AS periodStart, access_until AS periodEnd FROM billing_entitlement WHERE organization_id=? AND dev_mode=? AND current_period_start<=? AND access_until>? ORDER BY created_at DESC LIMIT 1")
-      .bind(organizationId, devMode, now.toISOString(), now.toISOString()).first();
-    if (subscription) { tier = "pro"; limit = policy[1]; periodStart = new Date(subscription.periodStart); }
+    const mode = await getBillingMode(env);
+    const subscription = await findEntitlement(env, organizationId, mode);
+    devMode = subscription?.dev_mode ?? 0;
+    if (subscription) { tier = "pro"; limit = policy[1]; periodStart = new Date(subscription.current_period_start); }
   }
   const now = new Date();
   if (organizationId) {
@@ -423,9 +423,8 @@ async function pagespeedApi(request, env, url) {
       const session = await currentSession(createAuth(env, request), request, env);
       const organizationId = session?.session?.activeOrganizationId;
       if (session?.user?.id && organizationId && await organizationMembership(env, organizationId, session.user.id)) {
-        const billingMode = await getBillingMode(env), devMode = billingMode === "sandbox" ? 1 : 0;
-        const subscription = await env.APP.prepare("SELECT id FROM billing_entitlement WHERE organization_id=? AND dev_mode=? AND current_period_start<=? AND access_until>? ORDER BY created_at DESC LIMIT 1")
-          .bind(organizationId, devMode, new Date().toISOString(), new Date().toISOString()).first();
+        const billingMode = await getBillingMode(env);
+        const subscription = await findEntitlement(env, organizationId, billingMode);
         paid = Boolean(subscription);
       }
     }

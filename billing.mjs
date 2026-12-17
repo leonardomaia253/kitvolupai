@@ -333,10 +333,9 @@ export async function markVoluntaryCancellation(env, id, now) {
 export async function cancelSubscription(request, env, url) {
   const context = await getContext(request, env, url);
   if (context.response) return context.response;
-  const mode = await getBillingMode(env), billing = billingSettings(env, mode);
-  if (!billingConfigured(env, mode)) return failure("Assinaturas ainda não estão configuradas.", 503);
-  const devMode = billing.apiKey.startsWith("abc_dev_") ? 1 : 0;
-  const active = await env.APP.prepare("SELECT id,provider_subscription_id,checkout_id,status,dev_mode,cancel_requested_at FROM abacate_subscription WHERE organization_id=? AND dev_mode=? AND status IN ('active','past_due','cancelled') ORDER BY created_at DESC LIMIT 1").bind(context.member.id, devMode).first();
+  const mode = await getBillingMode(env);
+  const active = await env.APP.prepare("SELECT id,provider_subscription_id,checkout_id,status,dev_mode,cancel_requested_at FROM abacate_subscription WHERE organization_id=? AND (dev_mode=0 OR (dev_mode=1 AND ?=1)) AND status IN ('active','past_due','cancelled') ORDER BY CASE WHEN status IN ('active','past_due') THEN 0 ELSE 1 END,dev_mode ASC,created_at DESC LIMIT 1").bind(context.member.id, mode === "sandbox" ? 1 : 0).first();
+  if (active && !billingConfigured(env, active.dev_mode === 1 ? "sandbox" : "production")) return failure("Assinatura indisponível neste ambiente.", 503);
   if (active?.status === "cancelled") return json({ ok: true, status: "cancelled" });
   if (!active?.provider_subscription_id) return failure("Nenhuma assinatura ativa foi encontrada.", 404);
   const now = new Date().toISOString();
@@ -375,12 +374,12 @@ export async function cancelSubscription(request, env, url) {
 export async function reconcileBilling(request, env, url) {
   const context = await getContext(request, env, url);
   if (context.response) return context.response;
-  const mode = await getBillingMode(env), config = billingSettings(env, mode);
-  if (!billingConfigured(env, mode)) return failure("Assinaturas ainda não estão configuradas.", 503);
-  const devMode = config.apiKey.startsWith("abc_dev_") ? 1 : 0;
-  const row = await env.APP.prepare("SELECT id,external_id,checkout_id,checkout_url,checkout_state,status,created_at,provider_subscription_id,provider_updated_at,cycle,period_end,dev_mode FROM abacate_subscription WHERE organization_id=? AND dev_mode=? AND status IN ('creating','pending','active','past_due','cancelled') ORDER BY created_at DESC LIMIT 1")
-    .bind(context.member.id, devMode).first();
+  const selectedMode = await getBillingMode(env);
+  const row = await env.APP.prepare("SELECT id,external_id,checkout_id,checkout_url,checkout_state,status,created_at,provider_subscription_id,provider_updated_at,cycle,period_end,dev_mode FROM abacate_subscription WHERE organization_id=? AND (dev_mode=0 OR (dev_mode=1 AND ?=1)) AND status IN ('creating','pending','active','past_due','cancelled') ORDER BY CASE WHEN status IN ('active','past_due') THEN 0 WHEN status IN ('creating','pending') THEN 1 ELSE 2 END,dev_mode ASC,created_at DESC LIMIT 1")
+    .bind(context.member.id, selectedMode === "sandbox" ? 1 : 0).first();
   if (!row) return json({ ok: true, status: "none" });
+  const mode = row.dev_mode === 1 ? "sandbox" : "production";
+  if (!billingConfigured(env, mode)) return failure("Assinaturas ainda não estão configuradas.", 503);
   try {
     if (row.provider_subscription_id) {
       const result = await reconcileProviderSubscription(env, row, mode);

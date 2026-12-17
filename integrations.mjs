@@ -1,3 +1,4 @@
+import { findEntitlement } from './entitlements.mjs';
 import { createAuth, verifiedSession } from "./auth.mjs";
 import { readBoundedBytes, readBoundedText } from "./request-body.mjs";
 import { calendarOperation } from "./calendar-operations.mjs";
@@ -249,11 +250,11 @@ async function calendarAction(request, env, url, provider, action) {
       subject: String(body.subject || "Demonstração comercial").slice(0, 200),
       description: String(body.description || "").slice(0, 4000), email,
     };
-    const mode = await getBillingMode(env), devMode = mode === "sandbox" ? 1 : 0;
+    const mode = await getBillingMode(env);
     const now = new Date();
-    const entitlement = await env.APP.prepare("SELECT current_period_start AS periodStart FROM billing_entitlement WHERE organization_id=? AND dev_mode=? AND current_period_start<=? AND access_until>? ORDER BY created_at DESC LIMIT 1")
-      .bind(orgId, devMode, now.toISOString(), now.toISOString()).first();
-    const periodStart = entitlement?.periodStart || new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
+    const entitlement = await findEntitlement(env, orgId, mode, now.toISOString());
+    const devMode = entitlement?.dev_mode ?? 0;
+    const periodStart = entitlement?.current_period_start || new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
     const result = await calendarOperation(env, {
       organizationId: orgId, provider, operationId: body.operationId,
       userId: current.user.id, connectionAt: connection.row.connectedAt, payload,
@@ -429,11 +430,11 @@ export async function integrationApi(request, env, url) {
     try {
       const connection = await currentConnection(env, orgId, provider);
       if (!connection?.metadata?.qualificationWrite) return fail("Reconecte o CRM com permissão para registrar notas.", 409);
-      const mode = await getBillingMode(env), devMode = mode === "sandbox" ? 1 : 0;
+      const mode = await getBillingMode(env);
       const now = new Date();
-      const entitlement = await env.APP.prepare("SELECT current_period_start AS periodStart FROM billing_entitlement WHERE organization_id=? AND dev_mode=? AND current_period_start<=? AND access_until>? ORDER BY created_at DESC LIMIT 1")
-        .bind(orgId, devMode, now.toISOString(), now.toISOString()).first();
-      const quota = { devMode, periodStart: entitlement?.periodStart || new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString(), limit: entitlement ? 200 : 20 };
+      const entitlement = await findEntitlement(env, orgId, mode, now.toISOString());
+      const devMode = entitlement?.dev_mode ?? 0;
+      const quota = { devMode, periodStart: entitlement?.current_period_start || new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString(), limit: entitlement ? 200 : 20 };
       const result = await exportQualification({ db: env.APP, organizationId: orgId, provider, connectionAt: connection.row.connectedAt, userId: current.user.id, quota, input: body,
         send: async (target, init) => {
           const latest = await currentConnection(env, orgId, provider);

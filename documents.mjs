@@ -1,3 +1,4 @@
+import { findEntitlement } from './entitlements.mjs';
 import { createAuth, verifiedSession } from "./auth.mjs";
 import { getBillingMode } from "./billing.mjs";
 import { readBoundedText } from "./request-body.mjs";
@@ -30,9 +31,7 @@ async function getUser(request, env) {
 
 async function getQuota(env, organizationId, devMode) {
   const now = Date.now();
-  const subscription = await env.APP.prepare(
-    "SELECT id,current_period_start,access_until,dev_mode FROM billing_entitlement WHERE organization_id=? AND dev_mode=? AND current_period_start IS NOT NULL AND access_until>? ORDER BY created_at DESC LIMIT 1",
-  ).bind(organizationId, devMode, new Date(now).toISOString()).first();
+  const subscription = await findEntitlement(env, organizationId, devMode ? 'sandbox' : 'production', new Date(now).toISOString());
   if (subscription && Date.parse(subscription.current_period_start) <= now && Date.parse(subscription.access_until) > now) {
     return { tier: "pro", limit: PRO_PERIOD_UNITS, devMode: subscription.dev_mode, periodStart: subscription.current_period_start, periodEnd: subscription.access_until };
   }
