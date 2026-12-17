@@ -15,3 +15,21 @@ test('D-U-N-S preparation links to official channels and validates format', asyn
   await page.locator('#duns-number').fill('123456789');
   await expect(page.locator('#duns-number-status')).toContainText('Formato válido');
 });
+
+test('D-U-N-S fills company details from CNPJ before preparing the request', async ({ page }) => {
+  await page.route('**/api/cnpj/*', route => route.fulfill({ json: {
+    razao_social: 'Empresa Exemplo Ltda', logradouro: 'Rua Exemplo', numero: '10',
+    municipio: 'São Paulo', uf: 'SP', email: 'empresa@example.com',
+  } }));
+  await page.goto('/ferramentas/duns/');
+  await page.locator('#duns-lookup-cnpj').click();
+  await expect(page.locator('#duns-lookup-status')).toContainText('14 caracteres');
+  await page.locator('#duns-cnpj').fill('52.861.011/0001-60');
+  await page.locator('#duns-lookup-cnpj').click();
+  await expect(page.locator('#duns-name')).toHaveValue('Empresa Exemplo Ltda');
+  await expect(page.locator('#duns-address')).toHaveValue('Rua Exemplo, 10, São Paulo, SP');
+  await expect(page.locator('#duns-email')).toHaveValue('empresa@example.com');
+  await page.locator('#duns-phone').fill('+55 11 3333-4444');
+  await page.locator('#duns-prepare').click();
+  await expect(page.locator('#duns-summary')).toContainText('52.861.011/0001-60');
+});

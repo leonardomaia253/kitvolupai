@@ -4,9 +4,10 @@
     <p class="tool-help">Organize os dados da pessoa jurídica para consultar ou solicitar o número no portal oficial da Dun & Bradstreet. O Kit não emite números nem confirma registros na base da D&B.</p>
     <form id="duns-form">
       <div class="tool-fields">
+        <label class="wide">CNPJ brasileiro · opcional<input id="duns-cnpj" maxlength="18" placeholder="00.000.000/0000-00" /></label>
+        <div class="wide"><button class="tool-button secondary" id="duns-lookup-cnpj" type="button">Preencher pelo CNPJ</button><p id="duns-lookup-status" role="status"></p></div>
         <label class="wide">Razão social<input id="duns-name" required maxlength="160" placeholder="Nome registrado da empresa" /></label>
         <label>País<select id="duns-country" required><option value="Brasil">Brasil</option><option value="Portugal">Portugal</option><option value="Estados Unidos">Estados Unidos</option><option value="Outro">Outro</option></select></label>
-        <label>CNPJ · opcional<input id="duns-cnpj" maxlength="18" placeholder="00.000.000/0000-00" /></label>
         <label class="wide">Endereço da sede<input id="duns-address" required maxlength="240" placeholder="Rua, número, cidade e código postal" /></label>
         <label>Telefone comercial<input id="duns-phone" type="tel" required maxlength="40" /></label>
         <label>E-mail comercial<input id="duns-email" type="email" required maxlength="254" /></label>
