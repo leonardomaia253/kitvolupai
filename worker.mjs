@@ -295,7 +295,7 @@ async function toolUsage(request, env, url) {
   if (!env.LINKS) return noStoreJson({ code: "quota_unavailable", error: "Não foi possível validar a cota agora." }, 503);
   let body;
   try { body = JSON.parse(await readBoundedText(request, 4096)); } catch { return error("Solicitação inválida.", 400); }
-  const tool = String(body?.tool || ""), policy = toolQuotas[tool];
+  const tool = String(body?.tool || ""), policy = Object.hasOwn(toolQuotas, tool) ? toolQuotas[tool] : null;
   if (!policy || Object.keys(body).some((key) => key !== "tool" && key !== "organizationId")) return error("Ferramenta inválida.", 400);
   const current = env.APP && env.AUTH_SECRET ? await currentSession(createAuth(env, request), request, env) : null;
   const calendarStart = new Date();

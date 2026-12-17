@@ -1097,21 +1097,37 @@ $('crm-owner').addEventListener('change', filterCRM);
 $('crm-stage').addEventListener('change', filterCRM);
 $('crm-question').addEventListener('keydown', (event) => { if (event.key === 'Enter') filterCRM(); });
 $('crm-export').addEventListener('click', () => { if (crmViewRows.length) downloadCSV([crmHeaders, ...crmViewRows.map((row) => row.raw)], 'oportunidades-filtradas.csv'); });
-$('crm-load-provider').addEventListener('click', async () => {
+let crmPageCursors = [''], crmPageIndex = 0, crmNextCursor = null;
+const crmPagination = document.createElement('nav');
+crmPagination.className = 'crm-pagination'; crmPagination.setAttribute('aria-label', 'Páginas do CRM'); crmPagination.hidden = true;
+const crmPrevious = document.createElement('button'), crmNext = document.createElement('button'), crmPageLabel = document.createElement('span');
+for (const button of [crmPrevious, crmNext]) { button.type = 'button'; button.className = 'tool-button secondary'; }
+crmPrevious.textContent = 'Página anterior'; crmNext.textContent = 'Próxima página';
+crmPagination.append(crmPrevious, crmPageLabel, crmNext); $('crm-result').after(crmPagination);
+async function loadCRMPage(index, cursor = '') {
   const provider = $('crm-provider').value, organizationId = activeOrganizationForStorage();
   if (!provider || !organizationId) return say('crm-loaded', 'Entre na sua conta, selecione uma organização e conecte HubSpot ou Pipedrive em Minha conta.');
-  $('crm-load-provider').disabled = true; crmRows = []; crmViewRows = []; $('crm-result').replaceChildren(); $('crm-summary').replaceChildren(); say('crm-loaded', 'Consultando negócios no CRM…');
+  $('crm-load-provider').disabled = $('crm-provider').disabled = true; crmPrevious.disabled = crmNext.disabled = true; crmRows = []; crmViewRows = []; $('crm-result').replaceChildren(); $('crm-summary').replaceChildren(); say('crm-loaded', 'Consultando negócios no CRM…');
   try {
-    const response = await fetch(`/api/integrations/${provider}/deals?organizationId=${encodeURIComponent(organizationId)}`, { credentials: 'same-origin', cache: 'no-store' }), data = await response.json();
+    const params = new URLSearchParams({ organizationId }); if (cursor) params.set('cursor', cursor);
+    const response = await fetch(`/api/integrations/${provider}/deals?${params}`, { credentials: 'same-origin', cache: 'no-store' }), data = await response.json();
     if (!response.ok) throw new Error(data.error || 'Não foi possível consultar o CRM.');
+    if (index === 0) crmPageCursors = [''];
+    else crmPageCursors[index] = cursor;
+    crmPageIndex = index; crmNextCursor = data.nextCursor || null;
+    crmPagination.hidden = !crmNextCursor && index === 0;
+    crmPageLabel.textContent = `Página ${index + 1}`;
     const deals = data.deals || [];
     crmHeaders = ['Empresa','Contato','Etapa','Responsável','Valor','Próximo contato'];
     crmRows = deals.map((deal,index) => { const raw=[deal.company || '',deal.name || '',deal.status || '',deal.owner || '',deal.value || '',deal.next || '']; return { id:index, externalId:String(deal.id || ''), provider, raw, fields:Object.fromEntries(crmHeaders.map((header,i)=>[header,raw[i]])), company:raw[0],name:raw[1],status:raw[2],owner:raw[3],value:raw[4],next:raw[5],date:normalizeCRMDate(raw[5]),amount:crmValue(raw[4]) }; });
-    fillCRMFilters(); say('crm-loaded', `${deals.length} negócios recebidos do ${provider === 'hubspot' ? 'HubSpot' : 'Pipedrive'}. Adicione à agenda do Kit ou registre uma qualificação salva como nota no negócio.`); filterCRM();
-  } catch (error) { say('crm-loaded', error.message || 'Não foi possível consultar o CRM. Confira a conexão em Minha conta.'); }
-  finally { $('crm-load-provider').disabled = false; }
-});
-$('crm-provider').addEventListener('change', () => { $('crm-load-provider').disabled = $('crm-provider').selectedOptions[0]?.disabled || !activeOrganizationForStorage(); });
+    fillCRMFilters(); say('crm-loaded', `${deals.length} ${deals.length === 1 ? 'negócio' : 'negócios'} nesta página do ${provider === 'hubspot' ? 'HubSpot' : 'Pipedrive'}. Os filtros se aplicam à página atual.`); filterCRM();
+  } catch (error) { crmPagination.hidden = true; say('crm-loaded', error.message || 'Não foi possível consultar o CRM. Confira a conexão em Minha conta.'); }
+  finally { $('crm-load-provider').disabled = $('crm-provider').disabled = false; crmPrevious.disabled = crmPageIndex === 0; crmNext.disabled = !crmNextCursor; }
+}
+$('crm-load-provider').addEventListener('click', () => { void loadCRMPage(0); });
+crmPrevious.addEventListener('click', () => { if (crmPageIndex > 0) void loadCRMPage(crmPageIndex - 1, crmPageCursors[crmPageIndex - 1]); });
+crmNext.addEventListener('click', () => { if (crmNextCursor) void loadCRMPage(crmPageIndex + 1, crmNextCursor); });
+$('crm-provider').addEventListener('change', () => { crmPagination.hidden = true; crmPageCursors = ['']; crmPageIndex = 0; crmNextCursor = null; crmRows = []; crmViewRows = []; $('crm-result').replaceChildren(); $('crm-summary').replaceChildren(); $('crm-load-provider').disabled = $('crm-provider').selectedOptions[0]?.disabled || !activeOrganizationForStorage(); });
 async function refreshProviderChoices() {
   const organizationId = activeOrganizationForStorage();
   if (!organizationId) { $('crm-load-provider').disabled = true; $('crm-loaded').textContent = 'Conecte um CRM em Minha conta para consultar dados online.'; return; }

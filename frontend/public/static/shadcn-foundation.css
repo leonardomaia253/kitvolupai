@@ -199,3 +199,6 @@
   .crm-deal .row-actions { width: 100%; }
   .crm-deal .row-actions button { flex: 1 1 145px; }
 }
+.crm-pagination:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 16px; }
+.crm-pagination span { font-size: 14px; color: var(--ui-muted); }
+.flow-not-ready > .crm-pagination { display: none !important; }

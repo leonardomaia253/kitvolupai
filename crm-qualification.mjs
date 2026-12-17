@@ -6,7 +6,7 @@ export async function qualificationHash(provider, dealId, score, need, nextStep)
 
 // An uncertain response is never retried automatically. The provider may have
 // accepted the note before the connection failed.
-export async function exportQualification({ db, organizationId, provider, connectionAt, input, send }) {
+export async function exportQualification({ db, organizationId, provider, connectionAt, userId, quota, input, send }) {
   const { dealId, score, need, nextStep } = input;
   if (!['hubspot','pipedrive'].includes(provider) || !/^\d{1,20}$/.test(String(dealId)) ||
       (provider === 'pipedrive' && !Number.isSafeInteger(Number(dealId))) ||
@@ -26,6 +26,19 @@ export async function exportQualification({ db, organizationId, provider, connec
     if (!retry?.meta?.changes) return { status: 409, error: 'Envio anterior em andamento ou sem confirmação. Confira o CRM antes de criar outra nota.' };
   }
   const update = async (status, noteId = null) => db.prepare('UPDATE crm_qualification_export SET status=?,note_id=?,updated_at=? WHERE organization_id=? AND provider=? AND connection_at=? AND payload_hash=?').bind(status, noteId, new Date().toISOString(), ...key).run();
+  // The server reserves the shared CRM quota before contacting the provider.
+  // Replays and retries of this exact operation reuse the same ledger entry.
+  const quotaKey = `crm-note:${provider}:${connectionAt}:${hash}`;
+  try {
+    if (!quota || !userId) throw new Error('quota_unavailable');
+    await db.prepare("INSERT OR IGNORE INTO usage_ledger (id,organization_id,user_id,feature,units,idempotency_key,created_at,dev_mode) SELECT ?,?,?,'tool:crm',1,?,?,? WHERE COALESCE((SELECT SUM(units) FROM usage_ledger WHERE organization_id=? AND feature='tool:crm' AND dev_mode=? AND created_at>=?),0)<?")
+      .bind(crypto.randomUUID(), organizationId, userId, quotaKey, now, quota.devMode, organizationId, quota.devMode, quota.periodStart, quota.limit).run();
+    const reserved = await db.prepare('SELECT id FROM usage_ledger WHERE organization_id=? AND idempotency_key=?').bind(organizationId, quotaKey).first();
+    if (!reserved) { await update('failed'); return { status: 429, error: 'A cota de CRM deste ciclo foi atingida.' }; }
+  } catch {
+    await update('failed');
+    return { status: 503, error: 'Não foi possível reservar a cota de CRM.' };
+  }
   const marker = 'Kit Volup AI · referência ' + hash.slice(0, 20);
   const body = ['Qualificação comercial: ' + score + '/100', need && 'Necessidade: ' + need, 'Próximo passo: ' + nextStep, marker].filter(Boolean).map(escapeHtml).join('<br>');
   const endpoint = provider === 'hubspot' ? 'https://api.hubapi.com/crm/v3/objects/notes' : 'https://api.pipedrive.com/api/v1/notes';

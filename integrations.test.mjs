@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
-import { saveConnection, currentConnection, refreshConnection, providerTarget, integrationReadiness } from "./integrations.mjs";
+import { saveConnection, currentConnection, refreshConnection, providerTarget, integrationReadiness, dealList } from "./integrations.mjs";
 
 test("integration readiness requires valid encryption and provider credentials", () => {
   const env = { GOOGLE_CLIENT_ID: "id", GOOGLE_CLIENT_SECRET: "secret", INTEGRATION_ENCRYPTION_KEY: "invalid" };
@@ -26,6 +26,26 @@ function database() {
   }; } }; } };
   return { db, env: { APP, INTEGRATION_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64"), GOOGLE_CLIENT_ID: "test", GOOGLE_CLIENT_SECRET: "test" } };
 }
+
+test("CRM pagination preserves provider cursors and deal names", async () => {
+  const { db, env } = database(), original = globalThis.fetch;
+  try {
+    await saveConnection(env, 'org', 'hubspot', { access_token: 'test' }, {}, 'owner');
+    await saveConnection(env, 'org', 'pipedrive', { access_token: 'test', api_domain: 'https://company.pipedrive.com' }, {}, 'owner');
+    globalThis.fetch = async target => {
+      const url = new URL(target);
+      if (url.hostname === 'api.hubapi.com') {
+        assert.equal(url.searchParams.get('after'), '123');
+        return Response.json({ results: [{ id: '1', properties: { dealname: 'Hub deal' } }], paging: { next: { after: '456' } } });
+      }
+      assert.equal(url.searchParams.get('cursor'), 'a+b/=');
+      return Response.json({ data: [{ id: 2, title: 'Pipe deal', person_name: 'Contact' }], additional_data: { pagination: { next_cursor: 'next' } } });
+    };
+    assert.deepEqual((await dealList(env, 'org', 'hubspot', '123')).nextCursor, '456');
+    const pipe = await dealList(env, 'org', 'pipedrive', 'a+b/=');
+    assert.equal(pipe.nextCursor, 'next'); assert.equal(pipe.deals[0].name, 'Pipe deal');
+  } finally { globalThis.fetch = original; db.close(); }
+});
 
 test("concurrent token refresh rotates once and preserves owner and refresh token", async () => {
   const { db, env } = database(), original = globalThis.fetch;

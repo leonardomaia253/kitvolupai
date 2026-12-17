@@ -11,7 +11,10 @@ test('selected qualification is reviewed and explicitly sent to a connected deal
     localStorage.setItem('kit:org:org:followups', JSON.stringify([{ id: 'lead1', company: 'Acme', leadScore: 75, need: 'Automação', action: 'Agendar reunião' }]));
   });
   await page.route('**/api/integrations?*', route => route.fulfill({ json: { providers: [{ id: 'hubspot', connected: true, qualificationWrite: true }] } }));
-  await page.route('**/api/integrations/hubspot/deals?*', route => route.fulfill({ json: { deals: [{ id: '123', name: 'Renovação Acme', status: 'open' }] } }));
+  await page.route('**/api/integrations/hubspot/deals?*', route => {
+    const cursor = new URL(route.request().url()).searchParams.get('cursor');
+    return route.fulfill({ json: cursor ? { deals: [{ id: '124', name: 'Segundo negócio' }] } : { deals: [{ id: '123', name: 'Renovação Acme', status: 'open' }], nextCursor: 'next' } });
+  });
   await page.route('**/api/integrations/hubspot/qualification', route => {
     submitted = route.request().postDataJSON();
     return route.fulfill({ json: { noteId: '456' } });
@@ -20,9 +23,13 @@ test('selected qualification is reviewed and explicitly sent to a connected deal
   await page.evaluate(() => refreshProviderChoices());
   await page.locator('#crm-provider').selectOption('hubspot');
   await page.locator('#crm-load-provider').click();
-  await expect(page.locator('#crm-loaded')).toContainText('1 negócios recebidos');
+  await expect(page.locator('#crm-loaded')).toContainText('1 negócio nesta página');
   const next = page.locator('.tool-panel:not([hidden]) .flow-next');
   for (let i = 0; i < 8 && await next.isVisible(); i++) await next.click();
+  await page.getByRole('button', { name: 'Próxima página' }).click();
+  await expect(page.locator('#crm-result')).toContainText('Segundo negócio');
+  await page.getByRole('button', { name: 'Página anterior' }).click();
+  await expect(page.locator('#crm-result')).toContainText('Renovação Acme');
   await page.getByRole('button', { name: 'Registrar qualificação' }).click();
   const dialog = page.getByRole('dialog', { name: 'Registrar qualificação no CRM' });
   await dialog.getByLabel('Qualificação salva').selectOption('0');

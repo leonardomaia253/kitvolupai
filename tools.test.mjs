@@ -2,6 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "./worker.mjs";
 
+test("quota endpoint rejects inherited property names", async () => {
+  const response = await worker.fetch(new Request("https://kit.test/api/tools/usage", {
+    method: "POST", headers: { "Content-Type": "application/json", Origin: "https://kit.test" },
+    body: JSON.stringify({ tool: "constructor" }),
+  }), { LINKS: {} });
+  assert.equal(response.status, 400);
+});
+
 test("CNPJ API rejects invalid check digits before provider calls", async () => {
   const response = await worker.fetch(new Request("https://kit.test/api/cnpj/52861011000161"), {});
   assert.equal(response.status, 400);

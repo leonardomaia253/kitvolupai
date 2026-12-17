@@ -209,19 +209,24 @@ async function disconnect(request, env, url, provider) {
   return json({ ok: true });
 }
 
-async function dealList(env, orgId, provider) {
-  let response, results;
+export async function dealList(env, orgId, provider, cursor = '') {
+  let response, results, nextCursor;
   if (provider === "hubspot") {
-    response = await apiFetch(env, orgId, provider, "https://api.hubapi.com/crm/v3/objects/deals?limit=100&properties=dealname,amount,dealstage,hubspot_owner_id,hs_lastmodifieddate,hs_next_activity_date,closedate");
+    const target = new URL("https://api.hubapi.com/crm/v3/objects/deals?limit=100&properties=dealname,amount,dealstage,hubspot_owner_id,hs_lastmodifieddate,hs_next_activity_date,closedate");
+    if (cursor) target.searchParams.set('after', cursor);
+    response = await apiFetch(env, orgId, provider, target.href);
     if (!response) return null;
-    const data = await response.json(); results = (data.results || []).map((x) => ({ id: x.id, company: "", name: x.properties?.dealname || "Negócio", status: x.properties?.dealstage || "", owner: x.properties?.hubspot_owner_id || "", value: x.properties?.amount || "", next: x.properties?.hs_next_activity_date || "", url: "" }));
+    if (!response.ok) throw new Error("crm_provider_request_failed");
+    const data = await response.json(); nextCursor = data.paging?.next?.after; results = (data.results || []).map((x) => ({ id: x.id, company: "", name: x.properties?.dealname || "Negócio", status: x.properties?.dealstage || "", owner: x.properties?.hubspot_owner_id || "", value: x.properties?.amount || "", next: x.properties?.hs_next_activity_date || "", url: "" }));
   } else {
-    response = await apiFetch(env, orgId, provider, "https://api.pipedrive.com/api/v2/deals?limit=100&sort_by=update_time&sort_direction=desc");
+    const target = new URL("https://api.pipedrive.com/api/v2/deals?limit=100&sort_by=update_time&sort_direction=desc");
+    if (cursor) target.searchParams.set('cursor', cursor);
+    response = await apiFetch(env, orgId, provider, target.href);
     if (!response) return null;
-    const data = await response.json(); results = (data.data || []).map((x) => ({ id: String(x.id), company: x.org_name || "", name: x.person_name || x.title || "Negócio", status: x.status || x.stage_id || "", owner: x.owner_name || "", value: String(x.value ?? ""), next: x.next_activity_date || "", url: "" }));
+    if (!response.ok) throw new Error("crm_provider_request_failed");
+    const data = await response.json(); nextCursor = data.additional_data?.pagination?.next_cursor || data.additional_data?.next_cursor; results = (data.data || []).map((x) => ({ id: String(x.id), company: x.org_name || "", name: x.title || x.person_name || "Negócio", status: x.status || x.stage_id || "", owner: x.owner_name || "", value: String(x.value ?? ""), next: x.next_activity_date || "", url: "" }));
   }
-  if (!response.ok) throw new Error("crm_provider_request_failed");
-  return results;
+  return { deals: results, nextCursor: typeof nextCursor === 'string' || typeof nextCursor === 'number' ? String(nextCursor).slice(0, 512) : null };
 }
 
 async function calendarAction(request, env, url, provider, action) {
@@ -424,7 +429,12 @@ export async function integrationApi(request, env, url) {
     try {
       const connection = await currentConnection(env, orgId, provider);
       if (!connection?.metadata?.qualificationWrite) return fail("Reconecte o CRM com permissão para registrar notas.", 409);
-      const result = await exportQualification({ db: env.APP, organizationId: orgId, provider, connectionAt: connection.row.connectedAt, input: body,
+      const mode = await getBillingMode(env), devMode = mode === "sandbox" ? 1 : 0;
+      const now = new Date();
+      const entitlement = await env.APP.prepare("SELECT current_period_start AS periodStart FROM billing_entitlement WHERE organization_id=? AND dev_mode=? AND current_period_start<=? AND access_until>? ORDER BY created_at DESC LIMIT 1")
+        .bind(orgId, devMode, now.toISOString(), now.toISOString()).first();
+      const quota = { devMode, periodStart: entitlement?.periodStart || new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString(), limit: entitlement ? 200 : 20 };
+      const result = await exportQualification({ db: env.APP, organizationId: orgId, provider, connectionAt: connection.row.connectedAt, userId: current.user.id, quota, input: body,
         send: async (target, init) => {
           const latest = await currentConnection(env, orgId, provider);
           if (latest?.row.connectedAt !== connection.row.connectedAt) return null;
@@ -438,7 +448,9 @@ export async function integrationApi(request, env, url) {
     const current = await session(request, env); if (!current?.user?.id) return fail("Entre na sua conta.", 401);
     const orgId = url.searchParams.get("organizationId") || current.session?.activeOrganizationId;
     if (!await membership(env, orgId, current.user.id)) return fail("Você não tem acesso a esta organização.", 403);
-    try { const deals = await dealList(env, orgId, provider); return deals ? json({ deals }) : fail("Conecte o CRM antes de consultar os negócios.", 409); } catch { return fail("Não foi possível consultar o CRM. Verifique a conexão e as permissões concedidas.", 502); }
+    const cursor = url.searchParams.get('cursor') || '';
+    if (cursor.length > 512) return fail('Cursor inválido.', 400);
+    try { const page = await dealList(env, orgId, provider, cursor); return page ? json(page) : fail("Conecte o CRM antes de consultar os negócios.", 409); } catch { return fail("Não foi possível consultar o CRM. Verifique a conexão e as permissões concedidas.", 502); }
   }
   if (resource === "calendar" && ["google", "microsoft"].includes(provider) && request.method === "POST" && ["availability", "events"].includes(action)) {
     try { return await calendarAction(request, env, url, provider, action); } catch { return fail("O calendário não concluiu a solicitação. Confira a conexão e tente novamente.", 502); }

@@ -6,13 +6,13 @@ import { exportQualification } from './crm-qualification.mjs';
 
 function setup() {
   const sqlite = new DatabaseSync(':memory:');
-  sqlite.exec("CREATE TABLE organization(id TEXT PRIMARY KEY); INSERT INTO organization VALUES ('org')");
+  sqlite.exec("CREATE TABLE organization(id TEXT PRIMARY KEY); INSERT INTO organization VALUES ('org'); CREATE TABLE usage_ledger(id TEXT PRIMARY KEY, organization_id TEXT, user_id TEXT, feature TEXT, units INTEGER, idempotency_key TEXT, created_at TEXT, dev_mode INTEGER, UNIQUE(organization_id,idempotency_key))");
   sqlite.exec(readFileSync('migrations-app/0021_crm_qualification_export.sql', 'utf8'));
   const db = { prepare(sql) { return { bind(...args) { return {
     async first() { return sqlite.prepare(sql).get(...args); },
     async run() { return { meta: { changes: Number(sqlite.prepare(sql).run(...args).changes) } }; }
   }; } }; } };
-  return { sqlite, db, organizationId: 'org', provider: 'hubspot', connectionAt: 'connected',
+  return { sqlite, db, organizationId: 'org', provider: 'hubspot', connectionAt: 'connected', userId: 'user', quota: { devMode: 0, periodStart: '2000-01-01T00:00:00.000Z', limit: 20 },
     input: { dealId: '123', score: 75, need: '<script>', nextStep: 'Agendar reunião' } };
 }
 test('qualification sends once and replays the confirmed note', async () => {
@@ -28,6 +28,19 @@ test('qualification sends once and replays the confirmed note', async () => {
     const first = await exportQualification({ ...fixture, send });
     const second = await exportQualification({ ...fixture, send });
     assert.equal(first.noteId, '456'); assert.equal(second.replay, true); assert.equal(calls, 1);
+  } finally { fixture.sqlite.close(); }
+});
+
+test('CRM quota is enforced before sending and retries do not consume a second unit', async () => {
+  const fixture = setup(); let calls = 0;
+  try {
+    fixture.quota.limit = 1;
+    const send = async () => { calls++; return new Response('', { status: 403 }); };
+    assert.equal((await exportQualification({ ...fixture, send })).status, 502);
+    assert.equal((await exportQualification({ ...fixture, send })).status, 502);
+    assert.equal((await exportQualification({ ...fixture, input: { ...fixture.input, dealId: '124' }, send })).status, 429);
+    assert.equal(calls, 2);
+    assert.equal(fixture.sqlite.prepare('SELECT COUNT(*) AS n FROM usage_ledger').get().n, 1);
   } finally { fixture.sqlite.close(); }
 });
 test('unknown outcomes and concurrent requests never create duplicate notes', async () => {
