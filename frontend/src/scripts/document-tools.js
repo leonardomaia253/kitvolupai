@@ -605,6 +605,9 @@ if (operation) {
   async function run() {
     if (running) return;
     running = true; runButton.disabled = true; runButton.textContent = pendingOutput ? 'Confirmando limite…' : 'Processando no navegador…';
+    const controls = [operation, fileInput, rangeInput, $('doc-page-order'), $('doc-rotation'), $('doc-clear'), ...fileList.querySelectorAll('button')].filter(Boolean);
+    const previousDisabled = controls.map(control => control.disabled);
+    controls.forEach(control => { control.disabled = true; });
     discardPending.disabled = true;
     clearResult();
     if (!pendingOutput) resetOutput();
@@ -624,6 +627,7 @@ if (operation) {
     } catch (error) {
       showError(error?.message || 'A operação falhou. Confira os arquivos e tente novamente.');
     } finally {
+      controls.forEach((control, index) => { control.disabled = previousDisabled[index]; });
       running = false; runButton.disabled = false; runButton.textContent = pendingOutput ? 'Tentar confirmar e liberar' : 'Processar arquivo';
       discardPending.hidden = !pendingOutput;
       discardPending.disabled = false;

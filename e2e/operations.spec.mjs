@@ -248,6 +248,27 @@ test('document conversion can discard an unresolved quota confirmation', async (
   await expect(page.getByRole('button', { name: 'Descartar resultado pendente' })).toBeHidden();
 });
 
+test('document inputs stay locked while quota is being checked', async ({ page }) => {
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  await page.route('**/api/documents/usage*', async route => {
+    if (route.request().method() === 'GET') await gate;
+    await route.fulfill({ json: { tier: 'free', used: 0, limit: 30, remaining: 30 } });
+  });
+  await page.goto('/ferramentas/documentos/');
+  await page.evaluate(() => sessionStorage.setItem('kit:active-organization', 'test-org'));
+  await page.locator('#doc-operation').selectOption('text-to-docx');
+  await page.locator('#doc-files').setInputFiles({ name: 'texto.txt', mimeType: 'text/plain', buffer: Buffer.from('Teste') });
+  await completeSteps(page, {});
+  await page.locator('#doc-run').click();
+  try {
+    await expect(page.locator('#doc-operation')).toBeDisabled();
+    await expect(page.locator('#doc-files')).toBeDisabled();
+  } finally { release(); }
+  await expect(page.locator('#doc-download')).toBeVisible();
+  await expect(page.locator('#doc-operation')).toBeEnabled();
+});
+
 test('Word print conversion preserves headings and tables', async ({ page }) => {
   const document = new Document({ sections: [{ children: [
     new Paragraph({ text: 'Proposta', heading: HeadingLevel.HEADING_1 }),
