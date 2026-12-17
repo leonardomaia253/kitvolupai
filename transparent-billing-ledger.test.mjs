@@ -1,0 +1,62 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { readFileSync } from 'node:fs';
+import { reserveTransparentCycle, claimTransparentSubmission, settleTransparentOperation } from './transparent-billing-ledger.mjs';
+import { submitTransparentCycle } from './transparent-billing-submit.mjs';
+import { openCardToken } from './billing-card-vault.mjs';
+
+function database() {
+  const sqlite=new DatabaseSync(':memory:');
+  sqlite.exec(readFileSync('migrations-app/0025_transparent_billing_operations.sql','utf8'));
+  const db={prepare(sql){return {bind(...args){return {
+    async run(){return {meta:{changes:sqlite.prepare(sql).run(...args).changes}}},
+    async first(){return sqlite.prepare(sql).get(...args)||null},
+  }}}}};
+  return {sqlite,db};
+}
+const cycle={organizationId:'org-a',mode:'sandbox',cycleStart:'2026-12-01T00:00:00.000Z',amount:9990};
+
+test('only one submission per organization and cycle, including after an unknown outcome',async()=>{
+  const {sqlite,db}=database();
+  try {
+    const reservations=await Promise.all(Array.from({length:10},()=>reserveTransparentCycle(db,cycle)));
+    assert.equal(reservations.filter(r=>r.created).length,1);
+    const id=reservations[0].id;
+    assert.equal((await Promise.all(Array.from({length:10},()=>claimTransparentSubmission(db,id)))).filter(Boolean).length,1);
+    assert.equal(await settleTransparentOperation(db,id,'unknown'),true);
+    assert.equal(await claimTransparentSubmission(db,id),false);
+    assert.equal(await settleTransparentOperation(db,id,'approved','card_abc'),true);
+    assert.equal(await settleTransparentOperation(db,id,'rejected'),false);
+    await assert.rejects(reserveTransparentCycle(db,{...cycle,amount:10000}),/conflict/);
+    assert.equal((await reserveTransparentCycle(db,{...cycle,mode:'production'})).created,true);
+  } finally {sqlite.close();}
+});
+
+test('provider charge cannot settle two different cycles',async()=>{
+  const {sqlite,db}=database();
+  try {
+    const a=await reserveTransparentCycle(db,cycle), b=await reserveTransparentCycle(db,{...cycle,organizationId:'org-b'});
+    await claimTransparentSubmission(db,a.id); await claimTransparentSubmission(db,b.id);
+    await settleTransparentOperation(db,a.id,'approved','card_shared');
+    await assert.rejects(settleTransparentOperation(db,b.id,'approved','card_shared'));
+  } finally {sqlite.close();}
+});
+
+test('submission stores encrypted token and never charges twice after timeout or success',async()=>{
+  const {sqlite,db}=database(), vaultSecret=btoa('k'.repeat(32));
+  const input={...cycle,vaultSecret,apiKey:'abc_dev_test',token:'ctok_123456789',customer:{}};
+  let calls=0;
+  try {
+    const charge=async()=>{calls++; return {id:'card_abc',status:'APPROVED',cardToken:'dev_card_4242'};};
+    const results=await Promise.all(Array.from({length:5},()=>submitTransparentCycle(db,input,charge)));
+    assert.equal(calls,1); assert.equal(results.filter(r=>r.submitted).length,1);
+    const row=sqlite.prepare('SELECT * FROM transparent_billing_operation').get();
+    assert.equal(row.status,'approved'); assert.ok(!row.card_token_cipher.includes('dev_card_4242'));
+    assert.equal(await openCardToken(vaultSecret,'org-a','sandbox',row.card_token_cipher),'dev_card_4242');
+    const next={...input,cycleStart:'2027-01-01T00:00:00.000Z'};
+    const timeout=async()=>{calls++; throw Error('timeout');};
+    assert.equal((await submitTransparentCycle(db,next,timeout)).status,'unknown');
+    assert.equal((await submitTransparentCycle(db,next,timeout)).submitted,false); assert.equal(calls,2);
+  } finally {sqlite.close();}
+});
