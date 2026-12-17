@@ -25,7 +25,7 @@ Publique a migração D1 após confirmar o backup: `pnpm exec wrangler d1 migrat
 
 ## Biblioteca compartilhada de materiais
 
-A implementação aceita TXT, Markdown e CSV, limita uploads a 5 MB, exige UTF-8 estrito e indexa no máximo 200 mil caracteres por arquivo. O upload é uma ação explícita de um membro; os arquivos passam a ser compartilhados com a organização. A busca é textual, sem extração de PDFs nem embeddings.
+A implementação aceita TXT, Markdown, CSV, PDF e DOCX, limita uploads a 5 MB e indexa no máximo 200 mil caracteres por arquivo. Arquivos de texto exigem UTF-8 estrito. O navegador extrai o texto de PDF e Word para indexação, preservando o original para download. PDFs digitalizados exigem OCR externo. O upload é uma ação explícita de um membro; os arquivos passam a ser compartilhados com a organização. A busca é textual.
 
 Sem o binding R2 `MATERIALS`, os arquivos são armazenados em partes no D1, com a migração `0020_shared_material_chunks.sql`. O limite é de 5 MB por arquivo e 100 arquivos por organização. Monitore o consumo e os limites de armazenamento do D1. Para novos uploads em R2, habilite o serviço, crie um bucket privado `kitvolupai-materials` e adicione ao `wrangler.jsonc`:
 

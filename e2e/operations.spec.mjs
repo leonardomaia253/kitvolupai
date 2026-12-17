@@ -122,6 +122,21 @@ test('materials search returns matching local text', async ({ page }) => {
   await expect(page.locator('#materials-result')).toContainText('case.txt');
 });
 
+test('materials search extracts PDF and Word text', async ({ page }) => {
+  const pdf = await PDFDocument.create();
+  pdf.addPage().drawText('Proposta Aurora comercial');
+  const word = new Document({ sections: [{ children: [new Paragraph('Contrato Boreal comercial')] }] });
+  await openTool(page, 'materials');
+  await page.locator('#materials-files').setInputFiles([
+    { name: 'aurora.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await pdf.save()) },
+    { name: 'boreal.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: await Packer.toBuffer(word) },
+  ]);
+  await completeSteps(page, { '#materials-query': 'comercial' });
+  await page.locator('#materials-search').click();
+  await expect(page.locator('#materials-result')).toContainText('aurora.pdf');
+  await expect(page.locator('#materials-result')).toContainText('boreal.docx');
+});
+
 test('CRM CSV filters opportunities', async ({ page }) => {
   await openTool(page, 'crm');
   await page.locator('#crm-file').setInputFiles({ name: 'deals.csv', mimeType: 'text/csv', buffer: Buffer.from('Empresa;Contato;Etapa;Valor\nAcme;Ana;Aberta;1000\nBeta;Bia;Ganha;2000') });

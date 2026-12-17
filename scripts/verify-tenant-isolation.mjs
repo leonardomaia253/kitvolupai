@@ -93,6 +93,19 @@ try {
   assert.equal((await call(a, materialPath, "DELETE")).status, 200);
   assert.equal((await call(a, materialPath)).status, 404);
   assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM shared_material_chunk WHERE material_id=?").bind(materialId).first()).n, 0);
+  const pdfForm = new FormData();
+  pdfForm.set("file", new File(["%PDF-1.4\noriginal"], "contrato.pdf", { type: "application/pdf" }));
+  pdfForm.set("searchText", "Contrato comercial Boreal");
+  const pdfUpload = await worker.fetch(new Request(origin + `/api/materials?organizationId=${a.org}`, {
+    method: "POST", headers: { Cookie: a.cookie, Origin: origin }, body: pdfForm,
+  }), env);
+  assert.equal(pdfUpload.status, 201);
+  const pdfId = (await pdfUpload.json()).id;
+  const pdfSearch = await call(a, `/api/materials?organizationId=${a.org}&q=Boreal`);
+  assert.equal((await pdfSearch.json()).files[0].id, pdfId);
+  assert.equal((await call(b, `/api/materials/${pdfId}?organizationId=${a.org}`)).status, 403);
+  assert.equal(await (await call(a, `/api/materials/${pdfId}?organizationId=${a.org}`)).text(), "%PDF-1.4\noriginal");
+  assert.equal((await call(a, `/api/materials/${pdfId}?organizationId=${a.org}`, "DELETE")).status, 200);
   const documentUse = { organizationId: b.org, idempotencyKey: crypto.randomUUID(), units: 1 };
   const reservations = await Promise.all([
     call(b, "/api/documents/usage", "POST", documentUse),

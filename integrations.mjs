@@ -321,18 +321,29 @@ export async function materialsApi(request, env, url) {
   if (!path.length && request.method === "POST") {
     if (!originOK(request, url)) return fail("Origem inválida.", 403);
     const length = Number(request.headers.get("Content-Length") || 0);
-    if (length > 5_500_000) return fail("O envio deve ter no máximo 5 MB.", 413);
-    let bytes; try { bytes = await readBoundedBytes(request, 5_500_000); } catch { return fail("O envio deve ter no máximo 5 MB.", 413); }
+    if (length > 6_500_000) return fail("O envio excede o limite permitido.", 413);
+    let bytes; try { bytes = await readBoundedBytes(request, 6_500_000); } catch { return fail("O envio excede o limite permitido.", 413); }
     let form; try { form = await new Response(bytes, { headers: { "Content-Type": request.headers.get("Content-Type") || "" } }).formData(); } catch { return fail("Envie um arquivo de texto válido."); }
     const file = form.get("file");
     if (!(file instanceof File) || file.size < 1 || file.size > 5 * 1024 * 1024) return fail("Selecione um arquivo de até 5 MB.", 413);
     const filename = safeFileName(file.name), extension = filename.toLowerCase().split(".").pop();
-    if (!["txt","md","csv"].includes(extension)) return fail("A biblioteca aceita arquivos TXT, Markdown e CSV.");
-    let text; try { text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer()); } catch { return fail("O arquivo precisa estar codificado em UTF-8."); }
-    if (text.includes("\u0000")) return fail("O arquivo não parece ser texto UTF-8.");
+    if (!["txt","md","csv","pdf","docx"].includes(extension)) return fail("Formato não suportado.");
+    let text;
+    if (["pdf", "docx"].includes(extension)) {
+      const signature = new Uint8Array(await file.slice(0, 5).arrayBuffer());
+      const valid = extension === "pdf" ? new TextDecoder().decode(signature) === "%PDF-" : signature[0] === 0x50 && signature[1] === 0x4b && signature[2] === 0x03 && signature[3] === 0x04;
+      if (!valid) return fail("O conteúdo do arquivo não corresponde ao formato informado.");
+      const extracted = form.get("searchText");
+      if (typeof extracted !== "string" || !extracted.trim() || extracted.length > 200000) return fail("Envie o texto extraído do documento para indexação.");
+      text = extracted;
+    } else {
+      try { text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer()); } catch { return fail("O arquivo precisa estar codificado em UTF-8."); }
+      if (text.includes("\u0000")) return fail("O arquivo não parece ser texto UTF-8.");
+    }
+    const contentType = ({ txt: "text/plain", md: "text/markdown", csv: "text/csv", pdf: "application/pdf", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" })[extension];
     const id = crypto.randomUUID(), objectKey = env.MATERIALS ? `${organizationId}/${id}/${filename}` : `d1:${id}`, now = new Date().toISOString();
     try {
-      const insert = env.APP.prepare("INSERT INTO shared_material (id, organization_id, filename, normalized_name, object_key, content_type, search_text, uploaded_by, uploaded_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(id, organizationId, filename, normalizeIndex(filename), objectKey, file.type || "text/plain", normalizeIndex(text).slice(0, 200000), user.id, now);
+      const insert = env.APP.prepare("INSERT INTO shared_material (id, organization_id, filename, normalized_name, object_key, content_type, search_text, uploaded_by, uploaded_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(id, organizationId, filename, normalizeIndex(filename), objectKey, contentType, normalizeIndex(text).slice(0, 200000), user.id, now);
       if (env.MATERIALS) {
         await env.MATERIALS.put(objectKey, file.stream(), { httpMetadata: { contentType: "application/octet-stream" }, customMetadata: { organizationId, uploadedBy: user.id } });
         await insert.run();

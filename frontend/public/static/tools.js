@@ -763,6 +763,7 @@ renderGoalScenarios();
 
 // In-browser text index for selected sales materials.
 let materials = [];
+let materialSelection = 0;
 function activeOrg() { return activeOrganizationForStorage(); }
 function renderSharedMaterials(files, query) {
   const root = $('materials-shared-result'); root.replaceChildren();
@@ -785,10 +786,24 @@ async function loadSharedMaterials(query = '') {
   catch (error) { say('materials-share-status', error.message || 'Não foi possível carregar a biblioteca.'); }
 }
 $('materials-files').addEventListener('change', async (e) => {
+  const selection = ++materialSelection;
   const files = [...e.target.files];
+  materials = []; $('materials-share').disabled = true; $('materials-search').disabled = true;
   if (files.length > 100 || files.some((f) => f.size > 5 * 1024 * 1024) || files.reduce((n, f) => n + f.size, 0) > 25 * 1024 * 1024) { materials = []; $('materials-query').disabled = true; $('materials-mode').disabled = true; $('materials-search').disabled = true; $('materials-share').disabled = true; return say('materials-result', 'Selecione até 100 arquivos, com no máximo 5 MB cada e 25 MB no total.'); }
-  try { materials = await Promise.all(files.map(async (file) => ({ name: file.name.slice(0, 255), text: await file.text(), file }))); }
-  catch { materials = []; $('materials-share').disabled = true; return say('materials-result', 'Não foi possível ler um dos arquivos. Confira se ele está acessível e em UTF-8.'); }
+  say('materials-result', 'Extraindo texto dos arquivos…');
+  try {
+    const extracted = [];
+    for (const file of files) {
+      const text = await window.kitExtractMaterial(file);
+      if (!text.trim()) throw new Error(`${file.name} não contém texto pesquisável. PDFs digitalizados precisam de OCR.`);
+      extracted.push({ name: file.name.slice(0, 255), text, file });
+    }
+    if (selection !== materialSelection) return;
+    materials = extracted;
+  } catch (error) {
+    if (selection !== materialSelection) return;
+    return say('materials-result', error.message || 'Não foi possível ler os arquivos. Confira os formatos e tente novamente.');
+  }
   $('materials-query').disabled = !files.length; $('materials-mode').disabled = !files.length; $('materials-search').disabled = !files.length;
   say('materials-result', `${materials.length} arquivos carregados em memória nesta sessão. Digite termos para encontrar materiais e trechos correspondentes.`);
   $('materials-share').disabled = !files.length || !activeOrg();
@@ -799,6 +814,7 @@ $('materials-share').addEventListener('click', async () => {
   try {
     for (let index = 0; index < materials.length; index++) {
       const item = materials[index], body = new FormData(); body.append('file', item.file, item.name);
+      if (/\.(pdf|docx)$/i.test(item.name)) body.append('searchText', item.text.slice(0, 200000));
       say('materials-share-status', `Enviando ${index + 1} de ${materials.length}: ${item.name}…`);
       const response = await fetch(`/api/materials?organizationId=${encodeURIComponent(activeOrg())}`, { method: 'POST', credentials: 'same-origin', body }); const data = await response.json(); if (!response.ok) throw new Error(data.error || `Não foi possível enviar ${item.name}.`);
     }
