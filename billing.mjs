@@ -60,7 +60,7 @@ function sameOrigin(request, url) {
   try { return new URL(origin).origin === url.origin; } catch { return false; }
 }
 
-export async function getContext(request, env, url) {
+export async function getContext(request, env, url, extraFields=[]) {
   if (!env.APP || !env.AUTH_SECRET) return { response: failure("Cobrança indisponível neste ambiente.", 503) };
   if (!sameOrigin(request, url)) return { response: failure("Origem da requisição inválida.", 403) };
   const auth = createAuth(env);
@@ -72,7 +72,7 @@ export async function getContext(request, env, url) {
   try {
     const raw = await readBoundedText(request, 4096);
     input = JSON.parse(raw);
-    if (!input || Array.isArray(input) || typeof input !== "object" || Object.keys(input).some(k => !["organizationId", "acceptLegal"].includes(k)) || typeof input.organizationId !== "string" || input.organizationId.length > 128 || (input.acceptLegal !== undefined && typeof input.acceptLegal !== "boolean")) throw new Error();
+    if (!input || Array.isArray(input) || typeof input !== "object" || Object.keys(input).some(k => !["organizationId", "acceptLegal", ...extraFields].includes(k)) || typeof input.organizationId !== "string" || input.organizationId.length > 128 || (input.acceptLegal !== undefined && typeof input.acceptLegal !== "boolean")) throw new Error();
   } catch (error) {
     if (error?.code === "body_too_large") return { response: failure("Requisição muito grande.", 413) };
     return { response: failure("Organização inválida.", 400) };
@@ -80,7 +80,7 @@ export async function getContext(request, env, url) {
   const member = await env.APP.prepare("SELECT o.id, o.name, m.role FROM organization o JOIN member m ON m.organizationId=o.id WHERE o.id=? AND m.userId=? LIMIT 1").bind(input.organizationId, current.user.id).first();
   if (!member) return { response: failure("Você não tem acesso a esta organização.", 403) };
   if (!["owner", "admin"].includes(member.role)) return { response: failure("Somente proprietários e administradores podem gerenciar a assinatura.", 403) };
-  return { member, userId: current.user.id, acceptLegal: input.acceptLegal === true };
+  return { member, userId: current.user.id, acceptLegal: input.acceptLegal === true, input };
 }
 
 class ProviderRequestError extends Error {
@@ -334,9 +334,19 @@ export async function cancelSubscription(request, env, url) {
   const context = await getContext(request, env, url);
   if (context.response) return context.response;
   const mode = await getBillingMode(env);
-  const active = await env.APP.prepare("SELECT id,provider_subscription_id,checkout_id,status,dev_mode,cancel_requested_at FROM abacate_subscription WHERE organization_id=? AND (dev_mode=0 OR (dev_mode=1 AND ?=1)) AND status IN ('active','past_due','cancelled') ORDER BY CASE WHEN status IN ('active','past_due') THEN 0 ELSE 1 END,dev_mode ASC,created_at DESC LIMIT 1").bind(context.member.id, mode === "sandbox" ? 1 : 0).first();
+  const active = await env.APP.prepare("SELECT id,provider_subscription_id,checkout_id,status,dev_mode,cancel_requested_at,billing_kind FROM abacate_subscription WHERE organization_id=? AND (dev_mode=0 OR (dev_mode=1 AND ?=1)) AND status IN ('active','past_due','cancelled') ORDER BY CASE WHEN status IN ('active','past_due') THEN 0 ELSE 1 END,dev_mode ASC,created_at DESC LIMIT 1").bind(context.member.id, mode === "sandbox" ? 1 : 0).first();
   if (active && !billingConfigured(env, active.dev_mode === 1 ? "sandbox" : "production")) return failure("Assinatura indisponível neste ambiente.", 503);
   if (active?.status === "cancelled") return json({ ok: true, status: "cancelled" });
+  if (active?.billing_kind === 'transparent') {
+    const now=new Date().toISOString();
+    const reserved=await env.APP.prepare(`UPDATE abacate_subscription SET cancel_requested_at=COALESCE(cancel_requested_at,?),updated_at=?
+      WHERE id=? AND status IN ('active','past_due') AND NOT EXISTS (SELECT 1 FROM transparent_billing_operation o
+      WHERE o.organization_id=abacate_subscription.organization_id AND o.dev_mode=abacate_subscription.dev_mode
+      AND (o.status IN ('submitted','unknown') OR (o.status='approved' AND o.cycle_start=abacate_subscription.period_end)))`).bind(now,now,active.id).run();
+    if(!reserved.meta?.changes) return failure('Há uma cobrança em conciliação. Tente cancelar após a confirmação.',409);
+    await markVoluntaryCancellation(env,active.id,now);
+    return json({ok:true,status:'cancelled'});
+  }
   if (!active?.provider_subscription_id) return failure("Nenhuma assinatura ativa foi encontrada.", 404);
   const now = new Date().toISOString();
   if (!active.cancel_requested_at) {
@@ -375,12 +385,17 @@ export async function reconcileBilling(request, env, url) {
   const context = await getContext(request, env, url);
   if (context.response) return context.response;
   const selectedMode = await getBillingMode(env);
-  const row = await env.APP.prepare("SELECT id,external_id,checkout_id,checkout_url,checkout_state,status,created_at,provider_subscription_id,provider_updated_at,cycle,period_end,dev_mode FROM abacate_subscription WHERE organization_id=? AND (dev_mode=0 OR (dev_mode=1 AND ?=1)) AND status IN ('creating','pending','active','past_due','cancelled') ORDER BY CASE WHEN status IN ('active','past_due') THEN 0 WHEN status IN ('creating','pending') THEN 1 ELSE 2 END,dev_mode ASC,created_at DESC LIMIT 1")
+  const row = await env.APP.prepare("SELECT id,external_id,checkout_id,checkout_url,checkout_state,status,created_at,provider_subscription_id,provider_updated_at,cycle,period_end,dev_mode,billing_kind FROM abacate_subscription WHERE organization_id=? AND (dev_mode=0 OR (dev_mode=1 AND ?=1)) AND status IN ('creating','pending','active','past_due','cancelled') ORDER BY CASE WHEN status IN ('active','past_due') THEN 0 WHEN status IN ('creating','pending') THEN 1 ELSE 2 END,dev_mode ASC,created_at DESC LIMIT 1")
     .bind(context.member.id, selectedMode === "sandbox" ? 1 : 0).first();
   if (!row) return json({ ok: true, status: "none" });
   const mode = row.dev_mode === 1 ? "sandbox" : "production";
   if (!billingConfigured(env, mode)) return failure("Assinaturas ainda não estão configuradas.", 503);
   try {
+    if(row.billing_kind==='transparent') {
+      const {reconcileTransparentSubscription}=await import('./transparent-subscription.mjs');
+      const result=await reconcileTransparentSubscription(env,row.id);
+      return json({ok:true,status:result.status},result.status==='unknown'?202:200);
+    }
     if (row.provider_subscription_id) {
       const result = await reconcileProviderSubscription(env, row, mode);
       return json({ ok: true, status: result.status, changed: result.changed });

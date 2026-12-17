@@ -10,7 +10,8 @@ CREATE TABLE transparent_billing_operation (
   card_token_cipher TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
-  UNIQUE(organization_id,dev_mode,cycle_start),
   UNIQUE(dev_mode,provider_charge_id)
 );
+CREATE UNIQUE INDEX transparent_billing_one_live_cycle ON transparent_billing_operation(organization_id,dev_mode,cycle_start)
+  WHERE status IN ('reserved','submitted','unknown','approved');
 CREATE INDEX transparent_billing_review ON transparent_billing_operation(status,updated_at);

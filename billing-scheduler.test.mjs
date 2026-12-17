@@ -17,6 +17,7 @@ test('scheduled reconciliation drains batches without duplicate provider calls a
   const now = new Date().toISOString();
   const insert = db.prepare('INSERT INTO abacate_subscription (id,status,last_reconciled_at,created_at,period_end,dev_mode,external_id,checkout_state,updated_at) VALUES (?,?,NULL,?,?,1,?,?,?)');
   for (let i = 0; i < BILLING_BATCH_SIZE + 3; i++) insert.run('id' + i, 'pending', now, null, 'external' + i, 'ready', now);
+  db.exec("ALTER TABLE abacate_subscription ADD COLUMN billing_kind TEXT DEFAULT 'hosted'");
   const env = { APP, ABACATEPAY_API_KEY_SANDBOX: 'abc_dev_test', ABACATEPAY_WEBHOOK_SECRET_SANDBOX: 'test', ABACATEPAY_PRO_PRODUCT_ID_SANDBOX: 'prod_test' };
   const original = globalThis.fetch, calls = new Set();
   let active = 0, peak = 0, duplicates = 0;
@@ -52,6 +53,7 @@ test('active subscriptions near renewal are checked promptly while recent stable
     async all() { return { results: db.prepare(sql).all(...args) }; },
     async run() { return { meta: { changes: db.prepare(sql).run(...args).changes } }; },
   }; } }; } };
+  db.exec("ALTER TABLE abacate_subscription ADD COLUMN billing_kind TEXT DEFAULT 'hosted'");
   try {
     await reconcileScheduled({ APP }, { includeRefunds: false });
     const rows = db.prepare('SELECT id,last_reconciled_at FROM abacate_subscription').all();
@@ -84,6 +86,7 @@ test('urgent checks retain capacity when stable subscriptions have a backlog', a
     async all() { return { results: db.prepare(sql).all(...args) }; },
     async run() { return { meta: { changes: db.prepare(sql).run(...args).changes } }; },
   }; } }; } };
+  db.exec("ALTER TABLE abacate_subscription ADD COLUMN billing_kind TEXT DEFAULT 'hosted'");
   try {
     const result = await reconcileScheduled({ APP }, { includeRefunds: false });
     assert.equal(result.processed, BILLING_BATCH_SIZE);

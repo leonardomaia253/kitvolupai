@@ -10,6 +10,8 @@ import { documentUsage } from "./documents.mjs";
 import { signupConfigured, verifySignup } from "./signup-protection.mjs";
 import { refundPayment } from "./refunds.mjs";
 import { reconcileScheduled, recordBillingSchedulerHealth } from "./billing-scheduler.mjs";
+import { scheduleTransparentSubscriptions } from './transparent-subscription-scheduler.mjs';
+import { transparentBillingApi } from './transparent-billing-api.mjs';
 import { refreshBillingHealth, registerMissingProductionWebhook } from "./billing-health.mjs";
 import { reserveSeoQuota } from "./seo-quota.mjs";
 import { needsLighthouseReview } from "./lighthouse-audits.mjs";
@@ -114,6 +116,12 @@ function headersFor(request, contentType) {
     "Content-Type": contentType,
   };
   if (new URL(request.url).protocol === "https:") headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains";
+  if (new URL(request.url).pathname === '/conta/' || new URL(request.url).pathname === '/conta') {
+    headers['Content-Security-Policy']=headers['Content-Security-Policy']
+      .replace("script-src 'self'", "script-src 'self' https://abacatepay.com https://*.abacatepay.com")
+      .replace("connect-src 'self'", "connect-src 'self' https://abacatepay.com https://*.abacatepay.com")
+      .replace('frame-src https://challenges.cloudflare.com', 'frame-src https://challenges.cloudflare.com https://abacatepay.com https://*.abacatepay.com');
+  }
   return headers;
 }
 
@@ -651,6 +659,7 @@ function restoreProposalForm(html, form) {
 
 export default {
   async scheduled(_event, env, ctx) {
+    ctx.waitUntil(scheduleTransparentSubscriptions(env).catch(() => console.error('Transparent billing scheduler requires review.')));
     const scheduledTime = _event.scheduledTime || Date.now();
     const maintenance = new Date(scheduledTime).getUTCMinutes() % 15 === 0;
     ctx.waitUntil(reconcileScheduled(env, { includeRefunds: maintenance }).then(stats => recordBillingSchedulerHealth(env, scheduledTime, stats)));
@@ -707,6 +716,8 @@ export default {
       if (url.pathname === "/api/webhooks/abacatepay") return await abacateWebhook(request, env, url);
       if (url.pathname === "/api/webhooks/stripe" || url.pathname.startsWith("/api/billing/stripe/")) return error("Provedor indisponível.", 404);
       if (url.pathname === "/api/billing/checkout" && request.method === "POST") return await createCheckout(request, env, url);
+      if (url.pathname === '/api/billing/transparent/config' && request.method === 'POST') return await transparentBillingApi(request,env,url);
+      if (url.pathname === '/api/billing/transparent/submit' && request.method === 'POST') return await transparentBillingApi(request,env,url,true);
       if (url.pathname === "/api/billing/cancel" && request.method === "POST") return await cancelSubscription(request, env, url);
       if (url.pathname === "/api/billing/reconcile" && request.method === "POST") return await reconcileBilling(request, env, url);
       if (url.pathname === "/api/ai/meeting-summary") return await aiFeature(request, env, url, "meeting-summary");

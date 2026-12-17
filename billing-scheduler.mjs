@@ -33,7 +33,7 @@ export async function reconcileScheduled(env, { includeRefunds = true } = {}) {
   const due = "(last_reconciled_at IS NULL OR last_reconciled_at < CASE WHEN status='active' AND period_end>? THEN ? ELSE ? END)";
   for (const [table, reconcile] of [["abacate_subscription", reconcileAbacateRow]]) {
     const select = async (priority) => (await env.APP.prepare(
-      `SELECT * FROM ${table} WHERE status IN ('creating','pending','active','past_due') AND ${due} AND ${priority} ORDER BY COALESCE(last_reconciled_at,created_at) LIMIT ?`
+      `SELECT * FROM ${table} WHERE status IN ('creating','pending','active','past_due') AND COALESCE(billing_kind,'hosted')='hosted' AND ${due} AND ${priority} ORDER BY COALESCE(last_reconciled_at,created_at) LIMIT ?`
     ).bind(nearRenewal, activeCutoff, cutoff, nearRenewal, BILLING_BATCH_SIZE).all()).results || [];
     const urgent = await select("(status!='active' OR period_end IS NULL OR period_end<=?)");
     const stable = await select("(status='active' AND period_end>?)");

@@ -1,0 +1,32 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { readdirSync, readFileSync } from 'node:fs';
+import { createTransparentSubscription, renewTransparentSubscription, applyTransparentPeriod } from './transparent-subscription.mjs';
+
+function fixture() {
+  const sql=new DatabaseSync(':memory:');
+  for(const file of readdirSync('migrations-app').filter(f=>f.endsWith('.sql')).sort()) sql.exec(readFileSync('migrations-app/'+file,'utf8'));
+  sql.exec("INSERT INTO organization (id,name,slug,createdAt) VALUES ('org','Org','org','2026')");
+  const APP={prepare(query){return {bind(...args){return {query,args,async first(){return sql.prepare(query).get(...args)||null;},async run(){return {meta:{changes:sql.prepare(query).run(...args).changes}};}}}};},
+    async batch(statements){sql.exec('BEGIN');try {const out=[];for(const s of statements) out.push(await s.run());sql.exec('COMMIT');return out;} catch(e){sql.exec('ROLLBACK');throw e;}}};
+  return {sql,env:{APP,BILLING_VAULT_KEY:btoa('k'.repeat(32)),ABACATEPAY_API_KEY_SANDBOX:'abc_dev_test'}};
+}
+
+test('transparent subscription activates only after payment and renews once',async()=>{
+  const {sql,env}=fixture(); let calls=0;
+  const charge=async()=>({id:'card_'+(++calls),status:'APPROVED',cardToken:'dev_card_4242'});
+  try {
+    const sub=await createTransparentSubscription(env,{organizationId:'org',userId:'user',mode:'sandbox',consent:true,
+      customer:{name:'Maria',email:'maria@example.com',taxId:'52998224725',cellphone:'11999999999'},token:'ctok_123456789'},charge);
+    assert.equal(sub.status,'approved');
+    const row=sql.prepare('SELECT * FROM abacate_subscription WHERE id=?').get(sub.id);
+    assert.equal(row.status,'active'); assert.ok(Date.parse(row.period_end)>Date.now());
+    sql.prepare('UPDATE abacate_subscription SET period_end=? WHERE id=?').run(new Date(Date.now()-60000).toISOString(),sub.id);
+    await Promise.all([renewTransparentSubscription(env,sub.id,charge),renewTransparentSubscription(env,sub.id,charge)]);
+    assert.equal(calls,2);
+    sql.prepare("UPDATE abacate_subscription SET status='cancelled' WHERE id=?").run(sub.id);
+    const op=sql.prepare('SELECT id FROM transparent_billing_operation LIMIT 1').get();
+    assert.equal(await applyTransparentPeriod(env,sub.id,op.id),false);
+  } finally {sql.close();}
+});

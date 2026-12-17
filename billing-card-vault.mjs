@@ -25,3 +25,19 @@ export async function openCardToken(secret, organizationId, mode, value) {
   const plain = await crypto.subtle.decrypt({ name:'AES-GCM', iv:decode(iv), additionalData:context(organizationId, mode) }, await vaultKey(secret), decode(cipher));
   return new TextDecoder('utf-8',{fatal:true}).decode(plain);
 }
+
+export async function sealBillingCustomer(secret, organizationId, mode, customer) {
+  context(organizationId, mode);
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const additionalData=encoder.encode(JSON.stringify(['abacate-customer-v1',organizationId,mode]));
+  const cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData},await vaultKey(secret),encoder.encode(JSON.stringify(customer)));
+  return `v1.${encode(iv)}.${encode(cipher)}`;
+}
+export async function openBillingCustomer(secret, organizationId, mode, value) {
+  const [version,iv,cipher,extra]=String(value).split('.');
+  if(version!=='v1'||!iv||!cipher||extra) throw new Error('billing_customer_invalid');
+  context(organizationId, mode);
+  const additionalData=encoder.encode(JSON.stringify(['abacate-customer-v1',organizationId,mode]));
+  const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:decode(iv),additionalData},await vaultKey(secret),decode(cipher));
+  return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(plain));
+}

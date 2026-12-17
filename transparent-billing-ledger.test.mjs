@@ -10,6 +10,7 @@ import { reconcileTransparentOperation } from './transparent-billing-reconcile.m
 function database() {
   const sqlite=new DatabaseSync(':memory:');
   sqlite.exec(readFileSync('migrations-app/0025_transparent_billing_operations.sql','utf8'));
+  sqlite.exec('CREATE TABLE abacate_subscription(id TEXT PRIMARY KEY,organization_id TEXT,dev_mode INTEGER,billing_kind TEXT,status TEXT,cancel_requested_at TEXT); CREATE TABLE transparent_subscription_profile(subscription_id TEXT PRIMARY KEY)');
   const db={prepare(sql){return {bind(...args){return {
     async run(){return {meta:{changes:sqlite.prepare(sql).run(...args).changes}}},
     async first(){return sqlite.prepare(sql).get(...args)||null},
@@ -41,6 +42,22 @@ test('provider charge cannot settle two different cycles',async()=>{
     await claimTransparentSubmission(db,a.id); await claimTransparentSubmission(db,b.id);
     await settleTransparentOperation(db,a.id,'approved','card_shared');
     await assert.rejects(settleTransparentOperation(db,b.id,'approved','card_shared'));
+  } finally {sqlite.close();}
+});
+
+test('retries require a confirmed rejection, a 24 hour delay and remain bounded',async()=>{
+  const {sqlite,db}=database();
+  try {
+    let op=await reserveTransparentCycle(db,cycle);
+    await claimTransparentSubmission(db,op.id); await settleTransparentOperation(db,op.id,'rejected');
+    assert.equal((await reserveTransparentCycle(db,{...cycle,retryRejected:true})).created,false);
+    sqlite.prepare("UPDATE transparent_billing_operation SET updated_at='2020-01-01T00:00:00.000Z' WHERE id=?").run(op.id);
+    for(let i=0;i<2;i++) {
+      op=await reserveTransparentCycle(db,{...cycle,retryRejected:true}); assert.equal(op.created,true);
+      await claimTransparentSubmission(db,op.id); await settleTransparentOperation(db,op.id,'rejected');
+      sqlite.prepare("UPDATE transparent_billing_operation SET updated_at='2020-01-01T00:00:00.000Z' WHERE id=?").run(op.id);
+    }
+    assert.equal((await reserveTransparentCycle(db,{...cycle,retryRejected:true})).created,false);
   } finally {sqlite.close();}
 });
 

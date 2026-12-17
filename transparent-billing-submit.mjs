@@ -5,11 +5,11 @@ import { reserveTransparentCycle, claimTransparentSubmission, settleTransparentO
 // Internal orchestration only. Callers must authenticate the organization, enforce
 // consent, and select the price, period and credentials on the server.
 export async function submitTransparentCycle(db, input, charge = chargeTransparentCard) {
-  const { organizationId, mode, cycleStart, amount, vaultSecret, apiKey, customer, token, cardToken } = input;
+  const { organizationId, mode, cycleStart, amount, vaultSecret, apiKey, customer, token, cardToken, subscriptionId } = input;
   // Validate vault configuration before any external financial side effect.
   await sealCardToken(vaultSecret, organizationId, mode, 'vault_probe');
-  const operation = await reserveTransparentCycle(db, { organizationId, mode, cycleStart, amount });
-  if (!await claimTransparentSubmission(db, operation.id)) {
+  const operation = await reserveTransparentCycle(db, { organizationId, mode, cycleStart, amount, retryRejected:input.retryRejected===true });
+  if (!await claimTransparentSubmission(db, operation.id, subscriptionId)) {
     const current=await db.prepare('SELECT status FROM transparent_billing_operation WHERE id=?').bind(operation.id).first();
     return { id:operation.id, status:current?.status || 'unknown', submitted:false };
   }

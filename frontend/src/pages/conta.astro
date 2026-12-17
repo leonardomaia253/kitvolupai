@@ -101,6 +101,7 @@ import VolupBrand from "../components/VolupBrand.astro";
         <label id="billing-provider-label" hidden>Meio de pagamento<select id="billing-provider"></select></label>
         <div class="account-action-list"><button id="add-passkey" class="account-secondary" type="button">Adicionar chave de acesso</button><button id="account-export" class="account-secondary" type="button">Baixar dados da organização</button><button id="billing-upgrade" class="account-secondary" type="button" hidden>Assinar Pro · R$ 99,90/mês</button><button id="billing-cancel" class="account-secondary" type="button" hidden>Cancelar assinatura</button><button id="account-logout" class="account-logout" type="button">Sair da conta</button></div>
         <label id="billing-legal" class="account-legal-check" hidden><input id="billing-legal-checkbox" type="checkbox"><span>Para assinar, li e aceito os <a href="/termos/" target="_blank" rel="noopener noreferrer">Termos de Uso</a> e a <a href="/privacidade/" target="_blank" rel="noopener noreferrer">Política de Privacidade</a>.</span></label>
+        <section id="transparent-checkout" hidden aria-label="Pagamento da assinatura"></section>
         <p id="subscription-status" class="account-muted"></p>
         <p id="billing-mode-notice" class="account-muted" hidden>Cobranças em sandbox: nenhuma cobrança real será processada. Este modo é global para todos os workspaces.</p>
         <p class="account-muted">A exportação inclui registros ativos e excluídos desta organização. Guarde o arquivo em local protegido: ele pode conter informações de clientes.</p>
@@ -395,7 +396,28 @@ import VolupBrand from "../components/VolupBrand.astro";
       if (!response.ok) throw new Error(data.error || "Não foi possível concluir a operação de cobrança.");
       return data;
     }
-    $("billing-upgrade").addEventListener("click", async () => { try { const result = await billingRequest("/api/billing/checkout"); if (result.checkoutUrl) location.assign(result.checkoutUrl); } catch (error) { message(error.message, true); } });
+    let closeTransparent;
+    $("billing-upgrade").addEventListener("click", async () => {
+      const button=$("billing-upgrade"); button.disabled=true;
+      try {
+        const organizationId=$("organization-select").value;
+        const response=await fetch('/api/billing/transparent/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({organizationId})});
+        const config=await response.json();
+        if(!response.ok) throw new Error(config.error || 'Não foi possível consultar o checkout.');
+        if(!config.enabled) { const result=await billingRequest('/api/billing/checkout'); if(result.checkoutUrl) location.assign(result.checkoutUrl); return; }
+        if(!workspace.legalAccepted && !$('billing-legal-checkbox').checked) throw new Error('Leia e aceite os termos e a política de privacidade.');
+        const checkoutModule='/static/transparent-checkout.js';
+        const {mountTransparentCheckout}=await import(/* @vite-ignore */ checkoutModule);
+        closeTransparent?.(); const root=$('transparent-checkout'); root.hidden=false;
+        closeTransparent=await mountTransparentCheckout(root,config,async payload=>{
+          if($('organization-select').value!==organizationId) throw new Error('Organização alterada.');
+          const result=await billingRequest('/api/billing/transparent/submit',{organizationId,...payload,acceptLegal:!workspace.legalAccepted && $('billing-legal-checkbox').checked});
+          if(result.status==='approved') await loadWorkspace();
+          return result;
+        });
+      } catch(error) { message(error.message,true); }
+      finally { button.disabled=false; }
+    });
     $("billing-cancel").addEventListener("click", async () => { if (!confirm("O cancelamento é imediato e interrompe o acesso ao plano Pro. Deseja continuar?")) return; try { const result = await billingRequest("/api/billing/cancel"); message(result.status === "cancellation_in_progress" ? "Cancelamento em processamento." : "Solicitação de cancelamento concluída."); await loadWorkspace(); } catch (error) { message(error.message, true); } });
     try { await loadWorkspace(); } catch { /* Signed-out state remains visible. */ }
   </script>
