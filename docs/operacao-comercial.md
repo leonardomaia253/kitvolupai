@@ -39,13 +39,13 @@ Para validar as duas gerações com o Workers AI real, execute `node scripts/ver
 
 Execute `pnpm test` e o script de isolamento antes de publicar. No ambiente de teste, confirme a entrega de cadastro e recuperação, conclua uma compra na AbacatePay, valide os eventos e as permissões Pro, simule falha e renovação, cancele e concilie um estorno. Verifique o resultado no painel do provedor e no D1. Não habilite produção enquanto houver divergências.
 
-Com `--wait`, `node scripts/smoke-abacate-sandbox.mjs` mostra o link e aguarda ate dez minutos pela confirmacao. Apos conciliar no D1 local, solicita o cancelamento da assinatura de teste. Sem confirmacao, termina com erro.
+`node scripts/smoke-abacate-sandbox.mjs` valida a configuração transparente em D1 local sem cobrar. Com `--submit`, exige `ABACATEPAY_SANDBOX_CARD_TOKEN` novo, obtido pelo SDK sandbox, e envia uma cobrança de teste. Confira a operação no provedor antes de repetir em caso de resultado incerto.
 
 Em 16/12/2026, a simulacao retornou erro nos checkouts `bill_BD1tMcja63YzQsH1a5gRy2ta` e `bill_cjcy46peMexDLDrmMSBXBYL0`. A API confirmou `PENDING` e `devMode=true`. O segundo usou cliente sandbox pre-cadastrado. A confirmacao e a conciliacao seguem sem validacao ponta a ponta. Use os identificadores para investigar com o suporte da AbacatePay.
 
 Em 17/12/2026, um novo checkout sandbox foi criado pela API e reutilizado na repetição. A simulação hospedada falhou com os dados fictícios fornecidos pelo próprio checkout. O teste não confirmou pagamento em dez minutos. O checkout pendente desta execução foi removido após verificar ambiente e referência. A causa da recusa permanece sem confirmação do provedor.
 
-Use `node scripts/smoke-abacate-sandbox.mjs --wait --cleanup` com a chave sandbox no ambiente para aguardar a confirmação e remover somente o checkout pendente criado pelo teste. A permissão `SUBSCRIPTION:DELETE` é necessária para a limpeza. Uma assinatura já paga exige cancelamento pelo fluxo de teste.
+O teste transparente exige `ABACATEPAY_API_KEY_SANDBOX` no ambiente. A chave deve ter `TRANSPARENT:CREATE` e `TRANSPARENT:READ`. O cancelamento local impede renovações futuras. Cobranças aprovadas devem ser conferidas no painel do provedor.
 
 ## Capacidade da reconciliação
 

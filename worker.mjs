@@ -1,6 +1,6 @@
 import { findEntitlement } from './entitlements.mjs';
 import { createAuth, verifiedSession } from "./auth.mjs";
-import { abacateWebhook, billingConfigured, cancelSubscription, createCheckout, getBillingMode, productionCheckoutAllowed, reconcileBilling } from "./billing.mjs";
+import { abacateWebhook, billingConfigured, cancelSubscription, getBillingMode, reconcileBilling } from "./billing.mjs";
 import { platformBillingMode } from "./platform-admin.mjs";
 import { aiFeature } from "./ai.mjs";
 import { acceptCurrentLegal, hasCurrentLegalAcceptance, PRIVACY_VERSION, TERMS_VERSION } from "./legal.mjs";
@@ -11,7 +11,7 @@ import { signupConfigured, verifySignup } from "./signup-protection.mjs";
 import { refundPayment } from "./refunds.mjs";
 import { reconcileScheduled, recordBillingSchedulerHealth } from "./billing-scheduler.mjs";
 import { scheduleTransparentSubscriptions } from './transparent-subscription-scheduler.mjs';
-import { transparentBillingApi } from './transparent-billing-api.mjs';
+import { transparentBillingApi, transparentCheckoutAvailable } from './transparent-billing-api.mjs';
 import { refreshBillingHealth, registerMissingProductionWebhook } from "./billing-health.mjs";
 import { reserveSeoQuota } from "./seo-quota.mjs";
 import { needsLighthouseReview } from "./lighthouse-audits.mjs";
@@ -209,7 +209,7 @@ async function workspaceApi(request, env, url) {
       if (subscription) delete subscription.organization_id;
       return { ...org, subscription: subscription || { plan: "free", status: "free" }, aiUsage: { used, limit: 100, remaining: Math.max(0, 100 - used) } };
     });
-    const checkoutAllowed = billingMode === "sandbox" || await productionCheckoutAllowed(env);
+    const checkoutAllowed = await transparentCheckoutAvailable(env, billingMode);
     const billingProviders = { abacatepay: billingConfigured(env, billingMode) };
     const billingEnabled = Object.values(billingProviders).some(Boolean);
     const platformAdmin = String(current.user.email || "").toLowerCase() === String(env.PLATFORM_ADMIN_EMAIL || "").toLowerCase();
@@ -715,7 +715,7 @@ export default {
       if (url.pathname === "/api/admin/refunds") return await refundPayment(request, env, url);
       if (url.pathname === "/api/webhooks/abacatepay") return await abacateWebhook(request, env, url);
       if (url.pathname === "/api/webhooks/stripe" || url.pathname.startsWith("/api/billing/stripe/")) return error("Provedor indisponível.", 404);
-      if (url.pathname === "/api/billing/checkout" && request.method === "POST") return await createCheckout(request, env, url);
+      if (url.pathname === "/api/billing/checkout" && request.method === "POST") return noStoreJson({error:"Checkout hospedado desativado. Use o checkout transparente."}, 410);
       if (url.pathname === '/api/billing/transparent/config' && request.method === 'POST') return await transparentBillingApi(request,env,url);
       if (url.pathname === '/api/billing/transparent/submit' && request.method === 'POST') return await transparentBillingApi(request,env,url,true);
       if (url.pathname === "/api/billing/cancel" && request.method === "POST") return await cancelSubscription(request, env, url);

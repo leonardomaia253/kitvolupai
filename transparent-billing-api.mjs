@@ -3,14 +3,18 @@ import { hasCurrentLegalAcceptance, recordCurrentLegalAcceptance } from './legal
 import { createTransparentSubscription, TRANSPARENT_MONTHLY_AMOUNT } from './transparent-subscription.mjs';
 
 const reply=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store','Vary':'Cookie'}});
+export async function transparentCheckoutAvailable(env, mode) {
+  const key=mode==='sandbox'?env.ABACATEPAY_PUBLIC_KEY_SANDBOX:env.ABACATEPAY_PUBLIC_KEY;
+  return env.TRANSPARENT_BILLING_ENABLED==='true' && billingConfigured(env,mode) && Boolean(env.BILLING_VAULT_KEY) &&
+    typeof key==='string' && /^pk_[A-Za-z0-9]+$/.test(key) && (mode==='sandbox' ||
+      (env.TRANSPARENT_BILLING_PRODUCTION_ENABLED==='true' && await productionCheckoutAllowed(env)));
+}
 export async function transparentBillingApi(request,env,url,submit=false) {
   const context=await getContext(request,env,url,submit?['customer','token','acceptRecurring']:[]);
   if(context.response) return context.response;
-  if(env.TRANSPARENT_BILLING_ENABLED!=='true') return submit?reply({error:'Checkout transparente indisponível.'},503):reply({enabled:false});
   const mode=await getBillingMode(env);
-  if(mode==='production' && env.TRANSPARENT_BILLING_PRODUCTION_ENABLED!=='true') return submit?reply({error:'Checkout transparente indisponível em produção.'},503):reply({enabled:false});
-  if(!billingConfigured(env,mode) || !env.BILLING_VAULT_KEY || (mode==='production' &&
-    (env.TRANSPARENT_BILLING_PRODUCTION_ENABLED!=='true' || !await productionCheckoutAllowed(env)))) return reply({enabled:false,error:'Checkout transparente não habilitado neste ambiente.'},503);
+  if(!await transparentCheckoutAvailable(env,mode)) return submit
+    ?reply({error:'Checkout transparente indisponível neste ambiente.'},503):reply({enabled:false,mode});
   const publicKey=mode==='sandbox'?env.ABACATEPAY_PUBLIC_KEY_SANDBOX:env.ABACATEPAY_PUBLIC_KEY;
   if(typeof publicKey!=='string' || !/^pk_[A-Za-z0-9]+$/.test(publicKey)) return reply({error:'Chave pública indisponível.'},503);
   if(!submit) return reply({enabled:true,mode,publicKey,amount:TRANSPARENT_MONTHLY_AMOUNT});

@@ -221,7 +221,8 @@ try {
   for (const path of ["/api/integrations", "/api/materials", "/api/documents/usage"]) {
     assert.equal((await call(b, `${path}?organizationId=${a.org}`)).status, 403, path);
   }
-  for (const path of ["/api/billing/checkout", "/api/billing/cancel", "/api/billing/reconcile"]) {
+  assert.equal((await call(b, "/api/billing/checkout", "POST", { organizationId: a.org })).status, 410);
+  for (const path of ["/api/billing/transparent/config", "/api/billing/transparent/submit", "/api/billing/cancel", "/api/billing/reconcile"]) {
     assert.equal((await call(b, path, "POST", { organizationId: a.org })).status, 403, path);
   }
   for (const path of ["/api/billing/stripe/checkout", "/api/billing/stripe/cancel"]) {

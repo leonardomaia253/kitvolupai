@@ -404,7 +404,7 @@ import VolupBrand from "../components/VolupBrand.astro";
         const response=await fetch('/api/billing/transparent/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({organizationId})});
         const config=await response.json();
         if(!response.ok) throw new Error(config.error || 'Não foi possível consultar o checkout.');
-        if(!config.enabled) { const result=await billingRequest('/api/billing/checkout'); if(result.checkoutUrl) location.assign(result.checkoutUrl); return; }
+        if(!config.enabled) throw new Error('O checkout transparente ainda não está disponível neste ambiente.');
         if(!workspace.legalAccepted && !$('billing-legal-checkbox').checked) throw new Error('Leia e aceite os termos e a política de privacidade.');
         const checkoutModule='/static/transparent-checkout.js';
         const {mountTransparentCheckout}=await import(/* @vite-ignore */ checkoutModule);
