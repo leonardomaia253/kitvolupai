@@ -2,7 +2,17 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
-import { saveConnection, currentConnection, refreshConnection, providerTarget } from "./integrations.mjs";
+import { saveConnection, currentConnection, refreshConnection, providerTarget, integrationReadiness } from "./integrations.mjs";
+
+test("integration readiness requires valid encryption and provider credentials", () => {
+  const env = { GOOGLE_CLIENT_ID: "id", GOOGLE_CLIENT_SECRET: "secret", INTEGRATION_ENCRYPTION_KEY: "invalid" };
+  assert.equal(integrationReadiness(env).find(p => p.id === "google").configured, false);
+  env.INTEGRATION_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64");
+  const status = integrationReadiness(env);
+  assert.equal(status.find(p => p.id === "google").configured, true);
+  assert.equal(status.find(p => p.id === "hubspot").configured, false);
+  assert.ok(!JSON.stringify(status).includes("secret"));
+});
 
 function database() {
   const db = new DatabaseSync(":memory:");

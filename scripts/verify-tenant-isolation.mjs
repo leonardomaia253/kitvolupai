@@ -74,6 +74,16 @@ try {
   async function call(user, path, method = "GET", body) {
     return worker.fetch(new Request(origin + path, { method, headers: { Cookie: user.cookie, Origin: origin, ...(body ? { "Content-Type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) }), env);
   }
+  const adminEnv = { ...env, PLATFORM_ADMIN_EMAIL: "audit-a@example.test", BILLING_PRODUCTION_ENABLED: "false", GOOGLE_CLIENT_ID: "test-id", GOOGLE_CLIENT_SECRET: "test-secret", INTEGRATION_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64") };
+  const adminStatus = user => worker.fetch(new Request(origin + "/api/admin/billing-mode", { headers: user ? { Cookie: user.cookie } : {} }), adminEnv);
+  assert.equal((await adminStatus()).status, 401);
+  assert.equal((await adminStatus(b)).status, 403);
+  const readinessResponse = await adminStatus(a);
+  assert.equal(readinessResponse.status, 200);
+  const readiness = await readinessResponse.json();
+  assert.equal(readiness.productionCheckoutEnabled, false);
+  assert.equal(readiness.integrations.find(p => p.id === "google").configured, true);
+  assert.ok(!JSON.stringify(readiness).includes("test-secret"));
   const materialText = "Proposta comercial de teste\n".repeat(12000);
   const materialForm = new FormData();
   materialForm.set("file", new File([materialText], "proposta.txt", { type: "text/plain" }));

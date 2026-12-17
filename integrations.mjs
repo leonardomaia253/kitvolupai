@@ -30,7 +30,18 @@ async function membership(env, organizationId, userId, admin = false) {
   return row && (!admin || ["owner", "admin"].includes(row.role)) ? row : null;
 }
 function callbackUrl(url, provider) { return `${url.origin}/api/integrations/${provider}/callback`; }
-function hasConfig(env, provider) { const p = PROVIDERS[provider]; return Boolean(p && env[p.id] && env[p.secret] && env.INTEGRATION_ENCRYPTION_KEY); }
+function hasConfig(env, provider) {
+  const p = PROVIDERS[provider];
+  if (!p || !String(env[p.id] || "").trim() || !String(env[p.secret] || "").trim()) return false;
+  try { return atob(env.INTEGRATION_ENCRYPTION_KEY || "").length === 32; } catch { return false; }
+}
+export function integrationReadiness(env) {
+  return Object.entries(PROVIDERS).map(([id, provider]) => ({
+    id,
+    name: provider.label,
+    configured: hasConfig(env, id),
+  }));
+}
 async function signState(payload, secret) {
   const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const body = b64url(enc.encode(JSON.stringify(payload)));

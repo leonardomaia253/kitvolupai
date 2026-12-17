@@ -19,6 +19,19 @@ const status = document.getElementById("admin-status");
         controls.hidden = false;
         configured.sandbox = Boolean(data.sandboxConfigured);
         configured.production = Boolean(data.productionConfigured);
+        const readiness = document.getElementById("readiness-list");
+        const rows = [
+          ["AbacatePay sandbox", configured.sandbox ? "Configurado" : "Pendente"],
+          ["AbacatePay produção", configured.production ? "Configurado" : "Pendente"],
+          ["Novos pagamentos reais", data.productionCheckoutEnabled ? "Habilitados" : "Desabilitados"],
+          ...(data.integrations || []).map(item => [item.name, item.configured ? "Configurado" : "Pendente"]),
+        ];
+        readiness.replaceChildren(...rows.map(([name, state]) => {
+          const item = document.createElement("li");
+          const label = document.createElement("span"), value = document.createElement("span");
+          label.textContent = name; value.textContent = state;
+          item.append(label, value); return item;
+        }));
         buttons.sandbox.disabled = !configured.sandbox;
         buttons.production.disabled = !configured.production;
         status.textContent = `Modo atual: ${data.mode === "sandbox" ? "sandbox" : "produção"}.`;

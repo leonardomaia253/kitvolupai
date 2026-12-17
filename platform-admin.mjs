@@ -1,6 +1,7 @@
 import { createAuth, verifiedSession } from "./auth.mjs";
 import { billingConfigured, getBillingMode } from "./billing.mjs";
 import { readBoundedText } from "./request-body.mjs";
+import { integrationReadiness } from "./integrations.mjs";
 
 function response(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -27,13 +28,20 @@ export async function platformBillingMode(request, env, url) {
 
   let current;
   try { current = await verifiedSession(createAuth(env, request), env, request.headers); } catch { /* unsigned request */ }
-  if (!current?.user?.id) return response({ error: "Entre na conta administrativa." }, 401);
+  if (!current?.user?.id || !current.user.emailVerified) return response({ error: "Entre na conta administrativa com e-mail verificado." }, 401);
   if (String(current.user.email || "").toLowerCase() !== env.PLATFORM_ADMIN_EMAIL.toLowerCase()) return response({ error: "Acesso restrito ao administrador Volup." }, 403);
 
   if (request.method === "GET") {
     const mode = await getBillingMode(env);
     const configured = mode => billingConfigured(env, mode);
-    return response({ mode, configured: configured(mode), sandboxConfigured: configured("sandbox"), productionConfigured: configured("production") });
+    return response({
+      mode,
+      configured: configured(mode),
+      sandboxConfigured: configured("sandbox"),
+      productionConfigured: configured("production"),
+      productionCheckoutEnabled: env.BILLING_PRODUCTION_ENABLED === "true",
+      integrations: integrationReadiness(env),
+    });
   }
   if (request.method !== "POST") return response({ error: "Método não permitido." }, 405);
   if (!env.PLATFORM_ADMIN_TOKEN || !equalSecret(request.headers.get("X-Platform-Admin-Token") || "", env.PLATFORM_ADMIN_TOKEN)) return response({ error: "Chave operacional inválida." }, 401);
