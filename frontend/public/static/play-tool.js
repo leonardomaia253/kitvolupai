@@ -107,19 +107,51 @@ function initialize() {
       const repository=el('repo').value.trim().replace(/^https:\/\/github\.com\//i,'').replace(/\/$/,'').replace(/\.git$/,'');
       const response=await fetch('/api/play/audit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({repository,token:el('token').value.trim(),organizationId:sessionStorage.getItem('kit:active-organization') || undefined})});
       const data=await response.json(); if(!response.ok) throw new Error(data.error || 'Falha na análise.');
-      report=data; await loaded; renderTypes(); renderReport(); el('review').hidden=!template;
-      status('status','Análise concluída. Revise os indícios e confirme as práticas reais.');
+      report=data; await loaded; renderTypes(); renderReport(); el('review').hidden=!template || Boolean(report.nextCursor);
+      status('status',report.nextCursor?'Primeiro lote concluído. Continue para analisar os demais arquivos.':'Análise concluída. Revise os indícios e confirme as práticas reais.');
     } catch(error) { status('status',error.message || 'Falha na análise.'); }
     finally { el('token').value=''; button.disabled=false; }
   });
   function renderReport() {
     const root=el('findings'); root.replaceChildren(node('h2','Resultado da varredura'));
-    root.append(node('p',report.repository+' · commit '+report.commit.slice(0,12)+' · '+report.scanned+' arquivos lidos; '+report.failed+' falhas.'));
-    if(report.coverageLimited || report.failed) root.append(node('p','Cobertura parcial: a seleção é limitada a 24 arquivos. Revise os demais arquivos e serviços externos.'));
+    root.append(node('p',report.repository+' · commit '+report.commit.slice(0,12)+' · '+report.scanned+' de '+(report.total ?? report.selected ?? report.scanned)+' arquivos lidos; '+report.failed+' falhas.'));
+    if(report.coverageLimited || report.failed) root.append(node('p','Cobertura parcial: '+(report.skippedLarge?report.skippedLarge+' arquivos excedem 64 KB. ':'')+'A árvore pode estar truncada, há arquivos fora do limite de 2.000 ou houve falhas. Revise os demais arquivos e serviços externos.'));
     const list=node('ul');
-    for(const f of report.findings) list.append(node('li',f.label+(f.value?' '+f.value:'')+' — '+f.path+':'+f.line+(actions[f.id]?'. '+actions[f.id]:'')));
+    for(const f of report.findings.slice(0,300)) list.append(node('li',f.label+(f.value?' '+f.value:'')+' — '+f.path+':'+f.line+(actions[f.id]?'. '+actions[f.id]:'')));
     if(!report.findings.length) root.append(node('p','Nenhum sinal encontrado nos arquivos selecionados. Isso não comprova ausência de coleta.'));
+    if(report.findings.length>300) root.append(node('p','Exibindo os primeiros 300 sinais. Baixe o relatório para consultar todos.'));
     root.append(list,node('p','Permissões e SDKs são indícios. Confirme o comportamento real, inclusive no servidor.')); root.hidden=false;
+    if(report.nextCursor) {
+      const next=node('button','Continuar varredura'); next.type='button'; next.className='tool-button';
+      next.addEventListener('click',async()=>{
+        next.disabled=true; el('scan').disabled=true; invalidate(); el('review').hidden=true;
+        let token=el('token').value.trim(), stop=false;
+        el('token').value='';
+        const pause=node('button','Pausar após este lote'); pause.type='button'; pause.className='tool-button secondary';
+        pause.addEventListener('click',()=>{stop=true; pause.disabled=true;}); next.after(pause);
+        try {
+          while(report.nextCursor && !stop) {
+            status('status','Analisando arquivos: '+report.scanned+' de '+report.total+'…');
+            const response=await fetch('/api/play/audit',{method:'POST',headers:{'Content-Type':'application/json'},
+              body:JSON.stringify({repository:report.repository,token,cursor:report.nextCursor})});
+            const data=await response.json(); if(!response.ok) throw new Error(data.error || 'Falha na continuação.');
+            if(data.commit!==report.commit) throw new Error('O commit da continuação não confere.');
+            report={...report,...data,scanned:report.scanned+data.scanned,failed:report.failed+data.failed,
+              manifestsScanned:report.manifestsScanned+data.manifestsScanned,
+              coverageLimited:report.coverageLimited||data.coverageLimited,findings:[...report.findings,...data.findings]};
+          }
+          status('status',report.nextCursor?'Varredura pausada. Continue quando desejar.':'Varredura concluída. Revise os indícios.');
+        } catch(error) { status('status',error.message || 'Falha na continuação.'); }
+        finally {
+          token=''; el('scan').disabled=false; renderTypes(); renderReport(); el('review').hidden=!template || Boolean(report.nextCursor);
+        }
+      });
+      root.append(next,node('p','Para repositórios privados, informe novamente o token de leitura antes de continuar.'));
+    } else {
+      const exportButton=node('button','Baixar relatório técnico'); exportButton.type='button'; exportButton.className='tool-button secondary';
+      exportButton.addEventListener('click',()=>download('auditoria-google-play.json',JSON.stringify(report,null,2),'application/json'));
+      root.append(exportButton);
+    }
   }
   const download=(name,content,type)=>{
     const url=URL.createObjectURL(new Blob([content],{type})); const a=node('a'); a.href=url; a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000);

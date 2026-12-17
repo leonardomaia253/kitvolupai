@@ -12,6 +12,7 @@ import { reconcileScheduled, recordBillingSchedulerHealth } from "./billing-sche
 import { refreshBillingHealth, registerMissingProductionWebhook } from "./billing-health.mjs";
 import { reserveSeoQuota } from "./seo-quota.mjs";
 import { scanPlayRepository, validPlayInput } from "./play-audit.mjs";
+import { signPlayCursor, readPlayCursor } from "./play-cursor.mjs";
 import { saveProposal, savedProposalApi } from "./saved-proposals.mjs";
 
 const encoder = new TextEncoder();
@@ -298,22 +299,31 @@ async function playAudit(request, env, url) {
   let input;
   try {
     input = JSON.parse(await readBoundedText(request, 8192));
-    if (!input || Array.isArray(input) || Object.keys(input).some(k => !['repository', 'token', 'organizationId'].includes(k))) throw new Error();
+    if (!input || Array.isArray(input) || Object.keys(input).some(k => !['repository', 'token', 'organizationId', 'cursor'].includes(k))) throw new Error();
   } catch { return noStoreJson({ error: 'Solicitação inválida.' }, 400); }
   if (!validPlayInput(input)) return noStoreJson({ error: 'Informe owner/repositório e um token GitHub válido.' }, 400);
   if (input.token) {
     const current = env.APP && env.AUTH_SECRET ? await currentSession(createAuth(env, request), request, env) : null;
     if (!current?.user?.id) return noStoreJson({ error: 'Entre na conta do Kit para usar um token GitHub.' }, 401);
   }
-  if (!await allowDurable(env, request, 'play-scan', 30, 3600000)) return noStoreJson({ error: 'Limite de análises por hora atingido.' }, 429);
+  const continuation = input.cursor ? await readPlayCursor(env.AUTH_SECRET, input.repository, input.cursor) : null;
+  if (input.cursor && !continuation) return noStoreJson({ error: 'Continuação inválida ou expirada. Inicie outra análise.' }, 400);
+  if (!await allowDurable(env, request, continuation ? 'play-continue' : 'play-scan', continuation ? 120 : 30, 3600000)) return noStoreJson({ error: 'Limite de análises por hora atingido.' }, 429);
+  if (continuation) {
+    try {
+      const { next, ...report } = await scanPlayRepository({ repository: input.repository, token: input.token, continuation });
+      return noStoreJson({ ...report, nextCursor: next ? await signPlayCursor(env.AUTH_SECRET, input.repository, next, continuation.expires) : null });
+    } catch { return noStoreJson({ error: 'Não foi possível continuar a leitura do repositório.' }, 502); }
+  }
   const quotaRequest = new Request(url.origin + '/api/tools/usage', { method: 'POST', headers: request.headers,
     body: JSON.stringify({ tool: 'play', ...(input.organizationId ? { organizationId: input.organizationId } : {}) }) });
   const reservation = {};
   const quota = await toolUsage(quotaRequest, env, new URL(quotaRequest.url), reservation);
   if (!quota.ok) { if (reservation.release) await reservation.release().catch(() => {}); return quota; }
   try {
-    const report = await scanPlayRepository(input);
-    return noStoreJson({ ...report, quota: await quota.json() });
+    const { next, ...report } = await scanPlayRepository(input);
+    const nextCursor = next && env.AUTH_SECRET ? await signPlayCursor(env.AUTH_SECRET, input.repository, next) : null;
+    return noStoreJson({ ...report, nextCursor, coverageLimited: report.coverageLimited || Boolean(next && !nextCursor), quota: await quota.json() });
   } catch (error) {
     if (reservation.release) await reservation.release().catch(() => console.error('Play audit quota release failed.'));
     const messages = { invalid_input: 'Informe owner/repositório e um token GitHub válido.', github_rate_limited: 'GitHub limitou as consultas. Tente mais tarde.', github_access_denied: 'Repositório indisponível ou sem permissão de leitura.' };

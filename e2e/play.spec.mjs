@@ -1,6 +1,23 @@
 import { test, expect } from './fixtures.mjs';
 import { readFile } from 'node:fs/promises';
 
+test('Google Play continues the same commit before opening review', async ({page})=>{
+  const requests=[];
+  await page.route('**/api/play/audit',async route=>{
+    const body=route.request().postDataJSON(); requests.push(body);
+    await route.fulfill({json:{repository:'example/app',commit:'a'.repeat(40),scanned:24,failed:0,
+      manifestsScanned:1,total:48,coverageLimited:false,findings:[],nextCursor:requests.length===1?'signed.cursor':null}});
+  });
+  await page.goto('/ferramentas/google-play/');
+  await page.locator('#play-repo').fill('example/app');
+  await page.locator('#play-scan').click();
+  await expect(page.locator('#play-review')).toBeHidden();
+  await page.getByRole('button',{name:'Continuar varredura'}).click();
+  await expect(page.locator('#play-findings')).toContainText('48 de 48');
+  await expect(page.locator('#play-review')).toBeVisible();
+  expect(requests[1].cursor).toBe('signed.cursor');
+});
+
 test('Google Play review generates tailored policy, official CSV and checklist', async ({page})=>{
   await page.route('**/api/play/audit',route=>route.fulfill({json:{
     repository:'example/app',commit:'a'.repeat(40),scanned:2,failed:0,coverageLimited:false,
