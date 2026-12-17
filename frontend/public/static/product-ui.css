@@ -475,6 +475,9 @@
 }
 
 /* The catalog is rendered by Astro before scripts initialize. */
+.workspace-auth-pending .tool-app, .workspace-auth-pending .history-panel, .workspace-auth-pending .tools-bottom { display: none !important; }
+.workspace-auth-loading { display: none; color: var(--muted); }
+.workspace-auth-pending .workspace-auth-loading { display: block; }
 .tools-page { --ui-muted: #46564e; --muted: #46564e; }
 .tools-page .tool-grid[hidden], .tools-page .tool-workspace { display: none !important; }
 .tools-page .gc-card { text-decoration: none; }

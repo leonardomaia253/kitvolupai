@@ -195,9 +195,19 @@ if (status && loadButton && sendButton) {
   sendButton.addEventListener("click", () => sendLocal().catch((error) => { status.textContent = error.message; }));
 
   (async () => {
+    let membershipVerified = false;
+    const clearUnverifiedOrganization = () => {
+      if (sessionStorage.getItem("kit:active-organization")) {
+        sessionStorage.removeItem("kit:active-organization");
+        location.reload();
+        return true;
+      }
+      document.documentElement.classList.remove("workspace-auth-pending");
+      return false;
+    };
     try {
       const sessionResponse = await fetch("/api/auth/get-session", { credentials: "same-origin", cache: "no-store" });
-      if (!sessionResponse.ok) { status.textContent = "Não foi possível confirmar sua sessão. Atualize a página e tente novamente."; return; }
+      if (!sessionResponse.ok) { if (!clearUnverifiedOrganization()) status.textContent = "Não foi possível confirmar sua sessão. Atualize a página e tente novamente."; return; }
       const authSession = await sessionResponse.json();
       if (!authSession?.user?.id) {
         if (sessionStorage.getItem("kit:active-organization")) {
@@ -209,11 +219,14 @@ if (status && loadButton && sendButton) {
         return;
       }
       const workspaceResponse = await fetch("/api/workspace", { credentials: "same-origin", cache: "no-store" });
-      if (!workspaceResponse.ok) return;
+      if (!workspaceResponse.ok) {
+        if (!clearUnverifiedOrganization()) status.textContent = "Não foi possível confirmar a organização. Tente novamente.";
+        return;
+      }
       const workspace = await workspaceResponse.json();
       if (!workspace.organizations?.length) {
+        if (clearUnverifiedOrganization()) return;
         status.textContent = "Crie uma organização para habilitar a sincronização.";
-        sessionStorage.removeItem("kit:active-organization");
         document.documentElement.classList.remove("workspace-auth-pending");
         return;
       }
@@ -226,8 +239,9 @@ if (status && loadButton && sendButton) {
         location.reload(); return;
       }
       sessionStorage.setItem("kit:active-organization", organizationId);
-      const result = await fetchOrganizationData();
+      membershipVerified = true;
       document.documentElement.classList.remove("workspace-auth-pending");
+      const result = await fetchOrganizationData();
       const remote = result;
       const syncedHere = sessionStorage.getItem(syncKey(organizationId)) === "2";
       const localExists = hasLocalData();
@@ -244,6 +258,6 @@ if (status && loadButton && sendButton) {
         return;
       }
       await pullAndMerge();
-    } catch (error) { status.textContent = error.message || "A sincronização não está disponível agora."; }
+    } catch (error) { if (membershipVerified || !clearUnverifiedOrganization()) status.textContent = error.message || "A sincronização não está disponível agora."; }
   })();
 }

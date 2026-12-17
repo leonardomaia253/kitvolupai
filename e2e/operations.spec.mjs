@@ -4,6 +4,8 @@ import { PDFDocument } from 'pdf-lib';
 async function openTool(page, cover) {
   await page.goto('/ferramentas/');
   await page.locator(`.gc-card img[src$="/${cover}-720.webp"]`).locator('..').locator('..').click();
+  await expect(page.locator('body')).toHaveClass(/js-tools-ready/);
+  await expect(page.locator('.tool-panel:not([hidden])')).toBeVisible();
 }
 
 async function completeSteps(page, values) {

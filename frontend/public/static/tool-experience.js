@@ -1,4 +1,4 @@
-(() => {
+function initializeToolExperience() {
   const workspace = document.querySelector('.tool-workspace');
   if (!workspace) return;
   const buttons = [...workspace.querySelectorAll('.tool-nav-item')];
@@ -171,4 +171,6 @@
   const initial=entries.find((entry)=>entry.slug===path||entry.id===path||entry.id===legacy);
   document.body.classList.add('js-tools-ready');
   if(initial)openTool(initial,false);else{history.replaceState({kitDirectory:true},'','/ferramentas/');showDirectory(false);}
-})();
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initializeToolExperience, { once: true });
+else initializeToolExperience();

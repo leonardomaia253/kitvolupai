@@ -1,5 +1,13 @@
 import { test, expect } from '@playwright/test';
 
+test('catalog does not load the tool workspace runtime', async ({ page }) => {
+  const requests = [];
+  page.on('request', request => requests.push(new URL(request.url()).pathname));
+  await page.goto('/ferramentas/');
+  expect(requests.filter(path => /\/static\/(tools|tool-experience|tool-quotas)\.js$|\/ToolRuntime\./.test(path))).toEqual([]);
+  await expect(page.locator('.tool-grid')).toHaveCount(0);
+});
+
 test('catalog links and images are available before JavaScript', async ({ browser, baseURL }) => {
   const context = await browser.newContext({ baseURL, javaScriptEnabled: false });
   try {

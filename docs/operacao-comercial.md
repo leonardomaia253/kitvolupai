@@ -19,7 +19,7 @@ O endpoint AbacatePay é `/api/webhooks/abacatepay`. O segredo configurado no pr
 
 Novos checkouts reais ficam bloqueados por `BILLING_PRODUCTION_ENABLED=false`. Só altere após validar a AbacatePay em sandbox, incluindo renovação, falha, cancelamento, webhook duplicado e estorno. A troca de modo global não libera cobrança real por si só.
 
-Na falha de renovação, a carência termina 5 dias após o fim do período pago. A AbacatePay tenta cobrar até 3 vezes, contando a primeira, com intervalo de 2 dias. O cancelamento manual encerra o acesso imediatamente. O cancelamento por esgotamento das tentativas mantém a carência até a data original. Retentativas não estendem a carência nem reiniciam cotas. A política de retentativas é enviada nos novos checkouts.
+Na falha de renovação, a carência termina 7 dias após o fim do período pago. A AbacatePay tenta cobrar até 3 vezes, contando a primeira, com intervalo de 2 dias. O cancelamento manual encerra o acesso imediatamente. O cancelamento por esgotamento das tentativas mantém a carência até a data original. Retentativas não estendem a carência nem reiniciam cotas. A política de retentativas é enviada nos novos checkouts.
 
 O cancelamento solicitado pelo cliente no portal da AbacatePay preserva o acesso até o fim do ciclo pago. Cancelamentos por reembolso ou disputa encerram o acesso imediatamente. A reconciliação também recupera períodos pagos informados pela API quando o webhook de renovação não chega.
 

@@ -127,10 +127,22 @@ test("reconciliation restores missed paid periods and preserves portal cancellat
     const row = () => db.prepare("SELECT * FROM abacate_subscription WHERE id='s'").get();
     await reconcileAbacateRow(env, row());
     assert.equal(row().period_end, "2026-03-01T00:00:00.000Z");
-    remote = { ...remote, status: "CANCELLED", cancelPolicy: "NEXT_CYCLE", cancelledDueTo: "Cancelada pelo cliente no portal: motivo", updatedAt: "2026-02-02T00:00:00Z" };
+    remote = { ...remote, status: "PAST_DUE", updatedAt: "2026-03-01T00:00:00Z" };
+    await reconcileAbacateRow(env, row());
+    assert.equal(row().status, "past_due");
+    assert.equal(row().payment_grace_until, "2026-03-08T00:00:00.000Z");
+    remote = { ...remote, status: "ACTIVE", updatedAt: "2026-03-02T00:00:00Z" };
+    await reconcileAbacateRow(env, row());
+    assert.equal(row().status, "past_due");
+    assert.equal(row().payment_grace_until, "2026-03-08T00:00:00.000Z");
+    remote = { ...remote, currentPeriodStart: "2026-03-01T00:00:00Z", currentPeriodEnd: "2026-04-01T00:00:00Z", updatedAt: "2026-03-03T00:00:00Z" };
+    await reconcileAbacateRow(env, row());
+    assert.equal(row().status, "active");
+    assert.equal(row().payment_grace_until, null);
+    remote = { ...remote, status: "CANCELLED", cancelPolicy: "NEXT_CYCLE", cancelledDueTo: "Cancelada pelo cliente no portal: motivo", updatedAt: "2026-03-04T00:00:00Z" };
     await reconcileAbacateRow(env, row());
     assert.equal(row().cancel_at_period_end, 1);
-    assert.equal(db.prepare("SELECT access_until FROM billing_entitlement WHERE id='s'").get().access_until, "2026-03-01T00:00:00.000Z");
+    assert.equal(db.prepare("SELECT access_until FROM billing_entitlement WHERE id='s'").get().access_until, "2026-04-01T00:00:00.000Z");
     await reconcileAbacateRow(env, row());
     assert.equal(row().cancel_at_period_end, 1);
   } finally { globalThis.fetch = original; db.close(); }
