@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { checkBillingProvider, refreshBillingHealth } from './billing-health.mjs';
+import { checkBillingProvider, refreshBillingHealth, registerMissingProductionWebhook } from './billing-health.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 
@@ -32,5 +32,26 @@ test('scheduled health checks claim each environment once per day', async () => 
     await refreshBillingHealth({ APP }); await refreshBillingHealth({ APP });
     const rows = db.prepare('SELECT * FROM billing_provider_health').all();
     assert.equal(rows.length, 2); assert.ok(rows.every(row => row.checked_at && JSON.parse(row.result).product === 'not_configured'));
+  } finally { db.close(); }
+});
+
+test('production webhook registration requires explicit flag and never repeats an uncertain POST', async () => {
+  const db = new DatabaseSync(':memory:');
+  db.exec(readFileSync('migrations-app/0022_billing_provider_health.sql', 'utf8'));
+  db.exec(readFileSync('migrations-app/0023_webhook_registration.sql', 'utf8'));
+  const APP = { prepare(sql) { return { bind(...args) { return { async first() { return db.prepare(sql).get(...args); }, async run() { return db.prepare(sql).run(...args); } }; } }; } };
+  const prod = { APP, APP_ORIGIN: env.APP_ORIGIN, ABACATEPAY_API_KEY: 'abc_prod_test', ABACATEPAY_WEBHOOK_SECRET: 'x'.repeat(32), ABACATEPAY_PRO_PRODUCT_ID: 'prod_live' };
+  let posts = 0;
+  const fetcher = async (target, init) => {
+    if (init.method === 'POST') { posts++; throw Error('response lost'); }
+    return new URL(target).pathname.endsWith('/products/get')
+      ? Response.json({ success: true, data: { id: 'prod_live', devMode: false, status: 'ACTIVE', currency: 'BRL', price: 9990, cycle: 'MONTHLY' } })
+      : Response.json({ success: true, data: [] });
+  };
+  try {
+    await registerMissingProductionWebhook(prod, fetcher); assert.equal(posts, 0);
+    prod.REGISTER_KIT_PRODUCTION_WEBHOOK_ONCE = 'true';
+    await registerMissingProductionWebhook(prod, fetcher); await registerMissingProductionWebhook(prod, fetcher);
+    assert.equal(posts, 1); assert.equal(db.prepare('SELECT status FROM billing_webhook_registration').get().status, 'unknown');
   } finally { db.close(); }
 });

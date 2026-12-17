@@ -1,6 +1,32 @@
 import { billingConfigured } from './billing.mjs';
 
 const EVENTS = ['subscription.completed', 'subscription.renewed', 'subscription.payment_failed', 'subscription.plan_changed', 'subscription.cancelled'];
+
+// Explicit one-time deployment operation. Never retries an uncertain POST.
+export async function registerMissingProductionWebhook(env, fetcher = fetch) {
+  if (env.REGISTER_KIT_PRODUCTION_WEBHOOK_ONCE !== 'true' || env.APP_ORIGIN !== 'https://kit.volupai.com' ||
+      !billingConfigured(env, 'production') || env.ABACATEPAY_WEBHOOK_SECRET.length < 32) return;
+  const health = await checkBillingProvider(env, 'production', fetcher);
+  if (health.product !== 'ok' || health.webhook !== 'missing') return;
+  const now = new Date().toISOString();
+  const claim = await env.APP.prepare("INSERT OR IGNORE INTO billing_webhook_registration (mode,status,updated_at) VALUES ('production','sending',?) RETURNING mode").bind(now).first();
+  if (!claim) return;
+  let status = 'unknown';
+  try {
+    const response = await fetcher('https://api.abacatepay.com/v2/webhooks/create', {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(12000),
+      headers: { Authorization: `Bearer ${env.ABACATEPAY_API_KEY}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Kit Comercial Volup AI', endpoint: 'https://kit.volupai.com/api/webhooks/abacatepay', secret: env.ABACATEPAY_WEBHOOK_SECRET,
+        events: [...EVENTS, 'subscription.trial_started'] }),
+    });
+    if (response.ok) {
+      const verification = await checkBillingProvider(env, 'production', fetcher);
+      if (verification.webhook === 'ok') status = 'confirmed';
+    }
+  } catch { /* A lost response must be reviewed before any further creation. */ }
+  await env.APP.prepare("UPDATE billing_webhook_registration SET status=?,updated_at=? WHERE mode='production'").bind(status, new Date().toISOString()).run();
+  await env.APP.prepare("UPDATE billing_provider_health SET next_check_at=? WHERE mode='production'").bind(now).run();
+}
 export async function checkBillingProvider(env, mode, fetcher = fetch) {
   if (!billingConfigured(env, mode)) return { product: 'not_configured', webhook: 'not_configured' };
   const sandbox = mode === 'sandbox';

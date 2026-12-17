@@ -9,7 +9,7 @@ import { documentUsage } from "./documents.mjs";
 import { signupConfigured, verifySignup } from "./signup-protection.mjs";
 import { refundPayment } from "./refunds.mjs";
 import { reconcileScheduled } from "./billing-scheduler.mjs";
-import { refreshBillingHealth } from "./billing-health.mjs";
+import { refreshBillingHealth, registerMissingProductionWebhook } from "./billing-health.mjs";
 import { reserveSeoQuota } from "./seo-quota.mjs";
 import { saveProposal, savedProposalApi } from "./saved-proposals.mjs";
 
@@ -607,6 +607,9 @@ export default {
   async scheduled(_event, env, ctx) {
     ctx.waitUntil(reconcileScheduled(env));
     ctx.waitUntil(refreshBillingHealth(env).catch(() => console.error('Billing provider health check failed.')));
+    if (env.REGISTER_KIT_PRODUCTION_WEBHOOK_ONCE === 'true') {
+      ctx.waitUntil(registerMissingProductionWebhook(env).catch(() => console.error('Webhook registration requires review.')));
+    }
   },
   async fetch(request, env) {
     const url = new URL(request.url);
