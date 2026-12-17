@@ -30,8 +30,10 @@ const status = document.getElementById("admin-status");
           const health = data.providerHealth?.[mode], label = mode === 'sandbox' ? 'sandbox' : 'produção';
           if (!health?.checkedAt) { rows.push([`Verificação ${label}`, 'Aguardando verificação']); continue; }
           const date = new Date(health.checkedAt).toLocaleString('pt-BR');
-          rows.push([`Produto ${label}`, `${health.product === 'ok' ? 'Validado' : health.product || 'Indisponível'} · ${date}`]);
-          rows.push([`Webhook ${label}`, `${health.webhook === 'ok' ? 'Registrado' : health.webhook || 'Indisponível'} · ${date}`]);
+          const reasons = { ok: 'Validado', mismatch: 'Configuração divergente', missing: 'Não encontrado', duplicate: 'Duplicado', wrong_version: 'Versão incompatível', missing_events: 'Eventos ausentes', incomplete_list: 'Lista incompleta', not_configured: 'Não configurado', unavailable: 'Serviço indisponível', invalid_response: 'Resposta inválida' };
+          const describe = value => reasons[value] || value || 'Indisponível';
+          rows.push([`Produto ${label}`, `${describe(health.product)} · ${date}`]);
+          rows.push([`Webhook ${label}`, `${describe(health.webhook)} · ${date}`]);
         }
         readiness.replaceChildren(...rows.map(([name, state]) => {
           const item = document.createElement("li");

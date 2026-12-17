@@ -23,8 +23,8 @@ export async function checkBillingProvider(env, mode, fetcher = fetch) {
   ]);
   const p = product.data;
   const productStatus = product.error || (p?.id === productId && p.devMode === sandbox && p.status === 'ACTIVE' && p.currency === 'BRL' && p.price === 9990 && String(p.cycle).toUpperCase() === 'MONTHLY' ? 'ok' : 'mismatch');
-  const matches = Array.isArray(hooks.data) ? hooks.data.filter(h => h.endpoint === endpoint && h.devMode === sandbox && h.v2 === true) : [];
-  const webhook = hooks.error || (!Array.isArray(hooks.data) ? 'invalid_response' : matches.length !== 1 ? 'missing_or_duplicate' : EVENTS.every(event => matches[0].events?.includes(event)) ? 'ok' : 'missing_events');
+  const matches = Array.isArray(hooks.data) ? hooks.data.filter(h => h.endpoint === endpoint && h.devMode === sandbox) : [];
+  const webhook = hooks.error || (!Array.isArray(hooks.data) ? 'invalid_response' : matches.length === 0 ? (hooks.pagination?.hasMore ? 'incomplete_list' : 'missing') : matches.length > 1 ? 'duplicate' : matches[0].v2 !== true ? 'wrong_version' : EVENTS.every(event => matches[0].events?.includes(event)) ? 'ok' : 'missing_events');
   return { product: productStatus, webhook };
 }
 

@@ -19,7 +19,7 @@ test('provider health checks product identity, price, environment and webhook ev
   };
   assert.deepEqual(await checkBillingProvider(env, 'sandbox', fetcher), { product: 'ok', webhook: 'ok' });
   price = 1; hooks = [];
-  assert.deepEqual(await checkBillingProvider(env, 'sandbox', fetcher), { product: 'mismatch', webhook: 'missing_or_duplicate' });
+  assert.deepEqual(await checkBillingProvider(env, 'sandbox', fetcher), { product: 'mismatch', webhook: 'missing' });
   assert.deepEqual(await checkBillingProvider(env, 'production', fetcher), { product: 'not_configured', webhook: 'not_configured' });
   assert.deepEqual(await checkBillingProvider(env, 'sandbox', async () => new Response('', { status: 403 })), { product: 'http_403', webhook: 'http_403' });
 });
