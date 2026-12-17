@@ -47,7 +47,10 @@
   };
   async function reserve(card, item) {
     const prior = pending.get(item.tool);
-    if (prior) return prior;
+    if (prior) {
+      tell(card, 'Uma solicitação desta ferramenta já está em andamento. Aguarde a conclusão.');
+      return false;
+    }
     const task = (async () => {
       const response = await fetch('/api/tools/usage', {
         method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
