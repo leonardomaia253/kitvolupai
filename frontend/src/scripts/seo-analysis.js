@@ -191,8 +191,11 @@ if (runButton) {
       details.open = category.id === 'accessibility';
       const failed = category.issues || [];
       const label = categoryNames[category.id] || 'Outras verificações';
-      const count = failed.length ? `${failed.length} ${failed.length === 1 ? 'item para revisar' : 'itens para revisar'}` : 'sem apontamentos automáticos';
+      const total = category.reviewCount ?? failed.length;
+      const count = total ? `${total} ${total === 1 ? 'item para revisar' : 'itens para revisar'}` : 'sem apontamentos automáticos';
       details.append(element('summary', '', `${label} · ${count}`));
+      if (category.reviewCount > failed.length) details.append(element('p', 'tool-help', `Exibindo ${failed.length} de ${category.reviewCount} verificações, priorizadas pelo peso no Lighthouse.`));
+      if (category.unavailableCount) details.append(element('p', 'tool-help', `${category.unavailableCount} verificação(ões) não puderam ser executadas pelo Lighthouse.`));
       if (!failed.length) details.append(element('p', 'tool-help', 'O Lighthouse não encontrou apontamentos automáticos nesta categoria. Isso não garante cobertura de todos os fatores de busca ou acessibilidade.'));
       for (const issue of failed) {
         const article = element('article', 'seo-issue');

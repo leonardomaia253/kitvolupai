@@ -11,6 +11,7 @@ import { refundPayment } from "./refunds.mjs";
 import { reconcileScheduled, recordBillingSchedulerHealth } from "./billing-scheduler.mjs";
 import { refreshBillingHealth, registerMissingProductionWebhook } from "./billing-health.mjs";
 import { reserveSeoQuota } from "./seo-quota.mjs";
+import { needsLighthouseReview } from "./lighthouse-audits.mjs";
 import { scanPlayRepository, validPlayInput } from "./play-audit.mjs";
 import { signPlayCursor, readPlayCursor } from "./play-cursor.mjs";
 import { cleanDurableRateLimits } from "./durable-rate-cleanup.mjs";
@@ -413,7 +414,7 @@ async function pagespeedApi(request, env, url) {
   const browser = seoBrowser(request);
   const reply = (data, status = 200, headers = {}) => noStoreJson(data, status, { ...(browser.cookie ? { "Set-Cookie": browser.cookie } : {}), ...headers });
   const cache = caches.default;
-  const cacheDigest = new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(`${target.href}\n${strategy}`)));
+  const cacheDigest = new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(`v2\n${target.href}\n${strategy}`)));
   const cacheId = [...cacheDigest].map((byte) => byte.toString(16).padStart(2, "0")).join("");
   const cacheKey = new Request(`${url.origin}/__internal/pagespeed-cache/${cacheId}`);
   let paid = false;
@@ -483,7 +484,9 @@ async function pagespeedApi(request, env, url) {
       id: category.id,
       title: String(category.title || ""),
       score: Number.isFinite(category.score) ? Math.round(category.score * 100) : null,
-      issues: (category.auditRefs || []).map((ref) => ({ ref, audit: audits[ref.id] })).filter(({ audit }) => audit && (audit.score === null || audit.score < 1))
+      reviewCount: (category.auditRefs || []).filter((ref) => needsLighthouseReview(audits[ref.id])).length,
+      unavailableCount: (category.auditRefs || []).filter((ref) => audits[ref.id]?.scoreDisplayMode === "error" || !audits[ref.id]).length,
+      issues: (category.auditRefs || []).map((ref) => ({ ref, audit: audits[ref.id] })).filter(({ audit }) => needsLighthouseReview(audit))
         .sort((a, b) => (b.ref.weight || 0) - (a.ref.weight || 0)).slice(0, 20)
         .map(({ ref, audit }) => ({ id: ref.id, title: String(audit.title || ref.id).slice(0, 180), score: Number.isFinite(audit.score) ? Math.round(audit.score * 100) : null, displayValue: String(audit.displayValue || "").slice(0, 120), mode: audit.scoreDisplayMode, helpUrl: typeof audit.helpUrl === "string" ? audit.helpUrl.slice(0, 500) : "", weight: Number(ref.weight) || 0, examples: (audit.details?.items || []).slice(0, 6).map((item) => ({ selector: String(item.node?.selector || "").slice(0, 240), snippet: String(item.node?.snippet || "").slice(0, 360) })).filter((item) => item.selector || item.snippet) }))
     }));
