@@ -1,0 +1,17 @@
+.play-tool [hidden] { display: none !important; }
+.play-tool { font-size: 16px; line-height: 1.55; }
+.play-tool form, .play-tool section:not(.play-type) { display: grid; gap: 16px; }
+.play-tool h2 { font-size: 22px; font-weight: 600; margin: 0; }
+.play-tool h3 { font-size: 18px; font-weight: 600; margin: 0; }
+.play-tool p { margin: 0; }
+.play-tool label, .play-tool .tool-help { font-size: 15px; }
+.play-tool input:not([type=checkbox]), .play-tool select, .play-tool textarea { font-size: 16px; }
+.play-tool input[type=checkbox] { width: 18px; height: 18px; accent-color: #28583d; }
+.play-tool .tool-button { font-size: 15px; min-height: 44px; }
+.play-tool .play-type { border-bottom: 1px solid #dce2dd; padding: 12px 0; }
+.play-tool .play-type > label, .play-tool fieldset label, .play-tool .account-legal-check { display: flex; align-items: center; gap: 10px; }
+.play-tool .play-type > div { display: grid; gap: 12px; padding: 12px 0 0 24px; }
+.play-tool fieldset { border: 1px solid #dce2dd; padding: 12px; display: grid; gap: 8px; min-width: 0; }
+.play-tool legend { font-size: 15px; padding: 0 4px; }
+.play-tool pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+@media (max-width: 600px) { .play-tool .tool-fields { grid-template-columns: 1fr; } .play-tool .play-type > div { padding-left: 8px; } }

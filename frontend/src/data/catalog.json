@@ -126,5 +126,13 @@
     "image": "duns",
     "title": "D-U-N-S da empresa",
     "description": "Prepare a consulta ou solicitação na Dun & Bradstreet"
+  },
+  {
+    "id": "tool-play",
+    "slug": "google-play",
+    "group": "Operação",
+    "image": "play",
+    "title": "Publicação no Google Play",
+    "description": "Audite código, requisitos e declaração de dados"
   }
 ]

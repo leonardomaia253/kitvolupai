@@ -11,6 +11,7 @@ import { refundPayment } from "./refunds.mjs";
 import { reconcileScheduled, recordBillingSchedulerHealth } from "./billing-scheduler.mjs";
 import { refreshBillingHealth, registerMissingProductionWebhook } from "./billing-health.mjs";
 import { reserveSeoQuota } from "./seo-quota.mjs";
+import { scanPlayRepository, validPlayInput } from "./play-audit.mjs";
 import { saveProposal, savedProposalApi } from "./saved-proposals.mjs";
 
 const encoder = new TextEncoder();
@@ -288,8 +289,35 @@ const toolQuotas = {
   pricing: [100, 1000], cnpj: [20, 200], leads: [50, 500], csv: [10, 100],
   followups: [50, 500], meetings: [20, 200], messages: [20, 200], goals: [20, 200],
   materials: [20, 200], links: [20, 500], commission: [50, 500],
-  calendar: [5, 100], crm: [20, 200], duns: [20, 200], proposal: [10, 100],
+  calendar: [5, 100], crm: [20, 200], duns: [20, 200], proposal: [10, 100], play: [3, 30],
 };
+
+async function playAudit(request, env, url) {
+  if (request.method !== 'POST' || !safeSameOrigin(request, url) || request.headers.get('Content-Type') !== 'application/json')
+    return noStoreJson({ error: 'Origem ou formato inválido.' }, 403);
+  let input;
+  try {
+    input = JSON.parse(await readBoundedText(request, 8192));
+    if (!input || Array.isArray(input) || Object.keys(input).some(k => !['repository', 'token', 'organizationId'].includes(k))) throw new Error();
+  } catch { return noStoreJson({ error: 'Solicitação inválida.' }, 400); }
+  if (!validPlayInput(input)) return noStoreJson({ error: 'Informe owner/repositório e um token GitHub válido.' }, 400);
+  if (input.token) {
+    const current = env.APP && env.AUTH_SECRET ? await currentSession(createAuth(env, request), request, env) : null;
+    if (!current?.user?.id) return noStoreJson({ error: 'Entre na conta para analisar um repositório privado.' }, 401);
+  }
+  if (!await allowDurable(env, request, 'play-scan', 30, 3600000)) return noStoreJson({ error: 'Limite de análises por hora atingido.' }, 429);
+  const quotaRequest = new Request(url.origin + '/api/tools/usage', { method: 'POST', headers: request.headers,
+    body: JSON.stringify({ tool: 'play', ...(input.organizationId ? { organizationId: input.organizationId } : {}) }) });
+  const quota = await toolUsage(quotaRequest, env, new URL(quotaRequest.url));
+  if (!quota.ok) return quota;
+  try {
+    const report = await scanPlayRepository(input);
+    return noStoreJson({ ...report, quota: await quota.json() });
+  } catch (error) {
+    const messages = { invalid_input: 'Informe owner/repositório e um token GitHub válido.', github_rate_limited: 'GitHub limitou as consultas. Tente mais tarde.', github_access_denied: 'Repositório indisponível ou sem permissão de leitura.' };
+    return noStoreJson({ error: messages[error.message] || 'Não foi possível concluir a leitura do repositório.' }, error.message === 'invalid_input' ? 400 : 502);
+  }
+}
 
 async function toolUsage(request, env, url) {
   if (request.method !== "POST" || !safeSameOrigin(request, url) || request.headers.get("Content-Type") !== "application/json") return error("Origem ou formato inválido.", 403);
@@ -667,6 +695,7 @@ export default {
       if (url.pathname === "/api/ai/message-draft") return await aiFeature(request, env, url, "message-draft");
       if (url.pathname === "/api/documents/usage") return await documentUsage(request, env, url);
       if (url.pathname === "/api/tools/usage") return await toolUsage(request, env, url);
+      if (url.pathname === "/api/play/audit") return await playAudit(request, env, url);
       if (url.pathname === "/api/seo/pagespeed") return await pagespeedApi(request, env, url);
       if (url.pathname === "/api/workspace" || url.pathname === "/api/workspace/data") {
         return await workspaceApi(request, env, url);
