@@ -29,3 +29,10 @@ test('static files are served by the asset binding and missing bindings fail clo
   assert.equal(response.headers.get('Content-Type'), 'image/jpeg');
   assert.equal((await worker.fetch(request, {})).status, 503);
 });
+
+test('HTML cannot be cached across deployments', async () => {
+  const env={ASSETS:{async fetch(){return new Response('<html></html>',{headers:{'Content-Type':'text/html','Cache-Control':'public, max-age=86400'}});}}};
+  const response=await worker.fetch(new Request('https://kit.volupai.com/ferramentas/'),env);
+  for(const header of ['Cache-Control','CDN-Cache-Control','Cloudflare-CDN-Cache-Control'])
+    assert.equal(response.headers.get(header),'no-store');
+});

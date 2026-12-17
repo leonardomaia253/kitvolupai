@@ -791,6 +791,11 @@ export default {
       const asset = await staticAssetResponse(request, env);
       const headers = new Headers(asset.headers);
       for (const [key, value] of Object.entries(headersFor(request, headers.get("Content-Type") || "application/octet-stream"))) headers.set(key, value);
+      if ((headers.get("Content-Type") || "").toLowerCase().includes("text/html")) {
+        headers.set("Cache-Control", "no-store");
+        headers.set("CDN-Cache-Control", "no-store");
+        headers.set("Cloudflare-CDN-Cache-Control", "no-store");
+      }
       return new Response(asset.body, { status: asset.status, statusText: asset.statusText, headers });
     } catch (e) {
       if (String(e?.message || e).includes("MAX_ACTIVE_RECORDS_PER_COLLECTION")) return error("Cada ferramenta pode manter até 1.000 registros ativos por organização. Exclua ou arquive registros antes de adicionar outros.", 409);
