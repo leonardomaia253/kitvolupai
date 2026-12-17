@@ -1069,9 +1069,11 @@ function filterCRM() {
       const value = key === 'company' ? row.company : key === 'name' ? row.name : key === 'status' ? row.status : key === 'owner' ? row.owner : key === 'value' ? (row.value ? (row.amount === null ? 'Valor não reconhecido' : brl(row.amount)) : '') : key === 'next' ? row.next : row.fields[key] || '';
       return `<td>${esc(value)}</td>`;
     }).join('');
-    return `<tr>${cells}<td><button class="text-button" data-crm-followup="${row.id}">Adicionar à agenda única</button></td></tr>`;
+    return `<tr>${cells}<td><button class="text-button" data-crm-followup="${row.id}">Adicionar à agenda única</button>${row.provider && row.externalId ? `<button class="text-button" data-crm-qualify="${row.id}">Registrar qualificação</button>` : ''}</td></tr>`;
   }).join('');
-  $('crm-result').innerHTML = crmViewRows.length ? `<div class="table-scroll"><table class="data-preview"><thead><tr>${head}<th>Ação</th></tr></thead><tbody>${body}</tbody></table></div>${crmViewRows.length > 200 ? `<p class="tool-help">Exibindo 200 de ${crmViewRows.length}. A exportação contém todos os resultados.</p>` : ''}` : 'Nenhuma oportunidade corresponde a esses filtros.';
+  const connectedList = crmViewRows.every(row => row.provider && row.externalId);
+  const list = connectedList ? `<div class="crm-deal-list">${crmViewRows.slice(0, 200).map(row => `<article class="crm-deal"><div><strong>${esc(row.name || row.externalId)}</strong><p>${esc([row.company, row.status, row.owner].filter(Boolean).join(' · '))}</p>${row.next ? `<p>Próximo contato: ${esc(row.next)}</p>` : ''}</div><div class="row-actions"><button class="tool-button secondary" data-crm-followup="${row.id}">Adicionar à agenda</button><button class="tool-button secondary" data-crm-qualify="${row.id}">Registrar qualificação</button></div></article>`).join('')}</div>` : `<div class="table-scroll"><table class="data-preview"><thead><tr>${head}<th>Ação</th></tr></thead><tbody>${body}</tbody></table></div>`;
+  $('crm-result').innerHTML = crmViewRows.length ? `${list}${crmViewRows.length > 200 ? `<p class="tool-help">Exibindo 200 de ${crmViewRows.length}. A exportação contém todos os resultados.</p>` : ''}` : 'Nenhuma oportunidade corresponde a esses filtros.';
   $('crm-export').hidden = crmViewRows.length === 0;
 }
 $('crm-file').addEventListener('change', async (e) => {
@@ -1105,7 +1107,7 @@ $('crm-load-provider').addEventListener('click', async () => {
     const deals = data.deals || [];
     crmHeaders = ['Empresa','Contato','Etapa','Responsável','Valor','Próximo contato'];
     crmRows = deals.map((deal,index) => { const raw=[deal.company || '',deal.name || '',deal.status || '',deal.owner || '',deal.value || '',deal.next || '']; return { id:index, externalId:String(deal.id || ''), provider, raw, fields:Object.fromEntries(crmHeaders.map((header,i)=>[header,raw[i]])), company:raw[0],name:raw[1],status:raw[2],owner:raw[3],value:raw[4],next:raw[5],date:normalizeCRMDate(raw[5]),amount:crmValue(raw[4]) }; });
-    fillCRMFilters(); say('crm-loaded', `${deals.length} negócios recebidos do ${provider === 'hubspot' ? 'HubSpot' : 'Pipedrive'}. Adicione à agenda única para acompanhar junto com os próximos passos do Kit; o CRM conectado continua somente leitura.`); filterCRM();
+    fillCRMFilters(); say('crm-loaded', `${deals.length} negócios recebidos do ${provider === 'hubspot' ? 'HubSpot' : 'Pipedrive'}. Adicione à agenda do Kit ou registre uma qualificação salva como nota no negócio.`); filterCRM();
   } catch (error) { say('crm-loaded', error.message || 'Não foi possível consultar o CRM. Confira a conexão em Minha conta.'); }
   finally { $('crm-load-provider').disabled = false; }
 });

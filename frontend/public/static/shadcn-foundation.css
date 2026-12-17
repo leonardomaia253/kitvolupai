@@ -176,3 +176,26 @@
 @media (prefers-reduced-motion: reduce) {
   .tools-page *, .tools-page *::before, .tools-page *::after { transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }
+.crm-qualification-dialog {
+  width: min(480px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  overflow: auto;
+  border: 1px solid #d4d4d4;
+  border-radius: 12px;
+  padding: 24px;
+  color: #171717;
+  background: #fff;
+}
+.crm-qualification-dialog::backdrop { background: rgb(0 0 0 / .45); }
+.crm-qualification-dialog h2 { font-size: 20px; font-weight: 600; margin: 0 0 12px; }
+.crm-qualification-dialog form, .crm-qualification-dialog label { display: grid; gap: 12px; }
+.crm-qualification-dialog select { width: 100%; min-height: 44px; padding: 8px; border: 1px solid #d4d4d4; border-radius: 8px; }
+.crm-qualification-dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; background: #f5f5f5; padding: 12px; border-radius: 8px; }
+.crm-deal-list { display: grid; }
+.crm-deal { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 0; border-bottom: 1px solid var(--ui-line); }
+.crm-deal strong { font-size: 16px; font-weight: 600; }
+.crm-deal p { margin: 4px 0 0; color: var(--ui-muted); font-size: 14px; }
+@media (max-width: 600px) {
+  .crm-deal .row-actions { width: 100%; }
+  .crm-deal .row-actions button { flex: 1 1 145px; }
+}

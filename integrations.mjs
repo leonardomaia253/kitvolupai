@@ -2,10 +2,11 @@ import { createAuth, verifiedSession } from "./auth.mjs";
 import { readBoundedBytes, readBoundedText } from "./request-body.mjs";
 import { calendarOperation } from "./calendar-operations.mjs";
 import { getBillingMode } from "./billing.mjs";
+import { exportQualification } from "./crm-qualification.mjs";
 
 const PROVIDERS = {
-  hubspot: { label: "HubSpot", id: "HUBSPOT_CLIENT_ID", secret: "HUBSPOT_CLIENT_SECRET", authorize: "https://app.hubspot.com/oauth/authorize", token: "https://api.hubapi.com/oauth/v1/token", scopes: ["crm.objects.deals.read", "crm.objects.contacts.read", "crm.objects.companies.read"] },
-  pipedrive: { label: "Pipedrive", id: "PIPEDRIVE_CLIENT_ID", secret: "PIPEDRIVE_CLIENT_SECRET", authorize: "https://oauth.pipedrive.com/oauth/authorize", token: "https://oauth.pipedrive.com/oauth/token", scopes: ["deals:read", "contacts:read"] },
+  hubspot: { label: "HubSpot", id: "HUBSPOT_CLIENT_ID", secret: "HUBSPOT_CLIENT_SECRET", authorize: "https://app.hubspot.com/oauth/authorize", token: "https://api.hubapi.com/oauth/v1/token", scopes: ["crm.objects.deals.read", "crm.objects.deals.write", "crm.objects.contacts.read", "crm.objects.contacts.write", "crm.objects.companies.read"] },
+  pipedrive: { label: "Pipedrive", id: "PIPEDRIVE_CLIENT_ID", secret: "PIPEDRIVE_CLIENT_SECRET", authorize: "https://oauth.pipedrive.com/oauth/authorize", token: "https://oauth.pipedrive.com/oauth/token", scopes: ["deals:full", "contacts:read"] },
   google: { label: "Google Calendar", id: "GOOGLE_CLIENT_ID", secret: "GOOGLE_CLIENT_SECRET", authorize: "https://accounts.google.com/o/oauth2/v2/auth", token: "https://oauth2.googleapis.com/token", scopes: ["openid", "email", "https://www.googleapis.com/auth/calendar.events.owned", "https://www.googleapis.com/auth/calendar.events.freebusy"] },
   microsoft: { label: "Outlook Calendar", id: "MICROSOFT_CLIENT_ID", secret: "MICROSOFT_CLIENT_SECRET", authorize: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize", token: "https://login.microsoftonline.com/common/oauth2/v2.0/token", scopes: ["openid", "profile", "email", "offline_access", "User.Read", "Calendars.ReadWrite"] },
 };
@@ -157,7 +158,7 @@ async function listConnections(request, env, url) {
   if (!orgId || !await membership(env, orgId, current.user.id)) return fail("Selecione uma organização à qual você tenha acesso.", 403);
   const { results = [] } = await env.APP.prepare("SELECT provider, metadata, connected_at AS connectedAt FROM external_integration WHERE organization_id=?").bind(orgId).all();
   const connected = new Map(results.map((row) => [row.provider, row]));
-  return json({ providers: Object.entries(PROVIDERS).map(([id, p]) => { const row = connected.get(id); let metadata = {}; try { metadata = JSON.parse(row?.metadata || "{}"); } catch {} return { id, name: p.label, configured: hasConfig(env, id), connected: Boolean(row), connectedAt: row?.connectedAt || null, account: metadata.account || "" }; }) });
+  return json({ providers: Object.entries(PROVIDERS).map(([id, p]) => { const row = connected.get(id); let metadata = {}; try { metadata = JSON.parse(row?.metadata || "{}"); } catch {} return { id, name: p.label, configured: hasConfig(env, id), connected: Boolean(row), qualificationWrite: Boolean(metadata.qualificationWrite), connectedAt: row?.connectedAt || null, account: metadata.account || "" }; }) });
 }
 
 async function connect(request, env, url, provider) {
@@ -190,7 +191,10 @@ async function callback(request, env, url, provider) {
     if (provider === "microsoft") { const info = await fetch("https://graph.microsoft.com/v1.0/me?$select=displayName,mail,userPrincipalName", { headers: { Authorization: `Bearer ${token.access_token}` }, signal: AbortSignal.timeout(8000) }); if (info.ok) { const data = await info.json(); account = data.mail || data.userPrincipalName || ""; } }
     if (provider === "pipedrive") account = token.api_domain || "";
     if (provider === "hubspot") account = token.hub_domain || (token.hub_id ? `Hub ID ${token.hub_id}` : "");
-    await saveConnection(env, state.orgId, provider, token, { account }, state.userId);
+    const scopes = Array.isArray(token.scopes) ? token.scopes : typeof token.scope === "string" ? token.scope.split(" ") : null;
+    const qualificationWrite = provider === "hubspot" ? Boolean(scopes?.includes("crm.objects.contacts.write") && scopes.includes("crm.objects.deals.write"))
+      : provider === "pipedrive" ? !scopes || scopes.includes("deals:full") : false;
+    await saveConnection(env, state.orgId, provider, token, { account, qualificationWrite }, state.userId);
     return Response.redirect(`${url.origin}/conta/?integration=connected`, 303);
   } catch { return Response.redirect(`${url.origin}/conta/?integration=error`, 303); }
 }
@@ -410,6 +414,26 @@ export async function integrationApi(request, env, url) {
   if (resource === "callback" && request.method === "GET") return callback(request, env, url, provider);
   if (resource === "connect" && request.method === "POST") return connect(request, env, url, provider);
   if (!resource && request.method === "DELETE") return disconnect(request, env, url, provider);
+  if (resource === "qualification" && !action && request.method === "POST" && ["hubspot", "pipedrive"].includes(provider)) {
+    if (!originOK(request, url) || request.headers.get("Content-Type") !== "application/json") return fail("Origem ou formato inválido.", 403);
+    const current = await session(request, env);
+    if (!current?.user?.id) return fail("Entre na sua conta.", 401);
+    let body; try { body = JSON.parse(await readBoundedText(request, 4096)); } catch { return fail("Solicitação inválida."); }
+    const orgId = String(body?.organizationId || "");
+    if (!orgId || !await membership(env, orgId, current.user.id)) return fail("Você não tem acesso a esta organização.", 403);
+    try {
+      const connection = await currentConnection(env, orgId, provider);
+      if (!connection?.metadata?.qualificationWrite) return fail("Reconecte o CRM com permissão para registrar notas.", 409);
+      const result = await exportQualification({ db: env.APP, organizationId: orgId, provider, connectionAt: connection.row.connectedAt, input: body,
+        send: async (target, init) => {
+          const latest = await currentConnection(env, orgId, provider);
+          if (latest?.row.connectedAt !== connection.row.connectedAt) return null;
+          return apiFetch(env, orgId, provider, target, init);
+        }
+      });
+      return result.error ? fail(result.error, result.status) : json({ noteId: result.noteId, replay: Boolean(result.replay) });
+    } catch { return fail("Não foi possível confirmar o envio. Confira o CRM antes de tentar novamente.", 502); }
+  }
   if (resource === "deals" && request.method === "GET" && ["hubspot", "pipedrive"].includes(provider)) {
     const current = await session(request, env); if (!current?.user?.id) return fail("Entre na sua conta.", 401);
     const orgId = url.searchParams.get("organizationId") || current.session?.activeOrganizationId;

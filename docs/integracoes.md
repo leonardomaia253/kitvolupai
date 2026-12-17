@@ -6,8 +6,8 @@ As conexões são opcionais e por organização. Somente owner/admin podem autor
 
 | Provedor | Capacidades | Permissões OAuth solicitadas |
 | --- | --- | --- |
-| HubSpot | Consultar negócios | `crm.objects.deals.read`, `crm.objects.contacts.read`, `crm.objects.companies.read` |
-| Pipedrive | Consultar negócios e contatos | `deals:read`, `contacts:read` |
+| HubSpot | Consultar negócios e registrar notas de qualificação | `crm.objects.deals.read`, `crm.objects.deals.write`, `crm.objects.contacts.read`, `crm.objects.contacts.write`, `crm.objects.companies.read` |
+| Pipedrive | Consultar negócios e registrar notas de qualificação | `deals:full`, `contacts:read` |
 | Google Calendar | Consultar disponibilidade, criar evento e opcionalmente convidar participante | `calendar.events.owned`, `calendar.events.freebusy`, `openid`, `email` |
 | Outlook Calendar | Consultar disponibilidade, criar evento e opcionalmente convidar participante | `Calendars.ReadWrite`, `User.Read`, `openid`, `profile`, `email`, `offline_access` |
 
@@ -45,6 +45,12 @@ Confirme no painel Cloudflare o domínio remetente e os registros DNS exigidos p
 
 O workflow de produção precisa do secret de repositório `CLOUDFLARE_API_TOKEN`, com acesso ao Worker e ao D1. Os segredos de integrações ficam no Cloudflare Worker. O workflow valida o código, aplica migrações e publica após push em `main`.
 
-## Conectores ainda não implementados
+## Registro de qualificação
 
-O Kit não escreve dados de volta nos CRMs, não cria leads/deals, não sincroniza agendas continuamente e não envia e-mail comercial. Importações via CSV permanecem locais; convites de calendário são criados no provedor quando o usuário escolhe enviar convite. A busca de materiais não indexa PDF/DOCX.
+Na revisão do CRM, escolha um negócio conectado e uma qualificação salva na agenda do Kit. Confira a prévia e confirme para criar uma nota no negócio. Conexões anteriores precisam ser refeitas para conceder as permissões de escrita. Configure os escopos correspondentes nos aplicativos OAuth dos provedores.
+
+O Kit registra a operação no D1 e evita reenviar uma nota confirmada. Se a resposta do provedor for inconclusiva, confira a nota no CRM antes de qualquer nova operação. A integração exige credenciais OAuth válidas e a migração `0021_crm_qualification_export.sql`.
+
+## Limites dos conectores
+
+O Kit não cria leads ou negócios no CRM, não sincroniza agendas continuamente e não envia e-mail comercial. Importações via CSV permanecem locais; convites de calendário são criados no provedor quando o usuário escolhe enviar convite. A busca de materiais extrai texto de PDF e DOCX no navegador.
