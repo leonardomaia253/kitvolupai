@@ -34,6 +34,8 @@ pnpm run test:e2e
 
 Os testes incluem verificações automatizadas de acessibilidade nas páginas públicas em desktop e mobile. Para auditar uma instalação publicada, execute `node scripts/audit-accessibility.mjs https://kit.volupai.com`. A revisão manual com teclado e leitor de tela continua necessária.
 
+Execute `pnpm audit:responsive https://kit.volupai.com` para verificar IDs duplicados e transbordamento horizontal em larguras de 320, 390, 768 e 1440 pixels. A auditoria automatizada não cobre todos os estados interativos ou leitores de tela.
+
 O catálogo usa componentes visuais inspirados em shadcn/ui. A referência das quatro seções capturadas está em `/design-system/` e não é indexada. Os fluxos comerciais mantêm seus controles e integrações próprios.
 
 Os testes de navegador compilam o Astro e iniciam um Worker local com bancos D1 temporários. As chamadas externas são simuladas quando indicado nos testes. O script `scripts/smoke-workers-ai.mjs --live` usa o serviço remoto de IA e pode gerar custos. O servidor Go em `main.go` é uma implementação local legada e não oferece a paridade de autenticação, cobrança e integrações do Worker.

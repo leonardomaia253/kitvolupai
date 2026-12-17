@@ -1,4 +1,5 @@
 function initializeToolExperience() {
+  const scrollBehavior=()=>window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth';
   const workspace = document.querySelector('.tool-workspace');
   if (!workspace) return;
   const buttons = [...workspace.querySelectorAll('.tool-nav-item')];
@@ -125,7 +126,7 @@ function initializeToolExperience() {
       next.textContent=active===steps.length-2?'Revisar informações':'Próxima etapa';
       content.classList.toggle('flow-not-ready',active!==steps.length-1);
     };
-    const moveTo=(index)=>{active=index;render();steps[active].querySelector('h2')?.focus({preventScroll:true});wrap.scrollIntoView({behavior:'smooth',block:'start'});};
+    const moveTo=(index)=>{active=index;render();steps[active].querySelector('h2')?.focus({preventScroll:true});wrap.scrollIntoView({behavior:scrollBehavior(),block:'start'});};
     prev.addEventListener('click',()=>{if(active>0)moveTo(active-1);});
     next.addEventListener('click',()=>{
       if(active>=steps.length-1)return;
@@ -142,7 +143,7 @@ function initializeToolExperience() {
     entries.forEach((item)=>{item.panel.hidden=true;});
     if(push)history.pushState({kitDirectory:true},'','/ferramentas/');
     if(moveFocus)searchInput?.focus({preventScroll:true});
-    window.scrollTo({top:0,behavior:'smooth'});
+    window.scrollTo({top:0,behavior:scrollBehavior()});
   }
   function openTool(entry,push){
     if(!entry)return;
@@ -154,7 +155,7 @@ function initializeToolExperience() {
     entries.forEach((item)=>{item.panel.hidden=item!==entry;});
     title.focus({preventScroll:true});
     if(push&&location.pathname!=='/ferramentas/'+entry.slug+'/')history.pushState({kitTool:entry.slug},'','/ferramentas/'+entry.slug+'/');
-    window.scrollTo({top:0,behavior:'smooth'});
+    window.scrollTo({top:0,behavior:scrollBehavior()});
   }
   bar.querySelector('.flow-back').addEventListener('click',(event)=>{event.preventDefault();showDirectory(true,true);});
   window.addEventListener('popstate',()=>{

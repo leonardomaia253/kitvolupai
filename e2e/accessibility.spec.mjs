@@ -27,3 +27,26 @@ test('account tabs support keyboard navigation and accessible signup', async ({ 
   await page.keyboard.press('Home');
   await expect(login).toBeFocused();
 });
+
+test('tool steps move keyboard focus and respect reduced motion', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => {
+    window.scrollRequests = [];
+    const scroll = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function(options) {
+      window.scrollRequests.push(options);
+      return scroll.call(this, options);
+    };
+  });
+  await page.goto('/ferramentas/precos-e-descontos/');
+  const panel = page.locator('.tool-panel[data-tool-id="tool-discount"]');
+  const next = panel.locator('.flow-next');
+  await expect(next).toBeVisible();
+  await panel.locator('#d-price').fill('1000');
+  await panel.locator('#d-rate').fill('10');
+  await panel.locator('#d-limit').fill('15');
+  await next.focus();
+  await page.keyboard.press('Enter');
+  await expect(panel.locator('.flow-step:not([hidden]) h2')).toBeFocused();
+  expect(await page.evaluate(() => window.scrollRequests.at(-1)?.behavior)).toBe('instant');
+});

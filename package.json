@@ -12,6 +12,8 @@
     "preview": "astro preview",
     "test": "node --test",
     "test:e2e": "pnpm run build && playwright test",
+    "audit:accessibility": "node scripts/audit-accessibility.mjs",
+    "audit:responsive": "node scripts/audit-responsive.mjs",
     "billing:webhook:register": "node scripts/register-abacatepay-webhook.mjs",
     "deploy": "pnpm run build && pnpm exec wrangler deploy",
     "cf:dev": "pnpm run build && pnpm exec wrangler dev"
