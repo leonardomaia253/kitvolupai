@@ -9,9 +9,9 @@ export default defineConfig({
     { name: 'mobile', use: { ...devices['Pixel 7'] } },
   ],
   webServer: process.env.E2E_WORKER_URL ? undefined : {
-    command: 'pnpm exec astro dev --host 127.0.0.1 --port 4321',
+    command: 'node scripts/start-e2e-worker.mjs',
     url: 'http://127.0.0.1:4321/ferramentas/',
-    reuseExistingServer: !process.env.CI,
-    timeout: 60000,
+    reuseExistingServer: false,
+    timeout: 180000,
   },
 });

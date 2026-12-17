@@ -4,7 +4,7 @@
 
 - O Astro é entregue pelo Worker `kitvolupai` no domínio `https://kit.volupai.com`. O endereço `workers.dev` permanece habilitado durante a transição.
 - O Worker usa os bancos D1 `kitvolupai-links` e `kitvolupai-app`. O segundo guarda usuários, sessões, organizações, passkeys, limites de autenticação e registros sincronizados.
-- O workflow aplica as migrações pendentes do banco do aplicativo antes do deploy do Worker.
+- O workflow aplica as migrações pendentes dos bancos do aplicativo e de links antes do deploy do Worker.
 - Better Auth oferece cadastro, login por senha, passkeys e sessões seguras. A confirmação e recuperação por e-mail dependem do binding `EMAIL` e de `ACCOUNT_EMAIL_ENABLED`.
 - Convites de organização exigem e-mail verificado para serem aceitos.
 - Os limites de login usam operações atômicas em D1, sem contador local em memória.
@@ -30,7 +30,7 @@
 - `kitvolupai-app` guarda identidade e dados comerciais. A migração do app fica em `migrations-app/`; as migrações de links ficam em `migrations/`.
 - Cada registro sincronizado tem identificador e data de atualização. Exclusões usam tombstones; alterações concorrentes são mescladas por registro e não apagam o workspace inteiro.
 - O endpoint autenticado pagina por coleção e identificador; a sincronização e a exportação percorrem todas as páginas. Marcadores de exclusão não são descartados pelo limite de página.
-- A sincronização atual cobre apenas cinco coleções. Propostas, materiais, notas e outras ferramentas que ainda dependem do armazenamento do navegador precisam de migração de dados própria antes de serem tratadas como persistentes na conta.
+- A sincronização cobre seis coleções, incluindo resultados salvos em `tool-history`. Propostas geradas e arquivos locais permanecem fora dessa sincronização. A biblioteca compartilhada tem API própria.
 - Arquivos e planilhas não são enviados automaticamente para D1 ou R2.
 
 ### Cobranças
@@ -63,8 +63,8 @@
 
 ## Pendências para lançamento SaaS completo
 
-- Configurar e validar um remetente de e-mail transacional para confirmação, recuperação de senha e convites. O domínio genérico de Worker não fornece esse remetente.
-- Validar o ciclo de cobrança AbacatePay com chave de desenvolvimento e checkout de teste, incluindo pagamento simulado, renovação, falha, cancelamento e direitos de acesso. O Worker de produção hoje está ligado à chave de produção.
+- Validar a entrega real do e-mail transacional de confirmação, recuperação de senha e convites. O binding Cloudflare está configurado para `contato@volupai.com`.
+- Validar o ciclo de cobrança AbacatePay com chave de desenvolvimento e checkout de teste, incluindo pagamento simulado, renovação, falha, cancelamento e direitos de acesso. Novos checkouts reais permanecem desabilitados por `BILLING_PRODUCTION_ENABLED=false`.
 - Verificar consumo e limites da conta Cloudflare Workers AI no volume real de uso antes de ampliar os 100 créditos mensais.
 - Migrar as demais ferramentas para armazenamento por organização, com exportação/importação explícita e auditoria.
 - Revisar os textos de privacidade e termos com assessoria jurídica e confirmar as regras tributárias, comerciais e de retenção aplicáveis à empresa.

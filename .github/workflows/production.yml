@@ -71,5 +71,7 @@ jobs:
         run: test -n "$CLOUDFLARE_API_TOKEN"
       - name: Apply application database migrations
         run: pnpm exec wrangler d1 migrations apply kitvolupai-app --remote
+      - name: Apply links database migrations
+        run: pnpm exec wrangler d1 migrations apply kitvolupai-links --remote
       - name: Deploy
         run: pnpm run deploy

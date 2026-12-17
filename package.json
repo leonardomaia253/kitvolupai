@@ -11,7 +11,7 @@
     "build": "astro build",
     "preview": "astro preview",
     "test": "node --test",
-    "test:e2e": "playwright test",
+    "test:e2e": "pnpm run build && playwright test",
     "billing:webhook:register": "node scripts/register-abacatepay-webhook.mjs",
     "deploy": "pnpm run build && pnpm exec wrangler deploy",
     "cf:dev": "pnpm run build && pnpm exec wrangler dev"
