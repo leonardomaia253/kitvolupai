@@ -32,14 +32,6 @@ function clientKey(request) {
   return request.headers.get("CF-Connecting-IP") || "unknown";
 }
 
-function seoBrowser(request) {
-  const value = request.headers.get("Cookie")?.split(";").map((part) => part.trim()).find((part) => part.startsWith("kit_seo_client="))?.slice("kit_seo_client=".length);
-  if (value && /^[A-Za-z0-9_-]{32}$/.test(value)) return { id: value, cookie: null };
-  const bytes = crypto.getRandomValues(new Uint8Array(24));
-  const id = btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-  return { id, cookie: `kit_seo_client=${id}; Path=/api/seo/; Max-Age=31536000; HttpOnly; Secure; SameSite=Lax` };
-}
-
 function allow(request, key, max, windowMs, subject = clientKey(request)) {
   const now = Date.now();
   const id = `${key}:${subject}`;
@@ -419,8 +411,7 @@ async function pagespeedApi(request, env, url) {
   const target = publicPageUrl(url.searchParams.get("url"));
   const strategy = url.searchParams.get("strategy") || "mobile";
   if (!target || !["mobile", "desktop"].includes(strategy)) return noStoreJson({ code: "invalid_input", error: "Informe uma URL pública HTTP ou HTTPS e escolha mobile ou desktop." }, 400);
-  const browser = seoBrowser(request);
-  const reply = (data, status = 200, headers = {}) => noStoreJson(data, status, { ...(browser.cookie ? { "Set-Cookie": browser.cookie } : {}), ...headers });
+  const reply = (data, status = 200, headers = {}) => noStoreJson(data, status, headers);
   const cache = caches.default;
   const cacheDigest = new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(`v2\n${target.href}\n${strategy}`)));
   const cacheId = [...cacheDigest].map((byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -437,17 +428,17 @@ async function pagespeedApi(request, env, url) {
       }
     }
   } catch { /* Billing/session lookup failure must retain the free quota. */ }
-  const browserDigest = new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(browser.id)));
-  const browserKey = [...browserDigest.slice(0, 16)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  const ipDigest = new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(clientKey(request))));
+  const ipKey = [...ipDigest.slice(0, 16)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
   const hourlyLimit = paid ? 10 : 3, dailyLimit = paid ? 30 : 10;
   let reservation;
   try {
     if (!await allowDurable(env, request, "pagespeed-ip-hour", 60, 3600000) || !await allowDurable(env, request, "pagespeed-ip-day", 300, 86400000)) {
       return reply({ code: "network_rate_limited", error: "Esta rede atingiu o limite temporário de análises. Aguarde antes de tentar novamente." }, 429, { "Retry-After": "3600" });
     }
-    reservation = await reserveSeoQuota(env.LINKS, browserKey, hourlyLimit, dailyLimit);
+    reservation = await reserveSeoQuota(env.LINKS, `ip-v1:${paid ? "pro" : "free"}:${ipKey}`, hourlyLimit, dailyLimit);
     if (!reservation) {
-      return reply({ code: "rate_limited", error: paid ? "Este navegador atingiu o limite Pro de análises. Tente novamente quando a janela liberar novas consultas." : "Este navegador atingiu o limite gratuito de 3 análises por hora e 10 por dia. O limite é individual para este navegador, mesmo em redes compartilhadas.", upgradeRequired: !paid, planUrl: "/conta/", tier: paid ? "pro" : "free", hourlyLimit, dailyLimit }, 429);
+      return reply({ code: "rate_limited", error: paid ? "Este endereço IP atingiu o limite Pro de análises. Aguarde a renovação da cota." : "Este endereço IP atingiu o limite gratuito de 3 análises por hora e 10 por dia. Pessoas na mesma rede compartilham a cota.", upgradeRequired: !paid, planUrl: "/conta/", tier: paid ? "pro" : "free", hourlyLimit, dailyLimit }, 429);
     }
   } catch {
     return reply({ code: "rate_limit_unavailable", error: "Não foi possível validar o limite de análises agora." }, 503);
@@ -473,8 +464,12 @@ async function pagespeedApi(request, env, url) {
 
   try {
     const response = await fetch(endpoint, { signal: AbortSignal.timeout(45000), redirect: "error", headers: { Accept: "application/json" } });
-    const raw = await response.text();
-    if (raw.length > 8 * 1024 * 1024) return await failed({ code: "response_too_large", error: "O relatório do Google excedeu o tamanho esperado." }, 502);
+    let raw;
+    try { raw = await readBoundedText(response, 8 * 1024 * 1024); }
+    catch (error) {
+      if (error?.code === "body_too_large") return await failed({ code: "response_too_large", error: "O relatório do Google excedeu o tamanho esperado." }, 502);
+      throw error;
+    }
     let data;
     try { data = JSON.parse(raw); } catch { return await failed({ code: "provider_unavailable", error: "O Google retornou uma resposta que não pôde ser lida." }, 502); }
     if (!response.ok || !data.lighthouseResult) {
