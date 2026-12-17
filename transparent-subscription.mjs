@@ -5,6 +5,21 @@ import { reconcileTransparentOperation } from './transparent-billing-reconcile.m
 
 export const TRANSPARENT_MONTHLY_AMOUNT=9990;
 
+// A crash before submission must not permanently occupy the one-open-subscription slot.
+// The conditional update races safely with claimTransparentSubmission, which checks
+// the subscription status in the same database write as the submission claim.
+export async function recoverAbandonedTransparentSignup(env, subscriptionId) {
+  const cutoff=new Date(Date.now()-15*60000).toISOString(), now=new Date().toISOString();
+  const result=await env.APP.prepare(`UPDATE abacate_subscription SET status='failed',updated_at=?
+    WHERE id=? AND billing_kind='transparent' AND status='creating' AND created_at<?
+    AND EXISTS (SELECT 1 FROM transparent_subscription_profile p WHERE p.subscription_id=abacate_subscription.id)
+    AND NOT EXISTS (SELECT 1 FROM transparent_billing_operation o JOIN transparent_subscription_profile p
+      ON p.subscription_id=abacate_subscription.id AND p.initial_cycle_start=o.cycle_start
+      WHERE o.organization_id=abacate_subscription.organization_id AND o.dev_mode=abacate_subscription.dev_mode
+      AND o.status IN ('submitted','unknown','approved'))`).bind(now,subscriptionId,cutoff).run();
+  return result.meta?.changes===1;
+}
+
 // The caller must authenticate an organization owner/admin and record legal acceptance.
 export async function createTransparentSubscription(env, { organizationId, userId, mode, customer, token, consent }, charge) {
   if(consent!==true || !['sandbox','production'].includes(mode) || !userId) throw new Error('billing_consent_required');

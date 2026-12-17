@@ -1,4 +1,4 @@
-import { renewTransparentSubscription, reconcileTransparentSubscription } from './transparent-subscription.mjs';
+import { renewTransparentSubscription, reconcileTransparentSubscription, recoverAbandonedTransparentSignup } from './transparent-subscription.mjs';
 
 export async function scheduleTransparentSubscriptions(env) {
   if(!env.APP || env.TRANSPARENT_BILLING_ENABLED!=='true') return {processed:0,review:0};
@@ -14,6 +14,7 @@ export async function scheduleTransparentSubscriptions(env) {
     if(!claim.meta?.changes) continue;
     stats.processed++;
     try {
+      if(await recoverAbandonedTransparentSignup(env,id)) continue;
       const reconciled=await reconcileTransparentSubscription(env,id);
       if(reconciled.status==='approved') continue;
       if(reconciled.status==='unknown') {stats.review++;continue;}

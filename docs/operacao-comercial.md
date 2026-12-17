@@ -8,6 +8,10 @@ O script `node scripts/verify-tenant-isolation.mjs` usa D1 local isolado, sessõ
 
 ## Cobrança
 
+O formulário transparente usa `ABACATEPAY_PUBLIC_KEY` e `ABACATEPAY_PUBLIC_KEY_SANDBOX` no navegador. A tokenização acontece no SDK da AbacatePay. O servidor recebe o token, valida a organização e o consentimento, e registra a operação antes de cobrar. A chave privada nunca é enviada ao navegador. `TRANSPARENT_BILLING_ENABLED` habilita o recurso em sandbox. Produção exige também `TRANSPARENT_BILLING_PRODUCTION_ENABLED=true` e autorização operacional de cobrança real. O modo global continua sendo escolhido pelo administrador.
+
+Se a tokenização retornar 403/CORS, consulte o [diagnóstico do SDK](integracoes.md). Não repita a cobrança quando o servidor já tiver recebido o token e o resultado for desconhecido. Consulte a operação e aguarde a reconciliação.
+
 O administrador Volup escolhe o modo global em `/admin/`. A mudança de modo requer a chave operacional `PLATFORM_ADMIN_TOKEN` e uma conta administrativa com e-mail confirmado.
 
 AbacatePay usa `ABACATEPAY_API_KEY`, `ABACATEPAY_WEBHOOK_SECRET` e `ABACATEPAY_PRO_PRODUCT_ID`. O sandbox usa os mesmos nomes com sufixo `_SANDBOX`.

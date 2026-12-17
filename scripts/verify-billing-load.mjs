@@ -6,7 +6,8 @@ import { BILLING_BATCH_SIZE, BILLING_CONCURRENCY, reconcileScheduled } from '../
 const count = 10000, db = new DatabaseSync(':memory:');
 db.exec(`CREATE TABLE abacate_subscription (id TEXT PRIMARY KEY,status TEXT,last_reconciled_at TEXT,
   created_at TEXT,period_end TEXT,dev_mode INTEGER,external_id TEXT,checkout_state TEXT,
-  updated_at TEXT,checkout_url TEXT,checkout_id TEXT);
+  updated_at TEXT,checkout_url TEXT,checkout_id TEXT,
+  billing_kind TEXT NOT NULL DEFAULT 'hosted' CHECK(billing_kind IN ('hosted','transparent')));
   CREATE INDEX schedule_idx ON abacate_subscription(status,last_reconciled_at,created_at)`);
 const insert = db.prepare("INSERT INTO abacate_subscription (id,status,created_at,dev_mode,external_id,checkout_state) VALUES (?,'pending',?,1,?,'ready')");
 const now = new Date().toISOString();

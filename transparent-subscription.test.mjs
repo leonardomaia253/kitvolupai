@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { readdirSync, readFileSync } from 'node:fs';
-import { createTransparentSubscription, renewTransparentSubscription, applyTransparentPeriod } from './transparent-subscription.mjs';
+import { createTransparentSubscription, renewTransparentSubscription, applyTransparentPeriod, recoverAbandonedTransparentSignup } from './transparent-subscription.mjs';
+import { claimTransparentSubmission } from './transparent-billing-ledger.mjs';
 
 function fixture() {
   const sql=new DatabaseSync(':memory:');
@@ -28,5 +29,24 @@ test('transparent subscription activates only after payment and renews once',asy
     sql.prepare("UPDATE abacate_subscription SET status='cancelled' WHERE id=?").run(sub.id);
     const op=sql.prepare('SELECT id FROM transparent_billing_operation LIMIT 1').get();
     assert.equal(await applyTransparentPeriod(env,sub.id,op.id),false);
+  } finally {sql.close();}
+});
+
+test('abandoned signups release the slot without retrying a possibly submitted payment',async()=>{
+  const {sql,env}=fixture();
+  try {
+    const sub=await createTransparentSubscription(env,{organizationId:'org',userId:'user',mode:'sandbox',consent:true,
+      customer:{name:'Maria',email:'maria@example.com',taxId:'52998224725',cellphone:'11999999999'},token:'ctok_123456789'},
+      async()=>({id:'card_123',status:'APPROVED',cardToken:'dev_card_4242'}));
+    const op=sql.prepare('SELECT id FROM transparent_billing_operation').get();
+    const old=new Date(Date.now()-20*60000).toISOString();
+    sql.prepare("UPDATE abacate_subscription SET status='creating',created_at=? WHERE id=?").run(old,sub.id);
+    assert.equal(await recoverAbandonedTransparentSignup(env,sub.id),false);
+    sql.prepare("UPDATE transparent_billing_operation SET status='unknown' WHERE id=?").run(op.id);
+    assert.equal(await recoverAbandonedTransparentSignup(env,sub.id),false);
+    sql.prepare("UPDATE transparent_billing_operation SET status='reserved' WHERE id=?").run(op.id);
+    assert.equal(await recoverAbandonedTransparentSignup(env,sub.id),true);
+    assert.equal(await claimTransparentSubmission(env.APP,op.id,sub.id),false);
+    assert.equal(sql.prepare('SELECT status FROM abacate_subscription WHERE id=?').get(sub.id).status,'failed');
   } finally {sql.close();}
 });
