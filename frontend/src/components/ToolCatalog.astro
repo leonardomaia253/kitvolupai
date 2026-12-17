@@ -1,4 +1,5 @@
 ---
+import VolupBrand from "./VolupBrand.astro";
 import catalog from "../data/catalog.json";
 import ToolRuntime from "./ToolRuntime.astro";
 import ToolIcon from "./ToolIcon.astro";
@@ -18,7 +19,7 @@ const canonical = selectedTool ? `https://kit.volupai.com/ferramentas/${selected
   {selectedTool?.id === "tool-play" && <link rel="stylesheet" href="/static/play-tool.css?v=1">}
 </head>
 <body class:list={["tools-page", { "focused-tool-page": Boolean(selectedTool) }]}>
-  <header class="topbar"><a class="brand" href="/ferramentas/" aria-label="Volup AI">Volup AI</a><nav class="top-nav"><a class="nav-active" href="/ferramentas/">Ferramentas</a><a href="/proposta/">Criar proposta</a><a href="/conta/">Minha conta</a></nav></header>
+  <header class="topbar"><VolupBrand /><nav class="top-nav"><a class="nav-active" href="/ferramentas/">Ferramentas</a><a href="/proposta/">Criar proposta</a><a href="/conta/">Minha conta</a></nav></header>
   <main class="tools-wrap">
     <div class="tools-intro"><h1>Qual tarefa você quer resolver?</h1><p>Escolha uma ferramenta para começar.</p></div>
     {selectedTool && <header class="server-tool-heading"><h1>{selectedTool.title}</h1><p>{selectedTool.description}</p></header>}
