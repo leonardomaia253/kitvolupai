@@ -1,3 +1,4 @@
+import { readValidatedDocx } from './docx-guard.js';
 const $ = (id) => document.getElementById(id);
 const operation = $('doc-operation');
 if (operation) {
@@ -405,7 +406,7 @@ if (operation) {
 
   async function makeDocxPdfText(file) {
     const mammoth = (await import('mammoth/mammoth.browser.js')).default;
-    const { value } = await mammoth.convertToHtml({ arrayBuffer: await file.arrayBuffer() });
+    const { value } = await mammoth.convertToHtml({ arrayBuffer: await readValidatedDocx(file) });
     if (value.length > 40 * 1024 * 1024) throw new Error('O documento é grande demais para preparar a impressão nesta sessão.');
     const printHtml = safeMammothHtml(value, true);
     if (!printHtml.trim()) throw new Error('Não encontrei conteúdo neste DOCX. Confira o arquivo ou salve uma nova cópia no Word.');
@@ -439,18 +440,19 @@ if (operation) {
   }
 
   async function makeDocxFormat(file, format) {
+    const arrayBuffer = await readValidatedDocx(file);
     const mammoth = (await import('mammoth/mammoth.browser.js')).default;
     if (format === 'text') {
-      const { value } = await mammoth.extractRawText({ arrayBuffer: await file.arrayBuffer() });
+      const { value } = await mammoth.extractRawText({ arrayBuffer });
       if (!value.trim()) throw new Error('Não encontrei texto neste DOCX. Confira o arquivo.');
       return { blob: new Blob(['\uFEFF', value], { type: 'text/plain;charset=utf-8' }), name: `${basename(file.name)}.txt`, pageCount: Math.max(1, value.split('\n\n').length) };
     }
     if (format === 'markdown') {
-      const { value } = await mammoth.convertToMarkdown({ arrayBuffer: await file.arrayBuffer() });
+      const { value } = await mammoth.convertToMarkdown({ arrayBuffer });
       if (!value.trim()) throw new Error('Não encontrei conteúdo para converter neste DOCX.');
       return { blob: new Blob(['\uFEFF', value], { type: 'text/markdown;charset=utf-8' }), name: `${basename(file.name)}.md`, pageCount: Math.max(1, value.split('\n\n').length) };
     }
-    const { value } = await mammoth.convertToHtml({ arrayBuffer: await file.arrayBuffer() });
+    const { value } = await mammoth.convertToHtml({ arrayBuffer });
     const content = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${htmlEscape(basename(file.name))}</title></head><body><main>${safeMammothHtml(value)}</main></body></html>`;
     return { blob: new Blob([content], { type: 'text/html;charset=utf-8' }), name: `${basename(file.name)}.html`, pageCount: 1 };
   }

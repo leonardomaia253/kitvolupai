@@ -1,0 +1,165 @@
+/* Shared, shadcn-inspired light theme for the commercial tool workspace. */
+.tools-page {
+  --ui-page: #fafafa;
+  --ui-surface: #ffffff;
+  --ui-text: #18181b;
+  --ui-muted: #52525b;
+  --ui-line: #e4e4e7;
+  --ui-primary: #195b47;
+  --ui-primary-soft: #e8f3ed;
+  --ui-hover: #f4f4f5;
+  --ui-radius: 8px;
+  background: var(--ui-page);
+  color: var(--ui-text);
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+.tools-page .topbar {
+  background: var(--ui-surface);
+  border-bottom: 1px solid var(--ui-line);
+}
+.tools-page .top-nav a { color: var(--ui-muted); font-size: 15px; font-weight: 500; }
+.tools-page .top-nav a:hover,
+.tools-page .top-nav a.nav-active { color: var(--ui-text); }
+.tools-page .brand { color: var(--ui-primary); }
+
+.tools-page .launcher-filter-select,
+.tools-page .launcher-search,
+.tools-page .gc-card,
+.tools-page .workspace-card,
+.tools-page .backup-panel {
+  border-color: var(--ui-line);
+  border-radius: var(--ui-radius);
+  background: var(--ui-surface);
+  box-shadow: none;
+}
+.tools-page .gc-card { overflow: hidden; }
+.tools-page .gc-card:hover { border-color: var(--ui-primary); }
+.tools-page .gc-card-copy { padding: 16px; gap: 6px; }
+.tools-page .gc-card-title { font-weight: 600; color: var(--ui-text); }
+.tools-page .gc-card-description { color: var(--ui-muted); }
+
+.tools-page.focused-tool-page .tool-app {
+  width: min(960px, calc(100% - 48px));
+  margin-inline: auto;
+}
+.tools-page.focused-tool-page .top-nav { display: flex; }
+.tools-page .focus-heading { padding: 24px 0; }
+.tools-page .focus-category {
+  display: none;
+}
+.tools-page .focus-heading h1 {
+  font-size: clamp(24px, 3vw, 32px);
+  font-weight: 600;
+  letter-spacing: -.025em;
+}
+.tools-page .flow-back { color: var(--ui-muted); font-size: 15px; }
+.tools-page .flow-back:hover { color: var(--ui-text); }
+
+.tools-page .focus-stage .flow-step {
+  padding: clamp(16px, 3vw, 24px);
+  border: 1px solid var(--ui-line);
+  border-radius: 12px;
+  background: var(--ui-surface);
+  box-shadow: none;
+}
+.tools-page .focus-stage .flow-step[hidden] { display: none !important; }
+.tools-page .flow-step-heading { margin: 0 0 20px; }
+.tools-page .flow-step-heading h2 { font-size: 20px; font-weight: 600; line-height: 1.35; }
+.tools-page .flow-step-heading p { color: var(--ui-muted); font-size: 14px; line-height: 1.5; }
+.tools-page .focus-stage .tool-content { gap: 16px; }
+.tools-page .focus-stage .tool-fields { gap: 20px 16px; }
+.tools-page .focus-stage :is(.tool-fields label, .flow-step > label, .crm-provider-actions > label) {
+  color: var(--ui-text);
+  font-size: 14px;
+  font-weight: 500;
+}
+.tools-page .focus-stage :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), select, textarea),
+.tools-page .launcher-filter-select,
+.tools-page .launcher-search {
+  border: 1px solid #d4d4d8;
+  border-radius: var(--ui-radius);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  box-shadow: none;
+}
+.tools-page .focus-stage :is(input, select, textarea)::placeholder { color: #71717a; opacity: 1; }
+.tools-page :is(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--ui-primary);
+  outline-offset: 3px;
+}
+.tools-page :is(h1, h2)[tabindex="-1"]:focus { outline: none; }
+.tools-page .focus-stage :is(.tool-button, .flow-next, .flow-prev),
+.tools-page .workspace-account-link {
+  border-radius: var(--ui-radius);
+  font-size: 15px;
+  font-weight: 500;
+  min-height: 44px;
+  box-shadow: none;
+}
+.tools-page .focus-stage :is(.tool-button:not(.secondary), .flow-next) {
+  background: var(--ui-primary);
+  color: #fff;
+  border-color: var(--ui-primary);
+}
+.tools-page .focus-stage :is(.tool-button.secondary, .flow-prev) {
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  border-color: #d4d4d8;
+}
+.tools-page .focus-stage :is(.tool-button.secondary, .flow-prev):hover { background: var(--ui-hover); }
+.tools-page .focus-stage :is(.tool-button, .flow-next, .flow-prev):disabled { opacity: .55; cursor: not-allowed; }
+.tools-page .focus-stage :is(.tool-result, .history-panel, .cnpj-history, .cnpj-search-form, .document-file-list) {
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius);
+  background: var(--ui-surface);
+  box-shadow: none;
+}
+.tools-page .focus-stage .flow-step :is(.cnpj-search-form, .document-file-list) {
+  border-color: var(--ui-line);
+}
+.tools-page .focus-stage .file-drop,
+.tools-page .focus-stage .document-tool .file-drop {
+  border: 1px dashed #a1a1aa;
+  border-radius: var(--ui-radius);
+  background: var(--ui-hover);
+  color: var(--ui-text);
+  min-height: 112px;
+  padding: 16px;
+  font-size: 15px;
+  font-weight: 500;
+}
+.tools-page .focus-stage .file-drop:focus-within { border-color: var(--ui-primary); }
+.tools-page .focus-stage .document-tool > .tool-help:first-child {
+  border: 0;
+  border-radius: var(--ui-radius);
+  background: var(--ui-hover);
+  color: var(--ui-muted);
+  font-size: 14px;
+}
+.tools-page .flow-controls { margin-top: 16px; padding: 12px 0; }
+.tools-page .flow-step-text { font-size: 14px; color: var(--ui-muted); }
+.tools-page .flow-progress-tracks i { border-radius: 999px; }
+.tools-page .focus-stage .data-preview th { background: var(--ui-hover); color: var(--ui-muted); }
+.tools-page .focus-stage .data-preview td { border-color: var(--ui-line); }
+.tools-page .focus-stage :is(.material-hit, .saved-row, .task-row, .opportunity-row) { border-color: var(--ui-line); }
+
+@media (max-width: 760px) {
+  .tools-page.focused-tool-page .tool-app { width: 100%; }
+  .tools-page.focused-tool-page .top-nav { display: none; }
+  .tools-page .focus-heading { padding: 16px 0 20px; }
+  .tools-page .focus-heading h1 { font-size: 26px; }
+  .tools-page .focus-stage .flow-step { padding: 16px; }
+  .tools-page .focus-stage .tool-fields { gap: 16px; }
+  .tools-page .focus-stage .flow-controls {
+    background: var(--ui-surface);
+    margin: 16px -18px 0;
+    padding: 12px 18px calc(12px + env(safe-area-inset-bottom));
+  }
+  .tools-page .focus-stage .flow-step-buttons { gap: 8px; }
+  .tools-page .flow-step-heading h2 { font-size: 18px; }
+  .tools-page .gc-card-copy { padding: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tools-page *, .tools-page *::before, .tools-page *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
+}

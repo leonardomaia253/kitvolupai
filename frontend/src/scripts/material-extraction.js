@@ -1,3 +1,4 @@
+import { readValidatedDocx } from './docx-guard.js';
 // Extract only searchable text. Original files stay unchanged for downloads.
 window.kitExtractMaterial = async function extractMaterial(file) {
   const extension = file.name.toLowerCase().split('.').pop();
@@ -6,7 +7,7 @@ window.kitExtractMaterial = async function extractMaterial(file) {
   }
   if (extension === 'docx') {
     const mammoth = (await import('mammoth/mammoth.browser.js')).default;
-    return (await mammoth.extractRawText({ arrayBuffer: await file.arrayBuffer() })).value.slice(0, 200000);
+    return (await mammoth.extractRawText({ arrayBuffer: await readValidatedDocx(file) })).value.slice(0, 200000);
   }
   if (extension === 'pdf') {
     const [pdfjs, worker] = await Promise.all([
