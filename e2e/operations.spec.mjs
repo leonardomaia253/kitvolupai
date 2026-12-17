@@ -1,5 +1,6 @@
 import { test, expect } from './fixtures.mjs';
 import { PDFDocument } from 'pdf-lib';
+import { Document, Packer, Paragraph, Table, TableRow, TableCell, HeadingLevel } from 'docx';
 
 async function openTool(page, cover) {
   await page.goto('/ferramentas/');
@@ -186,4 +187,25 @@ test('text conversion produces a Word document', async ({ page }) => {
   const downloadPromise = page.waitForEvent('download');
   await page.locator('#doc-download').click();
   expect((await downloadPromise).suggestedFilename()).toMatch(/\.docx$/i);
+});
+
+test('Word print conversion preserves headings and tables', async ({ page }) => {
+  const document = new Document({ sections: [{ children: [
+    new Paragraph({ text: 'Proposta', heading: HeadingLevel.HEADING_1 }),
+    new Table({ rows: [new TableRow({ children: [new TableCell({ children: [new Paragraph('Valor') ] })] })] }),
+  ] }] });
+  const buffer = await Packer.toBuffer(document);
+  await openTool(page, 'documents');
+  await page.locator('#doc-operation').selectOption('docx-to-pdf');
+  await page.locator('#doc-files').setInputFiles({ name: 'proposal.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer });
+  await completeSteps(page, {});
+  await page.locator('#doc-run').click();
+  await expect(page.locator('#doc-print')).toBeVisible();
+  await expect(page.locator('#doc-download')).toBeHidden();
+  const popupPromise = page.waitForEvent('popup');
+  await page.locator('#doc-print').click();
+  const popup = await popupPromise;
+  await expect(popup.locator('main h1')).toHaveText('Proposta');
+  await expect(popup.locator('main table td')).toHaveText('Valor');
+  await popup.close();
 });

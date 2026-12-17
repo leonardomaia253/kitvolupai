@@ -405,20 +405,31 @@ if (operation) {
 
   async function makeDocxPdfText(file) {
     const mammoth = (await import('mammoth/mammoth.browser.js')).default;
-    const response = await mammoth.extractRawText({ arrayBuffer: await file.arrayBuffer() });
-    const text = response.value.trim();
-    if (!text) throw new Error('Não encontrei texto neste DOCX. Confira o arquivo ou salve uma nova cópia no Word.');
-    if (text.length > 1_000_000) throw new Error('O documento tem texto demais para preparar a impressão nesta sessão.');
-    return { printText: text, printNote: 'A impressão usa o texto e os parágrafos recuperados do Word; revise quebras, imagens e formatação avançada antes de salvar.', name: `${basename(file.name)}.pdf`, blob: null };
+    const { value } = await mammoth.convertToHtml({ arrayBuffer: await file.arrayBuffer() });
+    if (value.length > 40 * 1024 * 1024) throw new Error('O documento é grande demais para preparar a impressão nesta sessão.');
+    const printHtml = safeMammothHtml(value, true);
+    if (!printHtml.trim()) throw new Error('Não encontrei conteúdo neste DOCX. Confira o arquivo ou salve uma nova cópia no Word.');
+    return { printHtml, printNote: 'A impressão preserva títulos, listas, tabelas e imagens compatíveis. Revise a paginação e a formatação antes de salvar.', name: `${basename(file.name)}.pdf`, blob: null };
   }
 
-  function safeMammothHtml(value) {
+  function safeMammothHtml(value, includeImages = false) {
     const source = new DOMParser().parseFromString(value, 'text/html');
-    const allowed = new Set(['P', 'BR', 'STRONG', 'EM', 'U', 'OL', 'UL', 'LI', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'TABLE', 'THEAD', 'TBODY', 'TR', 'TD', 'TH', 'BLOCKQUOTE', 'A']);
+    const allowed = new Set(['P', 'BR', 'STRONG', 'EM', 'U', 'OL', 'UL', 'LI', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'TABLE', 'THEAD', 'TBODY', 'TR', 'TD', 'TH', 'BLOCKQUOTE', 'A', ...(includeImages ? ['IMG'] : [])]);
     function clean(node) {
       if (node.nodeType === Node.TEXT_NODE) return document.createTextNode(node.nodeValue || '');
+      if (node.nodeType === Node.ELEMENT_NODE && ['SCRIPT', 'STYLE', 'IFRAME', 'OBJECT', 'SVG'].includes(node.tagName)) return document.createDocumentFragment();
       if (node.nodeType !== Node.ELEMENT_NODE || !allowed.has(node.tagName)) { const fragment = document.createDocumentFragment(); for (const child of node.childNodes) fragment.append(clean(child)); return fragment; }
       const element = document.createElement(node.tagName.toLowerCase());
+      if (node.tagName === 'IMG') {
+        const src = node.getAttribute('src') || '';
+        if (!/^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$/i.test(src)) return document.createDocumentFragment();
+        element.src = src; element.alt = (node.getAttribute('alt') || '').slice(0, 300);
+        return element;
+      }
+      if (['TD', 'TH'].includes(node.tagName)) for (const attribute of ['colspan', 'rowspan']) {
+        const value = Number(node.getAttribute(attribute));
+        if (Number.isInteger(value) && value > 1 && value <= 100) element.setAttribute(attribute, String(value));
+      }
       if (node.tagName === 'A') { try { const url = new URL(node.getAttribute('href') || '', location.origin); if (['https:', 'mailto:'].includes(url.protocol)) element.href = url.href; } catch {} }
       for (const child of node.childNodes) element.append(clean(child));
       return element;
@@ -522,10 +533,11 @@ if (operation) {
   function setReady(output) {
     readyOutput = output;
     downloadButton.textContent = `Baixar ${output.name}`;
+    downloadButton.hidden = !output.blob;
     downloadRow.hidden = false;
-    printButton.hidden = !output.printText;
+    printButton.hidden = !output.printText && !output.printHtml;
     result.className = 'tool-result';
-    result.textContent = output.printText
+    result.textContent = output.printText || output.printHtml
       ? `${output.printNote || 'Documento preparado para impressão.'} Abra a versão para imprimir e escolha “Salvar como PDF”.`
       : `${output.name} está pronto para baixar. O conteúdo foi processado no navegador.`;
   }
@@ -579,19 +591,24 @@ if (operation) {
   }
 
   function openPrintVersion() {
-    if (!readyOutput?.printText) return;
+    if (!readyOutput?.printText && !readyOutput?.printHtml) return;
     const printWindow = window.open('about:blank', '_blank');
     if (!printWindow) { showError('O navegador bloqueou a nova aba. Permita pop-ups para este site e tente novamente.'); return; }
     const printDocument = printWindow.document;
     printDocument.open();
-    printDocument.write('<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Documento para PDF</title><link rel="stylesheet" href="/static/document-print.css?v=1"></head><body></body></html>');
+    printDocument.write('<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Documento para PDF</title><link rel="stylesheet" href="/static/document-print.css?v=2"></head><body></body></html>');
     printDocument.close();
     const heading = printDocument.createElement('h1'); heading.textContent = readyOutput.name.replace(/\.pdf$/i, '');
-    const copy = printDocument.createElement('p'); copy.className = 'document-print-note'; copy.textContent = 'A conversão recupera texto. Revise o conteúdo e use “Imprimir ou salvar como PDF”.';
+    const copy = printDocument.createElement('p'); copy.className = 'document-print-note'; copy.textContent = 'Revise o conteúdo e use “Imprimir ou salvar como PDF”.';
     const text = printDocument.createElement('pre'); text.textContent = readyOutput.printText;
     const print = printDocument.createElement('button'); print.type = 'button'; print.textContent = 'Imprimir ou salvar como PDF';
     print.addEventListener('click', () => printWindow.print());
-    printDocument.body.append(heading, copy, print, text);
+    if (readyOutput.printHtml) {
+      const parsed = new DOMParser().parseFromString(readyOutput.printHtml, 'text/html');
+      const content = printDocument.createElement('main'); content.className = 'document-print-content';
+      for (const child of parsed.body.childNodes) content.append(printDocument.importNode(child, true));
+      printDocument.body.append(copy, print, content);
+    } else printDocument.body.append(heading, copy, print, text);
     printWindow.focus();
   }
 

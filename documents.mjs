@@ -100,9 +100,17 @@ export async function documentUsage(request, env, url) {
 
     const now = new Date().toISOString();
     const inserted = await env.APP.prepare(
-      "INSERT INTO usage_ledger (id,organization_id,user_id,feature,units,idempotency_key,created_at,dev_mode) SELECT ?,?,?, 'documents',?,?,?,? WHERE COALESCE((SELECT SUM(units) FROM usage_ledger WHERE organization_id=? AND feature='documents' AND dev_mode=? AND created_at>=?),0)+?<=?",
+      "INSERT OR IGNORE INTO usage_ledger (id,organization_id,user_id,feature,units,idempotency_key,created_at,dev_mode) SELECT ?,?,?, 'documents',?,?,?,? WHERE COALESCE((SELECT SUM(units) FROM usage_ledger WHERE organization_id=? AND feature='documents' AND dev_mode=? AND created_at>=?),0)+?<=?",
     ).bind(crypto.randomUUID(), member.id, user.id, units, ledgerKey, now, policy.devMode, member.id, policy.devMode, policy.periodStart, units, policy.limit).run();
-    if (Number(inserted?.meta?.changes || 0) !== 1) return reply({ code: "usage_limit_reached", error: policy.tier === "free" ? "Sua cota gratuita deste mês foi usada. Assine o Pro para continuar." : "A cota Pro deste ciclo foi atingida." , ...(await usage(env, member.id, policy)) }, 402);
+    if (Number(inserted?.meta?.changes || 0) !== 1) {
+      // A concurrent request may have reserved this key after the initial read.
+      const concurrent = await env.APP.prepare("SELECT units,user_id,feature FROM usage_ledger WHERE organization_id=? AND idempotency_key=?").bind(member.id, ledgerKey).first();
+      if (concurrent) {
+        if (concurrent.feature !== "documents" || concurrent.user_id !== user.id || Number(concurrent.units) !== units) return reply({ code: "idempotency_conflict", error: "Esta chave de uso já foi utilizada." }, 409);
+        return reply(await usage(env, member.id, policy));
+      }
+      return reply({ code: "usage_limit_reached", error: policy.tier === "free" ? "Sua cota gratuita deste mês foi usada. Assine o Pro para continuar." : "A cota Pro deste ciclo foi atingida.", ...(await usage(env, member.id, policy)) }, 402);
+    }
     return reply(await usage(env, member.id, policy));
   } catch (error) {
     console.error("Document quota request failed:", error?.name || "Error");

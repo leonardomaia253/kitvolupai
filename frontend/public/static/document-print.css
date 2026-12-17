@@ -6,3 +6,10 @@ h1{margin:0 0 8px;font-size:18pt}
 pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:10pt/1.55 Arial,sans-serif}
 button{margin:0 0 22px;min-height:44px;padding:0 16px;border:0;background:#28583d;color:#fff;font:600 11pt Arial,sans-serif;cursor:pointer}
 @media print{body{max-width:none;padding:0}button{display:none}.document-print-note{font-size:8pt;color:#59645d}}
+.document-print-content{overflow-wrap:anywhere}
+.document-print-content h1,.document-print-content h2,.document-print-content h3{break-after:avoid}
+.document-print-content img{max-width:100%;height:auto}
+.document-print-content table{border-collapse:collapse;width:100%}
+.document-print-content td,.document-print-content th{border:1px solid #9ca8a1;padding:5px;text-align:left}
+.document-print-content tr,.document-print-content img{break-inside:avoid}
+@media print{.document-print-note{display:none}.document-print-content a{color:inherit;text-decoration:underline}}

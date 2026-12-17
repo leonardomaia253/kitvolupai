@@ -74,6 +74,17 @@ try {
   async function call(user, path, method = "GET", body) {
     return worker.fetch(new Request(origin + path, { method, headers: { Cookie: user.cookie, Origin: origin, ...(body ? { "Content-Type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) }), env);
   }
+  const documentUse = { organizationId: b.org, idempotencyKey: crypto.randomUUID(), units: 1 };
+  const reservations = await Promise.all([
+    call(b, "/api/documents/usage", "POST", documentUse),
+    call(b, "/api/documents/usage", "POST", documentUse),
+  ]);
+  assert.deepEqual(reservations.map(response => response.status), [200, 200]);
+  assert.equal((await call(b, "/api/documents/usage", "POST", { ...documentUse, units: 2 })).status, 409);
+  assert.equal((await call(a, "/api/documents/usage", "POST", documentUse)).status, 403);
+  assert.equal((await call(b, "/api/documents/usage", "POST", { ...documentUse, idempotencyKey: crypto.randomUUID(), units: 30 })).status, 402);
+  const documentCount = await db.prepare("SELECT COUNT(*) AS n FROM usage_ledger WHERE organization_id=? AND feature='documents'").bind(b.org).first();
+  assert.equal(documentCount.n, 1);
   const oauthEnv = { ...env, GOOGLE_CLIENT_ID: "test-client", GOOGLE_CLIENT_SECRET: "test-secret", INTEGRATION_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64") };
   const connect = await worker.fetch(new Request(origin + "/api/integrations/google/connect", {
     method: "POST", headers: { Cookie: a.cookie, Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify({ organizationId: a.org }),
