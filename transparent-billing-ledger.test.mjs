@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { reserveTransparentCycle, claimTransparentSubmission, settleTransparentOperation } from './transparent-billing-ledger.mjs';
 import { submitTransparentCycle } from './transparent-billing-submit.mjs';
 import { openCardToken } from './billing-card-vault.mjs';
+import { reconcileTransparentOperation } from './transparent-billing-reconcile.mjs';
 
 function database() {
   const sqlite=new DatabaseSync(':memory:');
@@ -58,5 +59,21 @@ test('submission stores encrypted token and never charges twice after timeout or
     const timeout=async()=>{calls++; throw Error('timeout');};
     assert.equal((await submitTransparentCycle(db,next,timeout)).status,'unknown');
     assert.equal((await submitTransparentCycle(db,next,timeout)).submitted,false); assert.equal(calls,2);
+  } finally {sqlite.close();}
+});
+
+test('reconciliation verifies every page and never approves ambiguous or mismatched charges',async()=>{
+  const {sqlite,db}=database(), vaultSecret=btoa('k'.repeat(32));
+  try {
+    const op=await reserveTransparentCycle(db,cycle); await claimTransparentSubmission(db,op.id);
+    await settleTransparentOperation(db,op.id,'unknown');
+    const charge={id:'card_abc',amount:9990,currency:'BRL',devMode:true,status:'APPROVED',cardToken:'dev_card_4242',metadata:{billingReference:op.reference}};
+    const config={id:op.id,apiKey:'abc_dev_test',vaultSecret};
+    const duplicate=async url=>Response.json({success:true,data:[new URL(url).searchParams.has('after')?{...charge,id:'card_other'}:charge],pagination:new URL(url).searchParams.has('after')?{hasMore:false}:{hasMore:true,next:'cursor'}});
+    assert.equal((await reconcileTransparentOperation(db,config,duplicate)).status,'unknown');
+    assert.equal((await reconcileTransparentOperation(db,config,async()=>Response.json({success:true,data:[{...charge,amount:1}],pagination:{hasMore:false}}))).status,'unknown');
+    assert.equal((await reconcileTransparentOperation(db,config,async()=>Response.json({success:true,data:[charge],pagination:{hasMore:false}}))).status,'approved');
+    const row=sqlite.prepare('SELECT card_token_cipher FROM transparent_billing_operation WHERE id=?').get(op.id);
+    assert.equal(await openCardToken(vaultSecret,'org-a','sandbox',row.card_token_cipher),'dev_card_4242');
   } finally {sqlite.close();}
 });
