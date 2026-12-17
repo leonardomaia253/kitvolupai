@@ -295,7 +295,6 @@ async function materialAccess(request, env, url) {
   const organizationId = url.searchParams.get("organizationId") || current.session?.activeOrganizationId || "";
   const role = await membership(env, organizationId, current.user.id);
   if (!role) return { response: fail("Você não tem acesso a esta organização.", 403) };
-  if (!env.MATERIALS) return { response: fail("A biblioteca compartilhada ainda não está configurada.", 503) };
   return { user: current.user, organizationId, role };
 }
 export async function materialsApi(request, env, url) {
@@ -331,12 +330,21 @@ export async function materialsApi(request, env, url) {
     if (!["txt","md","csv"].includes(extension)) return fail("A biblioteca aceita arquivos TXT, Markdown e CSV.");
     let text; try { text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer()); } catch { return fail("O arquivo precisa estar codificado em UTF-8."); }
     if (text.includes("\u0000")) return fail("O arquivo não parece ser texto UTF-8.");
-    const id = crypto.randomUUID(), objectKey = `${organizationId}/${id}/${filename}`, now = new Date().toISOString();
+    const id = crypto.randomUUID(), objectKey = env.MATERIALS ? `${organizationId}/${id}/${filename}` : `d1:${id}`, now = new Date().toISOString();
     try {
-      await env.MATERIALS.put(objectKey, file.stream(), { httpMetadata: { contentType: "application/octet-stream" }, customMetadata: { organizationId, uploadedBy: user.id } });
-      await env.APP.prepare("INSERT INTO shared_material (id, organization_id, filename, normalized_name, object_key, content_type, search_text, uploaded_by, uploaded_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(id, organizationId, filename, normalizeIndex(filename), objectKey, file.type || "text/plain", normalizeIndex(text).slice(0, 200000), user.id, now).run();
+      const insert = env.APP.prepare("INSERT INTO shared_material (id, organization_id, filename, normalized_name, object_key, content_type, search_text, uploaded_by, uploaded_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(id, organizationId, filename, normalizeIndex(filename), objectKey, file.type || "text/plain", normalizeIndex(text).slice(0, 200000), user.id, now);
+      if (env.MATERIALS) {
+        await env.MATERIALS.put(objectKey, file.stream(), { httpMetadata: { contentType: "application/octet-stream" }, customMetadata: { organizationId, uploadedBy: user.id } });
+        await insert.run();
+      } else {
+        const content = new Uint8Array(await file.arrayBuffer()), statements = [insert];
+        for (let offset = 0; offset < content.length; offset += 262144) {
+          statements.push(env.APP.prepare("INSERT INTO shared_material_chunk (material_id, position, content) VALUES (?, ?, ?)").bind(id, offset / 262144, content.slice(offset, offset + 262144).buffer));
+        }
+        await env.APP.batch(statements);
+      }
     } catch (error) {
-      await env.MATERIALS.delete(objectKey).catch(() => {});
+      if (env.MATERIALS) await env.MATERIALS.delete(objectKey).catch(() => {});
       if (String(error?.message || "").includes("MAX_SHARED_MATERIALS_PER_ORGANIZATION")) return fail("A biblioteca desta organização atingiu o limite de 100 arquivos. Remova arquivos antigos antes de enviar mais.", 409);
       return fail("Não foi possível guardar o arquivo compartilhado.", 503);
     }
@@ -345,15 +353,27 @@ export async function materialsApi(request, env, url) {
   if (path.length === 1 && request.method === "GET") {
     const row = await env.APP.prepare("SELECT filename, object_key AS objectKey, content_type AS contentType FROM shared_material WHERE organization_id=? AND id=?").bind(organizationId, path[0]).first();
     if (!row) return fail("Arquivo não encontrado.", 404);
-    const object = await env.MATERIALS.get(row.objectKey); if (!object) return fail("O arquivo não está mais disponível no armazenamento.", 404);
-    return new Response(object.body, { headers: { "Content-Type": row.contentType || "application/octet-stream", "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(row.filename)}`, "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });
+    let body;
+    if (row.objectKey.startsWith("d1:")) {
+      const { results = [] } = await env.APP.prepare("SELECT content FROM shared_material_chunk WHERE material_id=? ORDER BY position").bind(path[0]).all();
+      if (!results.length) return fail("O arquivo não está mais disponível no armazenamento.", 404);
+      body = new Blob(results.map(({ content }) => content instanceof ArrayBuffer ? content : Uint8Array.from(content)));
+    } else {
+      if (!env.MATERIALS) return fail("O armazenamento deste arquivo está indisponível.", 503);
+      const object = await env.MATERIALS.get(row.objectKey); if (!object) return fail("O arquivo não está mais disponível no armazenamento.", 404);
+      body = object.body;
+    }
+    return new Response(body, { headers: { "Content-Type": row.contentType || "application/octet-stream", "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(row.filename)}`, "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });
   }
   if (path.length === 1 && request.method === "DELETE") {
     if (!originOK(request, url)) return fail("Origem inválida.", 403);
     const row = await env.APP.prepare("SELECT uploaded_by AS uploadedBy, object_key AS objectKey FROM shared_material WHERE organization_id=? AND id=?").bind(organizationId, path[0]).first();
     if (!row) return fail("Arquivo não encontrado.", 404);
     if (row.uploadedBy !== user.id && !["owner","admin"].includes(role.role)) return fail("Somente quem enviou o arquivo ou um administrador pode removê-lo.", 403);
-    await env.MATERIALS.delete(row.objectKey);
+    if (!row.objectKey.startsWith("d1:")) {
+      if (!env.MATERIALS) return fail("O armazenamento deste arquivo está indisponível.", 503);
+      await env.MATERIALS.delete(row.objectKey);
+    }
     await env.APP.prepare("DELETE FROM shared_material WHERE organization_id=? AND id=?").bind(organizationId, path[0]).run();
     return json({ ok: true });
   }

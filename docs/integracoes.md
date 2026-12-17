@@ -27,13 +27,13 @@ Publique a migração D1 após confirmar o backup: `pnpm exec wrangler d1 migrat
 
 A implementação aceita TXT, Markdown e CSV, limita uploads a 5 MB, exige UTF-8 estrito e indexa no máximo 200 mil caracteres por arquivo. O upload é uma ação explícita de um membro; os arquivos passam a ser compartilhados com a organização. A busca é textual, sem extração de PDFs nem embeddings.
 
-O binding R2 `MATERIALS` ainda não foi habilitado nessa conta. Cloudflare respondeu erro 10042 ao consultar buckets, instruindo ativar R2 no Dashboard. Após habilitar R2 e criar um bucket privado `kitvolupai-materials`, adicione ao `wrangler.jsonc`:
+Sem o binding R2 `MATERIALS`, os arquivos são armazenados em partes no D1, com a migração `0020_shared_material_chunks.sql`. O limite é de 5 MB por arquivo e 100 arquivos por organização. Monitore o consumo e os limites de armazenamento do D1. Para novos uploads em R2, habilite o serviço, crie um bucket privado `kitvolupai-materials` e adicione ao `wrangler.jsonc`:
 
 ```jsonc
 "r2_buckets": [{ "binding": "MATERIALS", "bucket_name": "kitvolupai-materials" }]
 ```
 
-Depois publique a migração D1 e faça deploy. Até isso ocorrer, a biblioteca retorna mensagem de configuração pendente; os arquivos locais continuam funcionando no navegador.
+Publique a migração D1 antes do Worker. Arquivos existentes no D1 continuam disponíveis após habilitar R2. A migração de arquivos antigos para R2 exige uma operação separada.
 
 ## E-mail de conta com Cloudflare
 

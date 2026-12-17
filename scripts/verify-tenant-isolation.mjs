@@ -74,6 +74,25 @@ try {
   async function call(user, path, method = "GET", body) {
     return worker.fetch(new Request(origin + path, { method, headers: { Cookie: user.cookie, Origin: origin, ...(body ? { "Content-Type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) }), env);
   }
+  const materialText = "Proposta comercial de teste\n".repeat(12000);
+  const materialForm = new FormData();
+  materialForm.set("file", new File([materialText], "proposta.txt", { type: "text/plain" }));
+  const upload = await worker.fetch(new Request(origin + `/api/materials?organizationId=${a.org}`, {
+    method: "POST", headers: { Cookie: a.cookie, Origin: origin }, body: materialForm,
+  }), env);
+  assert.equal(upload.status, 201);
+  const materialId = (await upload.json()).id;
+  const materialPath = `/api/materials/${materialId}?organizationId=${a.org}`;
+  assert.equal((await call(b, materialPath)).status, 403);
+  const download = await call(a, materialPath);
+  assert.equal(download.status, 200);
+  assert.equal(await download.text(), materialText);
+  const search = await call(a, `/api/materials?organizationId=${a.org}&q=comercial`);
+  assert.equal((await search.json()).files[0].id, materialId);
+  assert.equal((await call(b, materialPath, "DELETE")).status, 403);
+  assert.equal((await call(a, materialPath, "DELETE")).status, 200);
+  assert.equal((await call(a, materialPath)).status, 404);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM shared_material_chunk WHERE material_id=?").bind(materialId).first()).n, 0);
   const documentUse = { organizationId: b.org, idempotencyKey: crypto.randomUUID(), units: 1 };
   const reservations = await Promise.all([
     call(b, "/api/documents/usage", "POST", documentUse),
