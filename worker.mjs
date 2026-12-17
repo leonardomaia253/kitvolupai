@@ -303,7 +303,7 @@ async function playAudit(request, env, url) {
   if (!validPlayInput(input)) return noStoreJson({ error: 'Informe owner/repositório e um token GitHub válido.' }, 400);
   if (input.token) {
     const current = env.APP && env.AUTH_SECRET ? await currentSession(createAuth(env, request), request, env) : null;
-    if (!current?.user?.id) return noStoreJson({ error: 'Entre na conta para analisar um repositório privado.' }, 401);
+    if (!current?.user?.id) return noStoreJson({ error: 'Entre na conta do Kit para usar um token GitHub.' }, 401);
   }
   if (!await allowDurable(env, request, 'play-scan', 30, 3600000)) return noStoreJson({ error: 'Limite de análises por hora atingido.' }, 429);
   const quotaRequest = new Request(url.origin + '/api/tools/usage', { method: 'POST', headers: request.headers,
@@ -315,7 +315,7 @@ async function playAudit(request, env, url) {
     return noStoreJson({ ...report, quota: await quota.json() });
   } catch (error) {
     const messages = { invalid_input: 'Informe owner/repositório e um token GitHub válido.', github_rate_limited: 'GitHub limitou as consultas. Tente mais tarde.', github_access_denied: 'Repositório indisponível ou sem permissão de leitura.' };
-    return noStoreJson({ error: messages[error.message] || 'Não foi possível concluir a leitura do repositório.' }, error.message === 'invalid_input' ? 400 : 502);
+    return noStoreJson({ error: messages[error.message] || 'Não foi possível concluir a leitura do repositório.' }, error.message === 'invalid_input' ? 400 : error.message === 'github_rate_limited' ? 429 : 502);
   }
 }
 

@@ -5,9 +5,9 @@
     <form id="play-scan-form">
       <div class="tool-fields">
         <label class="wide">Repositório GitHub<input id="play-repo" required maxlength="140" placeholder="organização/aplicativo" autocomplete="off"></label>
-        <label class="wide">Token de leitura · repositório privado<input id="play-token" type="password" maxlength="256" autocomplete="off" placeholder="Token fine-grained com Contents: Read"></label>
+        <label class="wide">Token de leitura GitHub · opcional<input id="play-token" type="password" maxlength="256" autocomplete="off" placeholder="Token fine-grained com Contents: Read"></label>
       </div>
-      <p class="tool-help">Para repositórios privados, entre na conta do Kit e use um token restrito ao repositório, com leitura de conteúdo. O token é enviado ao Worker e usado apenas nesta consulta.</p>
+      <p class="tool-help">Para repositórios privados ou quando o GitHub limitar consultas públicas, entre na conta do Kit e use um token fine-grained restrito ao repositório, com Contents: Read. O token é usado apenas nesta consulta.</p>
       <button class="tool-button" id="play-scan" type="submit">Analisar repositório</button>
       <p id="play-status" role="status" aria-live="polite">Free 3 análises por mês · Pro 30 por ciclo.</p>
     </form>
