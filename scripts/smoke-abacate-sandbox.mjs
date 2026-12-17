@@ -11,12 +11,33 @@ const key = process.env.ABACATEPAY_API_KEY_SANDBOX;
 if (!key?.startsWith("abc_dev_")) throw new Error("Informe uma chave exclusivamente sandbox.");
 const root = await mkdtemp(join(tmpdir(), "kit-abacate-smoke-"));
 let proxy;
+let database;
+async function cleanupOwnCheckout() {
+  if (!database) return;
+  const row = await database.prepare("SELECT checkout_id,external_id FROM abacate_subscription WHERE organization_id='smoke-org' AND dev_mode=1").first();
+  if (!row?.checkout_id) return;
+  const base = "https://api.abacatepay.com/v2/subscriptions/checkouts";
+  const headers = { Authorization: "Bearer " + key };
+  const lookup = await fetch(base + "/get?" + new URLSearchParams({ id: row.checkout_id }), { headers, signal: AbortSignal.timeout(15000) });
+  const body = await lookup.json();
+  const checkout = body.data;
+  if (!lookup.ok || !body.success || checkout?.id !== row.checkout_id || checkout?.externalId !== row.external_id || checkout?.devMode !== true) throw new Error("Sandbox checkout ownership could not be confirmed for cleanup.");
+  if (checkout.status !== "PENDING") {
+    console.log("Checkout is no longer pending; cleanup skipped.");
+    return;
+  }
+  const removed = await fetch(base + "/delete?" + new URLSearchParams({ id: row.checkout_id }), { method: "POST", headers, signal: AbortSignal.timeout(15000) });
+  const result = await removed.json();
+  assert.ok(removed.ok && result.success, "Sandbox checkout cleanup failed.");
+  console.log("Pending sandbox checkout created by this run removed.");
+}
 try {
   execFileSync(process.execPath, ["node_modules/wrangler/bin/wrangler.js", "d1", "migrations", "apply", "kitvolupai-app", "--local", "--persist-to", root], { stdio: "pipe", env: { ...process.env, CI: "true" } });
   proxy = await getPlatformProxy({ configPath: resolve("wrangler.jsonc"), persist: { path: join(root, "v3") }, remoteBindings: false, envFiles: [] });
   const env = { ...proxy.env, AUTH_SECRET: "local-sandbox-smoke-secret-32-characters", ACCOUNT_EMAIL_ENABLED: "false",
     ABACATEPAY_API_KEY_SANDBOX: key, ABACATEPAY_WEBHOOK_SECRET_SANDBOX: "local-smoke-webhook-secret",
     ABACATEPAY_PRO_PRODUCT_ID_SANDBOX: "prod_cgxu2UE3424S3AzfkjHpRtCu" };
+  database = env.APP;
   const auth = createAuth(env);
   const signup = await auth.api.signUpEmail({ body: { name: "Sandbox smoke", email: "sandbox-smoke@example.test", password: "local-smoke-password-123" }, asResponse: true });
   assert.equal(signup.status, 200);
@@ -61,6 +82,10 @@ try {
   }
   console.log("Sandbox real: checkout criado pelo Worker; repetição reutilizou o mesmo checkout; D1 contém um registro.");
 } finally {
+  if (process.argv.includes("--cleanup")) {
+    try { await cleanupOwnCheckout(); }
+    catch (error) { console.error(error.message); process.exitCode = 1; }
+  }
   if (proxy) await proxy.dispose();
   if (dirname(resolve(root)) === resolve(tmpdir())) await rm(root, { recursive: true, force: true });
 }

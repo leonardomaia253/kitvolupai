@@ -36,3 +36,7 @@ Execute `pnpm test` e o script de isolamento antes de publicar. No ambiente de t
 Com `--wait`, `node scripts/smoke-abacate-sandbox.mjs` mostra o link e aguarda ate dez minutos pela confirmacao. Apos conciliar no D1 local, solicita o cancelamento da assinatura de teste. Sem confirmacao, termina com erro.
 
 Em 16/12/2026, a simulacao retornou erro nos checkouts `bill_BD1tMcja63YzQsH1a5gRy2ta` e `bill_cjcy46peMexDLDrmMSBXBYL0`. A API confirmou `PENDING` e `devMode=true`. O segundo usou cliente sandbox pre-cadastrado. A confirmacao e a conciliacao seguem sem validacao ponta a ponta. Use os identificadores para investigar com o suporte da AbacatePay.
+
+Em 17/12/2026, um novo checkout sandbox foi criado pela API e reutilizado na repetição. A simulação hospedada falhou com os dados fictícios fornecidos pelo próprio checkout. O teste não confirmou pagamento em dez minutos. O checkout pendente desta execução foi removido após verificar ambiente e referência. A causa da recusa permanece sem confirmação do provedor.
+
+Use `node scripts/smoke-abacate-sandbox.mjs --wait --cleanup` com a chave sandbox no ambiente para aguardar a confirmação e remover somente o checkout pendente criado pelo teste. A permissão `SUBSCRIPTION:DELETE` é necessária para a limpeza. Uma assinatura já paga exige cancelamento pelo fluxo de teste.
