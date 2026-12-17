@@ -30,6 +30,12 @@
         <label>Todos os dados são criptografados em trânsito?<select id="play-encryption"><option value="">Selecione</option><option value="yes">Sim</option><option value="no">Não</option></select></label>
         <label>Usuários podem solicitar exclusão?<select id="play-delete"><option value="">Selecione</option><option value="yes">Sim</option><option value="no">Não</option></select></label>
       </div>
+      <div class="tool-fields">
+        <label class="wide">Modelo CSV do Play Console · opcional<input id="play-template-file" type="file" accept=".csv,text/csv"></label>
+      </div>
+      <p class="tool-help">Use o CSV em branco exportado do Play Console para preservar a versão do seu modelo. O arquivo é processado neste navegador.</p>
+      <button class="tool-button secondary" id="play-template-reset" type="button" hidden>Usar modelo incluído</button>
+      <p id="play-template-status" role="status">Modelo incluído.</p>
       <div id="play-data-review" hidden><h3>Tipos de dados e finalidades</h3><p>Selecione todos os tipos aplicáveis e informe como são tratados.</p><div id="play-types"></div></div>
       <label class="account-legal-check"><input id="play-confirm" type="checkbox" required><span>Revisei as práticas reais, incluindo backend e terceiros, e quero gerar os rascunhos.</span></label>
       <button class="tool-button" type="submit">Gerar materiais revisáveis</button>

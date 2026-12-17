@@ -18,6 +18,21 @@ test('Google Play continues the same commit before opening review', async ({page
   expect(requests[1].cursor).toBe('signed.cursor');
 });
 
+test('Google Play accepts a local template and rejects incompatible CSV', async ({page})=>{
+  await page.route('**/api/play/audit',route=>route.fulfill({json:{repository:'example/app',commit:'a'.repeat(40),scanned:1,failed:0,findings:[]}}));
+  await page.goto('/ferramentas/google-play/');
+  await page.locator('#play-repo').fill('example/app');
+  await page.locator('#play-scan').click();
+  await expect(page.locator('#play-review')).toBeVisible();
+  const template=await readFile('frontend/public/static/play-data-safety-template.csv','utf8');
+  await page.locator('#play-template-file').setInputFiles({name:'modelo.csv',mimeType:'text/csv',buffer:Buffer.from(template)});
+  await expect(page.locator('#play-template-status')).toContainText('Modelo enviado carregado');
+  await page.locator('#play-template-file').setInputFiles({name:'invalido.csv',mimeType:'text/csv',buffer:Buffer.from('a,b,c')});
+  await expect(page.locator('#play-template-status')).toContainText('incompatível');
+  await page.locator('#play-template-reset').click();
+  await expect(page.locator('#play-template-status')).toContainText('Modelo incluído');
+});
+
 test('Google Play review generates tailored policy, official CSV and checklist', async ({page})=>{
   await page.route('**/api/play/audit',route=>route.fulfill({json:{
     repository:'example/app',commit:'a'.repeat(40),scanned:2,failed:0,coverageLimited:false,

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { inspectPlayFile, selectPlayFiles, scanPlayRepository, validPlayInput } from './play-audit.mjs';
-import { parseCsv, writeCsv, fillPlayCsv } from './frontend/public/static/play-csv.js';
+import { parseCsv, writeCsv, fillPlayCsv, validatePlayTemplate } from './frontend/public/static/play-csv.js';
 import { signPlayCursor, readPlayCursor } from './play-cursor.mjs';
 
 test('detecta sinais com linhas e alvo Android sem expor conteúdo', () => {
@@ -39,6 +39,16 @@ test('CSV oficial preserva estrutura, remove respostas de exemplo e preenche esc
   assert.equal(result.find(r=>r[0]==='PSL_DATA_TYPES_PERSONAL' && r[1]==='PSL_EMAIL')[2],'TRUE');
   assert.equal(result.find(r=>r[0]==='PSL_DATA_TYPES_PERSONAL' && r[1]==='PSL_NAME')[2],'');
   assert.deepEqual(parseCsv(writeCsv([['a,b','linha\n"citada"']])),[['a,b','linha\n"citada"']]);
+});
+test('valida modelos enviados e preserva metadados do arquivo',()=>{
+  const template=readFileSync('frontend/public/static/play-data-safety-template.csv','utf8');
+  const rows=validatePlayTemplate(template);
+  rows[1][4]='Rótulo atualizado';
+  const custom=writeCsv(rows);
+  assert.equal(parseCsv(fillPlayCsv(custom,{}))[1][4],'Rótulo atualizado');
+  assert.throws(()=>validatePlayTemplate('a,b,c\n'),/incompatível/);
+  assert.throws(()=>validatePlayTemplate(writeCsv([...rows,rows[1]])),/duplicadas/);
+  assert.throws(()=>validatePlayTemplate(writeCsv(rows.filter((_,i)=>i!==1))),/essenciais/);
 });
 test('repositório público lê arquivos fixados sem enviar token ao host raw',async()=>{
   const sha='b'.repeat(40), calls=[];

@@ -1,4 +1,4 @@
-import { parseCsv, fillPlayCsv } from './play-csv.js';
+import { validatePlayTemplate, fillPlayCsv } from './play-csv.js?v=2';
 
 const el = id => document.getElementById('play-' + id);
 if (el('scan-form') && location.pathname.replace(/\/$/,'').endsWith('/google-play')) initialize();
@@ -97,9 +97,34 @@ function initialize() {
     refreshTypes();
   }
   el('collect').addEventListener('change',()=>el('types').querySelectorAll('.play-type').forEach(b=>b.updatePlay?.()));
+  let bundled='', templateVersion=0;
+  function useTemplate(t) {
+    const rows=validatePlayTemplate(t);
+    template=t; types=rows.filter(r=>r[0].startsWith('PSL_DATA_TYPES_') && r[1]).map(r=>[r[0],r[1],names[r[1].slice(4)] || r[4].split('\n').at(-1)]);
+    invalidate(); renderTypes(); el('confirm').checked=false;
+  }
   const loaded=fetch('/static/play-data-safety-template.csv').then(r=>{if(!r.ok) throw new Error(); return r.text();}).then(t=>{
-    template=t; types=parseCsv(t).filter(r=>r[0]?.startsWith('PSL_DATA_TYPES_') && r[1]).map(r=>[r[0],r[1],names[r[1].slice(4)] || r[4].split('\n').at(-1)]); renderTypes();
-  }).catch(()=>status('status','Não foi possível carregar o modelo oficial. Atualize a página.'));
+    validatePlayTemplate(t); bundled=t; if(!templateVersion) useTemplate(t);
+  }).catch(()=>status('template-status','Modelo incluído indisponível. Envie o CSV do Play Console.'));
+  el('template-file').addEventListener('change',async()=>{
+    const file=el('template-file').files[0]; if(!file) return;
+    const version=++templateVersion;
+    try {
+      if(file.size>2*1024*1024) throw new Error('O CSV deve ter até 2 MB.');
+      const t=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());
+      if(version!==templateVersion) return;
+      useTemplate(t); status('template-status','Modelo enviado carregado. Respostas anteriores foram descartadas.');
+      el('template-reset').hidden=!bundled;
+    } catch(error) {
+      if(version!==templateVersion) return;
+      el('template-file').value=''; status('template-status',error.message || 'CSV inválido.');
+    }
+  });
+  el('template-reset').addEventListener('click',()=>{
+    if(!bundled) return;
+    ++templateVersion; useTemplate(bundled); el('template-file').value=''; el('template-reset').hidden=true;
+    status('template-status','Modelo incluído. Respostas anteriores foram descartadas.');
+  });
   el('scan-form').addEventListener('submit',async event=>{
     event.preventDefault(); const button=el('scan'); button.disabled=true; invalidate(); el('review').hidden=true; el('findings').hidden=true;
     status('status','Lendo arquivos do repositório…');
