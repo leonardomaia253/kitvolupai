@@ -5,6 +5,38 @@ const sendButton = document.getElementById("workspace-send");
 if (status && loadButton && sendButton) {
   let organizationId = null;
   const queues = new Map();
+  const outboxKey = (orgId,key) => `kit:org:${orgId}:sync-outbox:${key}`;
+  const readOutbox = (orgId,key) => {
+    try {
+      const value=JSON.parse(localStorage.getItem(outboxKey(orgId,key)) || '{}');
+      return {changes:Array.isArray(value.changes)?value.changes:[],deletedIds:Array.isArray(value.deletedIds)?value.deletedIds:[]};
+    } catch { return {changes:[],deletedIds:[]}; }
+  };
+  const saveOutbox = (orgId,key,diff) => {
+    const current=readOutbox(orgId,key), records=new Map();
+    for(const kind of ['changes','deletedIds']) for(const item of current[kind]) records.set(item.id,{kind,item});
+    for(const kind of ['changes','deletedIds']) for(const item of diff[kind] || []) {
+      const prior=records.get(item.id);
+      if(!prior || Date.parse(item.updatedAt)>=Date.parse(prior.item.updatedAt)) records.set(item.id,{kind,item});
+    }
+    const next={changes:[],deletedIds:[]};
+    for(const {kind,item} of records.values()) next[kind].push(item);
+    localStorage.setItem(outboxKey(orgId,key),JSON.stringify(next));
+  };
+  function syncNotice(message, retry=false) {
+    let notice=document.getElementById('workspace-sync-notice');
+    if(!notice) {
+      notice=document.createElement('div'); notice.id='workspace-sync-notice'; notice.setAttribute('role','status');
+      (document.querySelector('.server-tool-heading') || document.querySelector('.tools-wrap') || status).after(notice);
+    }
+    notice.replaceChildren(document.createTextNode(message));
+    if(retry) {
+      const button=document.createElement('button'); button.type='button'; button.className='tool-button secondary'; button.textContent='Tentar sincronizar';
+      button.addEventListener('click',()=>{button.disabled=true; void flushOutbox().finally(()=>{button.disabled=false;});});
+      notice.append(document.createTextNode(' '),button);
+    }
+    notice.hidden=!message;
+  }
   const syncKey = (orgId) => `kit:sync:v2:${orgId}`;
   const cacheKey = (orgId) => `kit:cache-ready:v2:${orgId}`;
   const dataKey = (key, orgId = organizationId) => orgId ? `kit:org:${orgId}:${key}` : `kit:${key}`;
@@ -86,23 +118,47 @@ if (status && loadButton && sendButton) {
       }
       if (!hasRows) batch = Object.fromEntries(Object.keys(stores).map((key) => [key, { changes: [], deletedIds: [] }]));
       await flush();
-    } catch (error) {
-      const backupStatus = document.getElementById("backup-status");
-      if (backupStatus) backupStatus.textContent = `${error.message || "A sincronização falhou."} Seus dados continuam neste navegador; mantenha um backup.`;
-      throw error;
-    }
+    } catch (error) { throw error; }
   }
-  const postChanges = async (key, diff) => {
-    try { await postStores({ [key]: { changes: diff.changes || [], deletedIds: diff.deletedIds || [] } }); }
-    catch { /* postStores reports the failure beside the backup controls. */ }
-  };
+  function drainKey(orgId,key) {
+    const queueKey=orgId+':'+key, previous=queues.get(queueKey) || Promise.resolve();
+    const next=previous.catch(()=>{}).then(async()=>{
+      if(orgId!==organizationId) return false;
+      const snapshot=readOutbox(orgId,key);
+      if(!snapshot.changes.length && !snapshot.deletedIds.length) return true;
+      try {
+        await postStores({[key]:snapshot},true);
+        const current=readOutbox(orgId,key);
+        for(const kind of ['changes','deletedIds']) {
+          const sent=new Set(snapshot[kind].map(item=>JSON.stringify(item)));
+          current[kind]=current[kind].filter(item=>!sent.has(JSON.stringify(item)));
+        }
+        if(current.changes.length || current.deletedIds.length) localStorage.setItem(outboxKey(orgId,key),JSON.stringify(current));
+        else localStorage.removeItem(outboxKey(orgId,key));
+        return true;
+      } catch {return false;}
+    });
+    queues.set(queueKey,next);
+    return next;
+  }
+  async function flushOutbox() {
+    if(!organizationId) return false;
+    const results=await Promise.all(collections.map(key=>drainKey(organizationId,key)));
+    const ok=results.every(Boolean);
+    syncNotice(ok?'':'Há alterações aguardando sincronização. Elas permanecem neste navegador.',!ok);
+    return ok;
+  }
   window.kitSyncSuspended = false;
   window.kitSyncStore = (key, diff) => {
     if (!collections.includes(key) || !organizationId || sessionStorage.getItem(syncKey(organizationId)) !== "2") return;
-    const previous = queues.get(key) || Promise.resolve();
-    const next = previous.catch(() => {}).then(() => postChanges(key, diff));
-    queues.set(key, next);
+    try {saveOutbox(organizationId,key,diff);}
+    catch {syncNotice('Não foi possível guardar a fila de sincronização. Exporte um backup antes de sair.');return;}
+    void drainKey(organizationId,key).then(ok=>{
+      if(!ok) syncNotice('Há alterações aguardando sincronização. Elas permanecem neste navegador.',true);
+    });
   };
+  window.addEventListener('online',()=>{if(membershipVerifiedForOutbox()) void flushOutbox();});
+  function membershipVerifiedForOutbox() {return Boolean(organizationId && window.kitWorkspaceVerified);}
 
   function mergeRemote(remote) {
     let changed = false;
@@ -154,7 +210,10 @@ if (status && loadButton && sendButton) {
     const { changed, pending } = mergeRemote(remote);
     window.kitSyncSuspended = false;
     sessionStorage.setItem(syncKey(organizationId), "2");
-    if (Object.keys(pending).length) await postStores(pending);
+    if (Object.keys(pending).length) {
+      for (const [key, diff] of Object.entries(pending)) saveOutbox(organizationId, key, diff);
+      if (!await flushOutbox()) throw new Error('Há alterações aguardando sincronização.');
+    }
     const marker = cacheKey(organizationId);
     if (changed && !sessionStorage.getItem(marker)) { sessionStorage.setItem(marker, "1"); location.reload(); }
     status.textContent = "Dados desta organização sincronizados neste navegador.";
@@ -177,10 +236,12 @@ if (status && loadButton && sendButton) {
   }
 
   async function loadOrganization() {
-    if (!confirm("Os dados locais deste navegador serão substituídos pelos dados compartilhados da organização. Baixe um backup antes se quiser guardá-los.")) return;
+    if (!confirm("Os dados locais e alterações ainda não sincronizadas serão substituídos pelos dados da organização. Baixe um backup antes se quiser guardá-los.")) return;
+    await Promise.all([...queues.values()]);
     const remote = await fetchOrganizationData();
     window.kitSyncSuspended = true;
     for (const key of collections) {
+      localStorage.removeItem(outboxKey(organizationId,key));
       const rows = [], tombstones = {};
       for (const row of remote.stores[key] || []) { if (row.deleted) tombstones[row.id] = row.updatedAt; else rows.push({ ...row.record, updatedAt: row.updatedAt }); }
       setState(key, rows, tombstones);
@@ -240,7 +301,9 @@ if (status && loadButton && sendButton) {
       }
       sessionStorage.setItem("kit:active-organization", organizationId);
       membershipVerified = true;
+      window.kitWorkspaceVerified=true;
       document.documentElement.classList.remove("workspace-auth-pending");
+      await flushOutbox();
       const result = await fetchOrganizationData();
       const remote = result;
       const syncedHere = sessionStorage.getItem(syncKey(organizationId)) === "2";
