@@ -1,10 +1,11 @@
+---
+const { slug } = Astro.props;
+---
 <script src="/static/tools.js?v=25" defer></script>
 <script src="/static/tool-experience.js?v=30" defer></script>
 <script src="/static/tool-quotas.js?v=6" defer></script>
 <script>import "../scripts/account-sync.js";</script>
-<script>import "../scripts/document-tools.js";</script>
-<script>import "../scripts/material-extraction.js";</script>
-<script>import "../scripts/seo-analysis.js";</script>
-<script src="/static/duns.js?v=2" defer></script>
-<script src="/static/crm-qualification.js?v=1" defer></script>
-<script is:inline type="module" src="/static/play-tool.js?v=4"></script>
+<script>import "../scripts/tool-route-loader.js";</script>
+{slug === 'duns' && <script is:inline src="/static/duns.js?v=2" defer></script>}
+{slug === 'pipeline-crm' && <script is:inline src="/static/crm-qualification.js?v=1" defer></script>}
+{slug === 'google-play' && <script is:inline type="module" src="/static/play-tool.js?v=4"></script>}

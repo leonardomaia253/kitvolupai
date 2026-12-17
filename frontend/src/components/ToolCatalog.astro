@@ -18,7 +18,7 @@ const canonical = selectedTool ? `https://kit.volupai.com/ferramentas/${selected
   <link rel="stylesheet" href="/static/shadcn-foundation.css?v=3">
   {selectedTool?.id === "tool-play" && <link rel="stylesheet" href="/static/play-tool.css?v=1">}
 </head>
-<body class:list={["tools-page", { "focused-tool-page": Boolean(selectedTool) }]}>
+<body class:list={["tools-page", { "focused-tool-page": Boolean(selectedTool) }]} data-tool-slug={selectedTool?.slug}>
   <header class="topbar"><VolupBrand /><nav class="top-nav"><a class="nav-active" href="/ferramentas/">Ferramentas</a><a href="/proposta/">Criar proposta</a><a href="/conta/">Minha conta</a></nav></header>
   <main class="tools-wrap">
     <div class="tools-intro"><h1>Qual tarefa você quer resolver?</h1><p>Escolha uma ferramenta para começar.</p></div>
@@ -76,5 +76,5 @@ const canonical = selectedTool ? `https://kit.volupai.com/ferramentas/${selected
       <details class="backup-panel"><summary>Backup de dados</summary><p>Exporte uma cópia ou restaure um arquivo salvo.</p><div class="backup-actions"><button class="backup-action" id="backup-export">Exportar backup</button><label class="backup-action backup-import">Importar backup<input id="backup-file" type="file" accept="application/json,.json"></label></div></details>
       <p class="backup-status" id="backup-status" role="status" aria-live="polite"></p>
     </footer></Fragment>}
-    </main>{selectedTool ? <ToolRuntime /> : <script is:inline src="/static/catalog-filter.js?v=1" defer></script>}
+    </main>{selectedTool ? <ToolRuntime slug={selectedTool.slug} /> : <script is:inline src="/static/catalog-filter.js?v=1" defer></script>}
 </body></html>
