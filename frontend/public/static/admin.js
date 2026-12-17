@@ -26,6 +26,15 @@ const status = document.getElementById("admin-status");
           ["Novos pagamentos reais", data.productionCheckoutEnabled ? "Habilitados" : "Desabilitados"],
           ...(data.integrations || []).map(item => [item.name, item.configured ? "Configurado" : "Pendente"]),
         ];
+        const scheduler = data.schedulerHealth;
+        if (!scheduler?.completed_at) rows.push(['Reconciliação agendada', 'Aguardando execução']);
+        else {
+          const completed = Date.parse(scheduler.completed_at);
+          const stale = !Number.isFinite(completed) || Date.now() - completed > 5 * 60000;
+          const date = new Date(scheduler.completed_at).toLocaleString('pt-BR');
+          rows.push(['Reconciliação agendada', `${stale ? 'Atrasada' : 'Executada'} · ${date}`]);
+          rows.push(['Último lote', `${scheduler.processed} processados · ${scheduler.review_required} para revisão`]);
+        }
         for (const mode of ['sandbox', 'production']) {
           const health = data.providerHealth?.[mode], label = mode === 'sandbox' ? 'sandbox' : 'produção';
           if (!health?.checkedAt) { rows.push([`Verificação ${label}`, 'Aguardando verificação']); continue; }

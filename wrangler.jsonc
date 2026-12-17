@@ -7,7 +7,7 @@
   "compatibility_date": "2026-12-12",
   "compatibility_flags": ["nodejs_compat", "fetch_redirect_error"],
   "assets": { "directory": "./frontend/dist", "binding": "ASSETS", "run_worker_first": true },
-  "triggers": { "crons": ["*/15 * * * *"] },
+  "triggers": { "crons": ["* * * * *"] },
   "observability": {
     "enabled": true,
     "redact_query_string": true,

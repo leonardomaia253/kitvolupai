@@ -15,7 +15,7 @@ AbacatePay usa `ABACATEPAY_API_KEY`, `ABACATEPAY_WEBHOOK_SECRET` e `ABACATEPAY_P
 A operacao atual usa exclusivamente AbacatePay. As rotas Stripe estao desativadas e os registros historicos sao preservados.
 
 
-O endpoint AbacatePay é `/api/webhooks/abacatepay`. O segredo configurado no provedor precisa corresponder ao ambiente. A reconciliação periódica roda a cada 15 minutos, além dos webhooks e da consulta na conta. Verifique os logs do Worker para operações sem confirmação.
+O endpoint AbacatePay é `/api/webhooks/abacatepay`. O segredo configurado no provedor precisa corresponder ao ambiente. A reconciliação de assinaturas roda a cada minuto, em lotes de até 12 e com até 3 operações simultâneas por execução. Assinaturas estáveis são revisadas a cada 24 horas; perto da renovação, pendentes e em atraso são revisadas após 10 minutos. Estornos e diagnóstico do provedor são revisados a cada 15 minutos. Webhooks e consultas na conta continuam ativos. Verifique os logs do Worker para operações sem confirmação.
 
 Novos checkouts reais ficam bloqueados por `BILLING_PRODUCTION_ENABLED=false`. Só altere após validar a AbacatePay em sandbox, incluindo renovação, falha, cancelamento, webhook duplicado e estorno. A troca de modo global não libera cobrança real por si só.
 
@@ -42,3 +42,9 @@ Em 16/12/2026, a simulacao retornou erro nos checkouts `bill_BD1tMcja63YzQsH1a5g
 Em 17/12/2026, um novo checkout sandbox foi criado pela API e reutilizado na repetição. A simulação hospedada falhou com os dados fictícios fornecidos pelo próprio checkout. O teste não confirmou pagamento em dez minutos. O checkout pendente desta execução foi removido após verificar ambiente e referência. A causa da recusa permanece sem confirmação do provedor.
 
 Use `node scripts/smoke-abacate-sandbox.mjs --wait --cleanup` com a chave sandbox no ambiente para aguardar a confirmação e remover somente o checkout pendente criado pelo teste. A permissão `SUBSCRIPTION:DELETE` é necessária para a limpeza. Uma assinatura já paga exige cancelamento pelo fluxo de teste.
+
+## Capacidade da reconciliação
+
+O agendamento processa até 12 registros por minuto, com até 3 operações simultâneas por execução. Até 4 vagas são reservadas inicialmente para registros urgentes. Vagas livres são redistribuídas. O painel mostra a última execução concluída e os registros que exigiram revisão.
+
+Execute `node scripts/verify-billing-load.mjs` para percorrer 10.000 checkouts sintéticos com SQLite e respostas simuladas. O ensaio verifica unicidade e concorrência. Ele não mede latência, limites ou disponibilidade da AbacatePay e do D1.

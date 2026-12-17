@@ -39,6 +39,7 @@ export async function platformBillingMode(request, env, url) {
       let result = {}; try { result = JSON.parse(row.result || '{}'); } catch { /* unavailable */ }
       return [row.mode, { checkedAt: row.checked_at, product: result.product, webhook: result.webhook }];
     }));
+    const schedulerHealth = await env.APP.prepare("SELECT scheduled_at,completed_at,processed,review_required FROM billing_scheduler_health WHERE id='billing'").first();
     return response({
       mode,
       configured: configured(mode),
@@ -47,6 +48,7 @@ export async function platformBillingMode(request, env, url) {
       productionCheckoutEnabled: env.BILLING_PRODUCTION_ENABLED === "true",
       integrations: integrationReadiness(env),
       providerHealth,
+      schedulerHealth,
     });
   }
   if (request.method !== "POST") return response({ error: "Método não permitido." }, 405);

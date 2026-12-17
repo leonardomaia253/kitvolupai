@@ -8,7 +8,7 @@ import { integrationApi, materialsApi } from "./integrations.mjs";
 import { documentUsage } from "./documents.mjs";
 import { signupConfigured, verifySignup } from "./signup-protection.mjs";
 import { refundPayment } from "./refunds.mjs";
-import { reconcileScheduled } from "./billing-scheduler.mjs";
+import { reconcileScheduled, recordBillingSchedulerHealth } from "./billing-scheduler.mjs";
 import { refreshBillingHealth, registerMissingProductionWebhook } from "./billing-health.mjs";
 import { reserveSeoQuota } from "./seo-quota.mjs";
 import { saveProposal, savedProposalApi } from "./saved-proposals.mjs";
@@ -605,8 +605,10 @@ function restoreProposalForm(html, form) {
 
 export default {
   async scheduled(_event, env, ctx) {
-    ctx.waitUntil(reconcileScheduled(env));
-    ctx.waitUntil(refreshBillingHealth(env).catch(() => console.error('Billing provider health check failed.')));
+    const scheduledTime = _event.scheduledTime || Date.now();
+    const maintenance = new Date(scheduledTime).getUTCMinutes() % 15 === 0;
+    ctx.waitUntil(reconcileScheduled(env, { includeRefunds: maintenance }).then(stats => recordBillingSchedulerHealth(env, scheduledTime, stats)));
+    if (maintenance) ctx.waitUntil(refreshBillingHealth(env).catch(() => console.error('Billing provider health check failed.')));
     if (env.REGISTER_KIT_PRODUCTION_WEBHOOK_ONCE === 'true') {
       ctx.waitUntil(registerMissingProductionWebhook(env).catch(() => console.error('Webhook registration requires review.')));
     }
