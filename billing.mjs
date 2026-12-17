@@ -115,7 +115,7 @@ async function apiGet(env, path, query, mode = "production") {
 export async function abacateRefundCheckout(env, mode, id, externalId, reason, execute = false) {
   const result = await apiGet(env, "/subscriptions/checkouts/get", { id }, mode);
   const checkout = result?.checkout || result;
-  if (checkout?.id !== id || checkout?.externalId !== externalId || Boolean(checkout?.devMode) !== (mode === "sandbox")) throw new Error("checkout_owner_mismatch");
+  if (checkout?.id !== id || checkout?.externalId !== externalId || checkout?.devMode !== (mode === "sandbox")) throw new Error("checkout_owner_mismatch");
   const status = String(checkout.status || "").toUpperCase();
   if (status === "REFUNDED") return "succeeded";
   if (status !== "PAID" && status !== "APPROVED") throw new Error("checkout_not_paid");
@@ -146,7 +146,7 @@ async function reconcileCheckout(env, checkout, mode) {
   try { listed = await apiGet(env, "/subscriptions/checkouts/list", { externalId: checkout.external_id, limit: 10 }, mode); }
   catch { return { status: "unknown" }; }
   const candidates = Array.isArray(listed) ? listed : Array.isArray(listed?.data) ? listed.data : [];
-  const matches = candidates.filter((item) => item?.externalId === checkout.external_id && Boolean(item?.devMode) === (mode === "sandbox"));
+  const matches = candidates.filter((item) => item?.externalId === checkout.external_id && item?.devMode === (mode === "sandbox"));
   if (matches.length > 1) {
     await env.APP.prepare("UPDATE abacate_subscription SET checkout_state='duplicate',updated_at=? WHERE id=? AND status='creating'").bind(new Date().toISOString(), checkout.id).run();
     return { status: "duplicate" };
@@ -189,10 +189,10 @@ async function reconcileProviderSubscription(env, row, mode) {
   if (!row?.provider_subscription_id) return { status: row?.status || "missing" };
   const data = await apiGet(env, "/subscriptions/get", { id: row.provider_subscription_id }, mode);
   const remote = data?.subscription || data;
-  if (typeof remote?.id !== "string" || remote.id !== row.provider_subscription_id || Boolean(remote.devMode) !== (mode === "sandbox")) {
+  if (typeof remote?.id !== "string" || remote.id !== row.provider_subscription_id || remote.devMode !== (mode === "sandbox")) {
     throw new ProviderRequestError("provider_subscription_mismatch", false);
   }
-  if (row.checkout_id && remote.checkoutId && remote.checkoutId !== row.checkout_id) {
+  if (row.checkout_id && remote.checkoutId !== row.checkout_id) {
     throw new ProviderRequestError("provider_checkout_mismatch", false);
   }
   const providerUpdated = remote.updatedAt && !Number.isNaN(Date.parse(remote.updatedAt)) ? new Date(remote.updatedAt).toISOString() : new Date().toISOString();
@@ -499,11 +499,17 @@ export async function abacateWebhook(request, env, url) {
   const externalId = typeof checkout.externalId === "string" ? checkout.externalId : null;
   const providerId = typeof sub.id === "string" ? sub.id : null;
   if (!providerId) return failure("Evento de assinatura sem identificador da assinatura.", 400);
-  const row = await env.APP.prepare("SELECT id,status,checkout_id,provider_updated_at,cycle,period_end,provider_subscription_id FROM abacate_subscription WHERE dev_mode=? AND ((checkout_id=? AND ? IS NOT NULL) OR (external_id=? AND ? IS NOT NULL) OR (provider_subscription_id=? AND ? IS NOT NULL)) LIMIT 1").bind(isDevKey ? 1 : 0, checkoutId, checkoutId, externalId, externalId, providerId, providerId).first();
+  const row = await env.APP.prepare("SELECT id,status,external_id,checkout_id,provider_updated_at,cycle,period_end,provider_subscription_id FROM abacate_subscription WHERE dev_mode=? AND ((checkout_id=? AND ? IS NOT NULL) OR (external_id=? AND ? IS NOT NULL) OR (provider_subscription_id=? AND ? IS NOT NULL)) LIMIT 1").bind(isDevKey ? 1 : 0, checkoutId, checkoutId, externalId, externalId, providerId, providerId).first();
   if (!row) return json({ received: true });
+  if ((row.provider_subscription_id && row.provider_subscription_id !== providerId) ||
+      (row.checkout_id && checkoutId && row.checkout_id !== checkoutId) ||
+      (row.external_id && externalId && row.external_id !== externalId) ||
+      (!row.provider_subscription_id && (!checkoutId || (!row.checkout_id && !externalId)))) {
+    return failure("Identificadores da cobrança não correspondem.", 409);
+  }
   if (providerId) {
     try {
-      const reconciled = await reconcileProviderSubscription(env, { ...row, provider_subscription_id: providerId }, mode);
+      const reconciled = await reconcileProviderSubscription(env, { ...row, checkout_id: row.checkout_id || checkoutId, provider_subscription_id: providerId }, mode);
       if (["active", "past_due"].includes(reconciled.status)) {
         await recordPaidPeriod(env, row, event, sub, payment);
         await recordFailedPayment(env, row, event, payment);

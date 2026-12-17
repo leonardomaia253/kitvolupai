@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { abacateWebhook, addCycle, billingConfigured, findPaidSubscription, subscriptionStatusForProvider } from "./billing.mjs";
+import { abacateWebhook, abacateRefundCheckout, addCycle, billingConfigured, findPaidSubscription, reconcileAbacateRow, subscriptionStatusForProvider } from "./billing.mjs";
 
 test("subscription recovery uses externalId and verifies checkout and environment", async () => {
   const originalFetch = globalThis.fetch;
@@ -27,6 +27,21 @@ test("sandbox billing requires the explicitly named sandbox credentials", () => 
   assert.equal(billingConfigured({ ABACATEPAY_API_KEY: "abc_dev_test", ABACATEPAY_WEBHOOK_SECRET: "secret", ABACATEPAY_PRO_PRODUCT_ID: "prod_sandbox" }, "sandbox"), false);
 });
 
+test("financial reconciliation rejects missing environment and mismatched checkout", async () => {
+  const originalFetch = globalThis.fetch;
+  const env = { ABACATEPAY_API_KEY: "abc_prod_test", ABACATEPAY_WEBHOOK_SECRET: "secret", ABACATEPAY_PRO_PRODUCT_ID: "prod_test" };
+  let remote = { id: "sub_test", checkoutId: "bill_test", status: "ACTIVE" };
+  globalThis.fetch = async () => Response.json({ success: true, data: remote });
+  try {
+    const row = { id: "local", provider_subscription_id: "sub_test", checkout_id: "bill_test", dev_mode: 0 };
+    await assert.rejects(reconcileAbacateRow(env, row), /provider_subscription_mismatch/);
+    remote = { ...remote, devMode: false, checkoutId: "bill_other" };
+    await assert.rejects(reconcileAbacateRow(env, row), /provider_checkout_mismatch/);
+    remote = { id: "bill_test", externalId: "kit_test", status: "REFUNDED" };
+    await assert.rejects(abacateRefundCheckout(env, "production", "bill_test", "kit_test"), /checkout_owner_mismatch/);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
 test("a signed sandbox webhook reaches the D1 update path", async () => {
   const event = {
     apiVersion: 2,
@@ -50,7 +65,7 @@ test("a signed sandbox webhook reaches the D1 update path", async () => {
     ["sign"],
   );
   const signature = Buffer.from(await crypto.subtle.sign("HMAC", signingKey, new TextEncoder().encode(raw))).toString("base64");
-  let providerQueried = false, eventRecorded = false;
+  let providerQueried = false, eventRecorded = false, existingProviderId = null;
   const env = {
     ABACATEPAY_MODE: "sandbox",
     ABACATEPAY_API_KEY_SANDBOX: "abc_dev_test",
@@ -60,7 +75,7 @@ test("a signed sandbox webhook reaches the D1 update path", async () => {
         const statement = {
           values: [],
           bind(...values) { this.values = values; return this; },
-          first: async () => sql.includes("platform_setting") ? { value: "sandbox" } : sql.startsWith("SELECT") ? { id: "subscription_test", status: "pending", provider_updated_at: null, cycle: null, period_end: null } : null,
+          first: async () => sql.includes("platform_setting") ? { value: "sandbox" } : sql.startsWith("SELECT") ? { id: "subscription_test", status: "pending", provider_subscription_id: existingProviderId, provider_updated_at: null, cycle: null, period_end: null } : null,
           run: async () => { if (sql.startsWith("INSERT OR IGNORE INTO abacate_billing_event")) eventRecorded = true; return { success: true, meta: { changes: 1 }, values: statement.values }; },
         };
         return statement;
@@ -75,14 +90,20 @@ test("a signed sandbox webhook reaches the D1 update path", async () => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input) => {
     providerQueried = String(input).includes("/subscriptions/get?id=sub_test");
-    return Response.json({ success: true, data: { id: "sub_test", devMode: true, status: "ACTIVE", method: "CARD", updatedAt: "2026-12-12T10:00:00.000Z" }, error: null });
+    return Response.json({ success: true, data: { id: "sub_test", checkoutId: "bill_test", devMode: true, status: "ACTIVE", method: "CARD", updatedAt: "2026-12-12T10:00:00.000Z" }, error: null });
   };
   let response;
-  try { response = await abacateWebhook(request, env, new URL(request.url)); }
+  try {
+    response = await abacateWebhook(request, env, new URL(request.url));
+    assert.equal(response.status, 200);
+    assert.equal(providerQueried, true);
+    assert.equal(eventRecorded, true);
+    existingProviderId = "sub_other"; providerQueried = false;
+    const conflicting = new Request(request.url, { method: "POST", headers: request.headers, body: raw });
+    assert.equal((await abacateWebhook(conflicting, env, new URL(request.url))).status, 409);
+    assert.equal(providerQueried, false);
+  }
   finally { globalThis.fetch = originalFetch; }
-  assert.equal(response.status, 200);
-  assert.equal(providerQueried, true);
-  assert.equal(eventRecorded, true);
 });
 
 test("an active provider status cannot revive a cancelled local subscription", () => {
