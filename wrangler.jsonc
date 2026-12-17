@@ -16,6 +16,8 @@
   },
   "vars": {
     "APP_ORIGIN": "https://kit.volupai.com",
+    "ABACATEPAY_PUBLIC_KEY": "pk_z51eYMQ20skyrhQ4yPRXkRk",
+    "ABACATEPAY_PUBLIC_KEY_SANDBOX": "pk_BE0LR5TWBLErecqmhs1BN0t6",
     "ABACATEPAY_PRO_PRODUCT_ID": "prod_5RUyQabgy1gUECrZRtJzuKKP",
     "ABACATEPAY_PRO_PRODUCT_ID_SANDBOX": "prod_cgxu2UE3424S3AzfkjHpRtCu",
     "PLATFORM_ADMIN_EMAIL": "leonardomaia253@gmail.com",
