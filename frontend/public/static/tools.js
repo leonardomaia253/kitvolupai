@@ -483,7 +483,8 @@ function parseCSV(text, delimiter = ',') {
 }
 function quoteCSV(value) {
   let s = String(value ?? '');
-  if (/^[\u0000-\u0020]*[=+\-@]/.test(s)) s = `'${s.replace(/^[\u0000-\u0020]+/, '')}`;
+  // Spreadsheet programs may ignore leading whitespace and invisible characters.
+  if (/^[\s\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u206f]*[=+\-@＝＋－＠]/u.test(s) || /^[\t\r\n]/.test(s)) s = "'" + s;
   return /[",\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
 }
 function downloadCSV(rows, name) {
@@ -514,13 +515,18 @@ $('csv-file').addEventListener('change', async (event) => {
     if (source.length !== header.length) { reason = `Quantidade de colunas diferente do cabeçalho (${source.length} recebidas, ${header.length} esperadas)`; inconsistent++; }
     const row = header.map((_, i) => source[i] || '');
     if (!reason && emailIndex >= 0 && row[emailIndex] && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(row[emailIndex])) { reason = 'E-mail inválido'; invalidCount++; }
-    const key = emailIndex >= 0 && row[emailIndex] ? `email:${row[emailIndex].toLocaleLowerCase('pt-BR')}` : cnpjIndex >= 0 && row[cnpjIndex] ? `cnpj:${row[cnpjIndex].replace(/\D/g, '')}` : phoneIndex >= 0 && row[phoneIndex] ? `fone:${row[phoneIndex].replace(/\D/g, '')}` : nameIndex >= 0 && companyIndex >= 0 && row[nameIndex] && row[companyIndex] ? `contato:${normalizeSearch(row[nameIndex])}|${normalizeSearch(row[companyIndex])}` : '';
+    const documentKey = cnpjIndex >= 0 ? row[cnpjIndex].toUpperCase().replace(/[^0-9A-Z]/g, '') : '';
+    const phoneKey = phoneIndex >= 0 ? row[phoneIndex].replace(/\D/g, '') : '';
+    const contactName = nameIndex >= 0 ? normalizeSearch(row[nameIndex]) : '';
+    const companyName = companyIndex >= 0 ? normalizeSearch(row[companyIndex]) : '';
+    const key = emailIndex >= 0 && row[emailIndex] ? `email:${row[emailIndex].toLocaleLowerCase('pt-BR')}` : documentKey ? `cnpj:${documentKey}` : phoneKey ? `fone:${phoneKey}` : contactName && companyName ? `contato:${contactName}|${companyName}` : '';
+    if (!reason && !key) reason = 'Contato sem identificador para deduplicação';
     if (!reason && key && seen.has(key)) { reason = 'Contato duplicado'; duplicateCount++; }
     if (reason) { rejected.push(row.concat([String(index + 1), reason])); continue; }
     if (key) seen.add(key);
     if (emailIndex >= 0 && row[emailIndex]) row[emailIndex] = row[emailIndex].toLocaleLowerCase('pt-BR');
     if (phoneIndex >= 0 && row[phoneIndex]) row[phoneIndex] = row[phoneIndex].replace(/\D/g, '');
-    if (cnpjIndex >= 0 && row[cnpjIndex]) row[cnpjIndex] = row[cnpjIndex].replace(/\D/g, '');
+    if (cnpjIndex >= 0 && row[cnpjIndex]) row[cnpjIndex] = row[cnpjIndex].toUpperCase().replace(/[^0-9A-Z]/g, '');
     cleaned.push(row);
   }
   importRows = cleaned; rejectedRows = rejected.length > 1 ? rejected : null;

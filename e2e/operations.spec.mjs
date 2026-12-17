@@ -45,6 +45,19 @@ test('CSV import separates duplicate contacts', async ({ page }) => {
   await expect(page.locator('#csv-result')).toContainText('2 contatos');
 });
 
+test('CSV export neutralizes invisible formula prefixes and rejects unidentified contacts',async({page})=>{
+  await openTool(page,'csv');
+  const data='Nome;Email;CNPJ\n\u200b=1+1;ana@example.com;12ABC345000167\nSem identificador;;\n';
+  await page.locator('#csv-file').setInputFiles({name:'contacts.csv',mimeType:'text/csv',buffer:Buffer.from(data)});
+  await expect(page.locator('#csv-result')).toContainText('1 contatos');
+  const pending=page.waitForEvent('download');
+  await page.locator('#csv-download').click();
+  const download=await pending, output=await readFile(await download.path(),'utf8');
+  expect(output).toContain("'\u200b=1+1");
+  expect(output).toContain('12ABC345000167');
+  expect(output).not.toContain('Sem identificador');
+});
+
 test('PDF merge produces a downloadable file', async ({ page }) => {
   const pdf = await PDFDocument.create();
   pdf.addPage();
