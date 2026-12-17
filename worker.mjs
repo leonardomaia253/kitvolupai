@@ -9,6 +9,7 @@ import { documentUsage } from "./documents.mjs";
 import { signupConfigured, verifySignup } from "./signup-protection.mjs";
 import { refundPayment } from "./refunds.mjs";
 import { reconcileScheduled } from "./billing-scheduler.mjs";
+import { refreshBillingHealth } from "./billing-health.mjs";
 import { reserveSeoQuota } from "./seo-quota.mjs";
 import { saveProposal, savedProposalApi } from "./saved-proposals.mjs";
 
@@ -605,6 +606,7 @@ function restoreProposalForm(html, form) {
 export default {
   async scheduled(_event, env, ctx) {
     ctx.waitUntil(reconcileScheduled(env));
+    ctx.waitUntil(refreshBillingHealth(env).catch(() => console.error('Billing provider health check failed.')));
   },
   async fetch(request, env) {
     const url = new URL(request.url);

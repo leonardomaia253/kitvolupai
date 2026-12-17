@@ -26,6 +26,13 @@ const status = document.getElementById("admin-status");
           ["Novos pagamentos reais", data.productionCheckoutEnabled ? "Habilitados" : "Desabilitados"],
           ...(data.integrations || []).map(item => [item.name, item.configured ? "Configurado" : "Pendente"]),
         ];
+        for (const mode of ['sandbox', 'production']) {
+          const health = data.providerHealth?.[mode], label = mode === 'sandbox' ? 'sandbox' : 'produção';
+          if (!health?.checkedAt) { rows.push([`Verificação ${label}`, 'Aguardando verificação']); continue; }
+          const date = new Date(health.checkedAt).toLocaleString('pt-BR');
+          rows.push([`Produto ${label}`, `${health.product === 'ok' ? 'Validado' : health.product || 'Indisponível'} · ${date}`]);
+          rows.push([`Webhook ${label}`, `${health.webhook === 'ok' ? 'Registrado' : health.webhook || 'Indisponível'} · ${date}`]);
+        }
         readiness.replaceChildren(...rows.map(([name, state]) => {
           const item = document.createElement("li");
           const label = document.createElement("span"), value = document.createElement("span");

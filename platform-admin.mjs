@@ -34,6 +34,11 @@ export async function platformBillingMode(request, env, url) {
   if (request.method === "GET") {
     const mode = await getBillingMode(env);
     const configured = mode => billingConfigured(env, mode);
+    const { results = [] } = await env.APP.prepare('SELECT mode,checked_at,result FROM billing_provider_health').all();
+    const providerHealth = Object.fromEntries(results.map(row => {
+      let result = {}; try { result = JSON.parse(row.result || '{}'); } catch { /* unavailable */ }
+      return [row.mode, { checkedAt: row.checked_at, product: result.product, webhook: result.webhook }];
+    }));
     return response({
       mode,
       configured: configured(mode),
@@ -41,6 +46,7 @@ export async function platformBillingMode(request, env, url) {
       productionConfigured: configured("production"),
       productionCheckoutEnabled: env.BILLING_PRODUCTION_ENABLED === "true",
       integrations: integrationReadiness(env),
+      providerHealth,
     });
   }
   if (request.method !== "POST") return response({ error: "Método não permitido." }, 405);
