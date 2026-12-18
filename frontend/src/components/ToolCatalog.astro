@@ -28,7 +28,7 @@ const related = selectedTool ? (relatedTools[selectedTool.slug] || []).map(slug=
   <script type="application/ld+json" set:html={JSON.stringify(structuredData)} />{selectedTool && <script is:inline src="/static/account-cache-guard.js?v=2"></script>}<link rel="stylesheet" href="/static/style.css?v=3"><link rel="stylesheet" href="/static/tools.css?v=30"><link rel="stylesheet" href="/static/volup-brand.css?v=6"><link rel="stylesheet" href="/static/ux-fixes.css?v=4">{selectedTool && <><link rel="stylesheet" href="/static/document-tools.css?v=1"><link rel="stylesheet" href="/static/seo-tool.css?v=2"></>}<link rel="stylesheet" href="/static/product-ui.css?v=3">
   <link rel="stylesheet" href="/static/ui-foundation.css?v=2">
   <link rel="stylesheet" href="/static/shadcn-foundation.css?v=5">
-  {selectedTool?.id === "tool-play" && <link rel="stylesheet" href="/static/play-tool.css?v=1">}
+  {selectedTool?.id === "tool-play" && <link rel="stylesheet" href="/static/play-tool.css?v=2">}
 </head>
 <body class:list={["tools-page", { "focused-tool-page": Boolean(selectedTool) }]} data-tool-slug={selectedTool?.slug}>
   <header class="topbar"><VolupBrand /><nav class="top-nav"><a class="nav-active" href="/ferramentas/">Ferramentas</a><a href="/proposta/">Criar proposta</a><a href="/conta/">Minha conta</a></nav></header>

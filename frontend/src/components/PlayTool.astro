@@ -5,11 +5,10 @@
     <form id="play-scan-form">
       <div class="tool-fields">
         <label class="wide">Repositório GitHub<input id="play-repo" required maxlength="140" placeholder="organização/aplicativo" autocomplete="off"></label>
-        <label class="wide">Token de leitura GitHub · opcional<input id="play-token" type="password" maxlength="256" autocomplete="off" placeholder="Token fine-grained com Contents: Read"></label>
       </div>
-      <p class="tool-help">Para repositórios privados ou quando o GitHub limitar consultas públicas, entre na conta do Kit e use um token fine-grained restrito ao repositório, com Contents: Read. O token é usado apenas nesta consulta.</p>
+      <details class="play-private-access"><summary>Precisa analisar um repositório privado?</summary><div><p>Entre na conta do Kit e informe um token GitHub fine-grained com <strong>Contents: Read</strong>, restrito ao repositório. O token é enviado ao GitHub somente durante esta análise.</p><label>Token de leitura GitHub<input id="play-token" type="password" maxlength="256" autocomplete="off" placeholder="github_pat_…"></label></div></details>
       <button class="tool-button" id="play-scan" type="submit">Analisar repositório</button>
-      <p id="play-status" role="status" aria-live="polite" hidden></p><p id="play-quota-status" class="tool-help" role="status" aria-live="polite">Cota mensal: até 3 análises gratuitas por endereço IP ou 30 análises por organização no Pro. O saldo usado e disponível aparece aqui após a consulta.</p>
+      <p id="play-status" role="status" aria-live="polite" hidden></p><p id="play-quota-status" class="tool-help" role="status" aria-live="polite">Gratuito: 3 análises por mês por IP. Pro: 30 por mês por organização.</p>
     </form>
     <section id="play-findings" hidden aria-live="polite"></section>
     <form id="play-review" hidden>
@@ -51,6 +50,6 @@
       </div>
       <pre id="play-preview"></pre>
     </section>
-    <p class="tool-help"><a href="https://support.google.com/googleplay/android-developer/answer/10787469" target="_blank" rel="noopener noreferrer">Guia oficial de segurança de dados</a> · <a href="https://support.google.com/googleplay/android-developer/answer/9859455" target="_blank" rel="noopener noreferrer">Requisitos de publicação</a></p>
+    <nav class="play-guides" aria-label="Referências oficiais"><span>Referências oficiais</span><a href="https://support.google.com/googleplay/android-developer/answer/10787469" target="_blank" rel="noopener noreferrer">Segurança de dados</a><a href="https://support.google.com/googleplay/android-developer/answer/9859455" target="_blank" rel="noopener noreferrer">Requisitos de publicação</a></nav>
   </div>
 </details>

@@ -14,4 +14,15 @@
 .play-tool fieldset { border: 1px solid #dce2dd; padding: 12px; display: grid; gap: 8px; min-width: 0; }
 .play-tool legend { font-size: 15px; padding: 0 4px; }
 .play-tool pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+.play-private-access { border-block: 1px solid #e5e5e5; }
+.play-private-access > summary { min-height: 44px; display: flex; align-items: center; color: #404040; font-size: 14px; font-weight: 500; cursor: pointer; }
+.play-private-access > div { display: grid; gap: 12px; max-width: 760px; padding: 0 0 14px; }
+.play-private-access > div > p { color: #525252; font-size: 14px; line-height: 1.5; }
+.play-private-access label { display: grid; gap: 6px; }
+.play-private-access strong { color: #171717; font-weight: 600; }
+.play-tool #play-quota-status { color: #525252; font-size: 13px; line-height: 1.45; }
+.play-guides { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; font-size: 13px; line-height: 1.45; }
+.play-guides > span { color: #525252; }
+.play-guides a { color: #404040; text-decoration: underline; text-decoration-color: #c4c4c4; text-underline-offset: 3px; }
+.play-guides a:hover { color: #171717; }
 @media (max-width: 600px) { .play-tool .tool-fields { grid-template-columns: 1fr; } .play-tool .play-type > div { padding-left: 8px; } }
