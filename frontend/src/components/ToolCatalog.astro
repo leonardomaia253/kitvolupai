@@ -21,14 +21,13 @@ const related = selectedTool ? (relatedTools[selectedTool.slug] || []).map(slug=
 <html lang="pt-BR">
 <head>
   <script is:inline src="/static/funnel.js?v=1" defer></script>
-  {selectedTool && <link rel="stylesheet" href="/static/seo-discovery.css?v=1">}
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#f7f6f2">
     <meta name="description" content={pageDescription}><meta name="robots" content="index,follow"><link rel="canonical" href={canonical}><title>{pageTitle}</title>
   <meta property="og:type" content="website"><meta property="og:locale" content="pt_BR"><meta property="og:title" content={pageTitle}><meta property="og:description" content={pageDescription}><meta property="og:url" content={canonical}>
   <meta name="twitter:card" content="summary"><meta name="twitter:title" content={pageTitle}><meta name="twitter:description" content={pageDescription}>
   <script type="application/ld+json" set:html={JSON.stringify(structuredData)} />{selectedTool && <script is:inline src="/static/account-cache-guard.js?v=2"></script>}<link rel="stylesheet" href="/static/style.css?v=3"><link rel="stylesheet" href="/static/tools.css?v=30"><link rel="stylesheet" href="/static/volup-brand.css?v=6"><link rel="stylesheet" href="/static/ux-fixes.css?v=4">{selectedTool && <><link rel="stylesheet" href="/static/document-tools.css?v=1"><link rel="stylesheet" href="/static/seo-tool.css?v=2"></>}<link rel="stylesheet" href="/static/product-ui.css?v=3">
   <link rel="stylesheet" href="/static/ui-foundation.css?v=2">
-  <link rel="stylesheet" href="/static/shadcn-foundation.css?v=3">
+  <link rel="stylesheet" href="/static/shadcn-foundation.css?v=5">
   {selectedTool?.id === "tool-play" && <link rel="stylesheet" href="/static/play-tool.css?v=1">}
 </head>
 <body class:list={["tools-page", { "focused-tool-page": Boolean(selectedTool) }]} data-tool-slug={selectedTool?.slug}>
@@ -83,16 +82,13 @@ const related = selectedTool ? (relatedTools[selectedTool.slug] || []).map(slug=
     <details class="history-panel"><summary>Resultados salvos <span id="history-count">0</span></summary><p class="tool-help">Resultados ficam neste navegador. Com a sincronização da organização ativa, os resultados salvos também são compartilhados com seus membros. Notas e mensagens podem conter dados pessoais; salve apenas o necessário. Arquivos carregados para busca não são guardados.</p><div id="tool-history-list" class="tool-result" aria-live="polite">Os resultados só são guardados quando escolher “Salvar resultado”.</div></details>
     <footer class="tools-bottom">
       <section class="workspace-card" aria-labelledby="workspace-title">
-        <div class="workspace-copy"><h2 id="workspace-title">Dados da equipe</h2><p>Sem organização conectada, os registros ficam só neste navegador. Conecte uma organização para compartilhá-los com a equipe.</p></div>
-        <div class="workspace-actions"><a class="workspace-account-link" href="/conta/">Conectar uma organização</a><div class="workspace-sync-actions"><button class="workspace-sync-button" id="workspace-load" hidden>Substituir dados locais pelos da equipe</button><button class="workspace-sync-button" id="workspace-send" hidden>Adicionar dados locais à equipe</button></div><span class="workspace-status" id="workspace-status" role="status" aria-live="polite"></span><nav class="workspace-legal" aria-label="Informações legais"><a href="/privacidade/">Privacidade</a><a href="/termos/">Termos</a></nav></div>
+        <div class="workspace-copy"><h2 id="workspace-title">Seus dados</h2><p id="workspace-description">Os registros ficam neste navegador. Conecte uma organização para sincronizá-los com sua equipe.</p></div>
+        <div class="workspace-actions"><a class="workspace-account-link" href="/conta/">Conectar organização</a><div class="workspace-sync-actions"><button class="workspace-sync-button" id="workspace-load" hidden>Usar dados da equipe neste navegador</button><button class="workspace-sync-button" id="workspace-send" hidden>Adicionar dados locais à equipe</button></div><span class="workspace-status" id="workspace-status" role="status" aria-live="polite"></span></div>
+        <details class="backup-panel"><summary>Backup local</summary><div class="backup-content"><p>Baixe ou importe um arquivo. Importar mescla registros pelo identificador e não envia dados à equipe.</p><div class="backup-actions"><button class="backup-action" id="backup-export">Baixar backup</button><label class="backup-action backup-import">Importar backup<input id="backup-file" type="file" accept="application/json,.json"></label></div></div></details>
+        <nav class="workspace-legal" aria-label="Informações legais"><a href="/privacidade/">Privacidade</a><a href="/termos/">Termos</a></nav>
       </section>
-      <details class="backup-panel"><summary>Backup deste navegador</summary><p>Baixe um arquivo com os registros salvos aqui. Ao importar, registros com o mesmo identificador serão atualizados e os demais serão mantidos. A importação não sincroniza com sua equipe.</p><div class="backup-actions"><button class="backup-action" id="backup-export">Baixar cópia de segurança</button><label class="backup-action backup-import">Importar e mesclar arquivo<input id="backup-file" type="file" accept="application/json,.json"></label></div></details>
       <p class="backup-status" id="backup-status" role="status" aria-live="polite"></p>
     </footer></Fragment>}
-    {selectedTool && seo && <aside class="tool-discovery" aria-label="Sobre esta ferramenta">
-        <h2>Como usar</h2><p>{seo.guidance}</p>
-        {related.length>0 && <><h2>Ferramentas relacionadas</h2><nav aria-label="Ferramentas relacionadas">{related.map(tool=><a href={`/ferramentas/${tool.slug}/`}>{getToolSeo(tool.slug).title}</a>)}</nav></>}
-        <a href="/ferramentas/">Ver todas as ferramentas</a>
-      </aside>}
+    {selectedTool && related.length>0 && <nav class="related-tools" aria-label="Ferramentas relacionadas"><span>Também pode ajudar</span>{related.map(tool=><a href={`/ferramentas/${tool.slug}/`}>{getToolSeo(tool.slug).title}</a>)}</nav>}
     </main>{selectedTool ? <ToolRuntime slug={selectedTool.slug} /> : <script is:inline src="/static/catalog-filter.js?v=2" defer></script>}
 </body></html>

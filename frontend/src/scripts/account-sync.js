@@ -2,6 +2,8 @@ const collections = ["companies", "followups", "goal-scenarios", "leads", "stale
 const status = document.getElementById("workspace-status");
 const loadButton = document.getElementById("workspace-load");
 const sendButton = document.getElementById("workspace-send");
+const description = document.getElementById("workspace-description");
+const accountLink = document.querySelector(".workspace-account-link");
 if (status && loadButton && sendButton) {
   let organizationId = null;
   const queues = new Map();
@@ -288,6 +290,8 @@ if (status && loadButton && sendButton) {
       if (!workspace.organizations?.length) {
         if (clearUnverifiedOrganization()) return;
         status.textContent = "Crie uma organização para habilitar a sincronização.";
+        if (description) description.textContent = "Crie uma organização para compartilhar os registros deste navegador com sua equipe.";
+        if (accountLink) accountLink.textContent = "Criar organização";
         document.documentElement.classList.remove("workspace-auth-pending");
         return;
       }
@@ -300,6 +304,9 @@ if (status && loadButton && sendButton) {
         location.reload(); return;
       }
       sessionStorage.setItem("kit:active-organization", organizationId);
+      const activeOrganization = workspace.organizations.find((org) => org.id === organizationId);
+      if (description) description.textContent = `Organização conectada${activeOrganization?.name ? `: ${activeOrganization.name}` : ""}. Alterações sincronizam com a equipe.`;
+      if (accountLink) accountLink.textContent = "Gerenciar organização";
       membershipVerified = true;
       window.kitWorkspaceVerified=true;
       document.documentElement.classList.remove("workspace-auth-pending");
