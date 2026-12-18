@@ -1,6 +1,7 @@
 import { createAuth, verifiedSession } from "./auth.mjs";
 import { abacateRefundCheckout } from "./billing.mjs";
 import { readBoundedText } from "./request-body.mjs";
+import { reconcileTransparentRefund } from './transparent-refunds.mjs';
 
 const reply = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store", "Vary": "Cookie" } });
 function equal(a, b) {
@@ -27,6 +28,26 @@ export async function refundPayment(request, env, url) {
     return reply({ error: "Dados ou confirmação inválidos." }, 400);
   }
   const dev = mode === "sandbox" ? 1 : 0;
+  if (/^card_/.test(paymentId)) {
+    const owned=await env.APP.prepare(`SELECT id FROM transparent_billing_operation WHERE organization_id=? AND dev_mode=?
+      AND provider_charge_id=? AND status='approved'`).bind(organizationId,dev,paymentId).first();
+    if(!owned) return reply({error:'Pagamento não localizado nesta organização.'},404);
+    const now=new Date().toISOString();
+    const inserted=await env.APP.prepare(`INSERT OR IGNORE INTO financial_refund
+      (provider,dev_mode,payment_id,organization_id,operation_id,status,reason,updated_at)
+      VALUES ('abacatepay',?,?,?,?,'requested',?,?)`)
+      .bind(dev,paymentId,organizationId,crypto.randomUUID(),reason.trim(),now).run();
+    const operation=await env.APP.prepare("SELECT * FROM financial_refund WHERE provider='abacatepay' AND dev_mode=? AND payment_id=?")
+      .bind(dev,paymentId).first();
+    if(!operation || operation.organization_id!==organizationId) return reply({error:'Pagamento associado a outra organização.'},409);
+    if(operation.status==='succeeded') return reply({status:'succeeded'});
+    try {
+      const status=await reconcileTransparentRefund(env,operation,Boolean(inserted.meta?.changes) || operation.status==='requested');
+      if(status==='succeeded') await env.APP.prepare("UPDATE financial_refund SET status='succeeded',updated_at=? WHERE operation_id=?")
+        .bind(new Date().toISOString(),operation.operation_id).run();
+      return reply({status},status==='succeeded'?200:202);
+    } catch { return reply({error:'Estorno em conciliação. Confira o provedor antes de tentar novamente.'},503); }
+  }
   const row = provider === "abacatepay"
     ? await env.APP.prepare("SELECT external_id AS reference FROM abacate_subscription WHERE organization_id=? AND dev_mode=? AND checkout_id=? LIMIT 1").bind(organizationId, dev, paymentId).first()
     : null;

@@ -22,6 +22,11 @@ export async function reserveTransparentCycle(db, { organizationId, mode, cycleS
 
 export async function claimTransparentSubmission(db, id, subscriptionId=null) {
   const result=await db.prepare(`UPDATE transparent_billing_operation SET status='submitted',updated_at=? WHERE id=? AND status='reserved'
+    AND NOT EXISTS (SELECT 1 FROM transparent_payment_incident i WHERE i.organization_id=transparent_billing_operation.organization_id
+      AND i.dev_mode=transparent_billing_operation.dev_mode AND i.status='disputed')
+    AND NOT EXISTS (SELECT 1 FROM transparent_payment_incident i JOIN transparent_billing_operation o ON o.id=i.operation_id
+      WHERE o.organization_id=transparent_billing_operation.organization_id AND o.dev_mode=transparent_billing_operation.dev_mode
+      AND o.cycle_start=transparent_billing_operation.cycle_start AND i.status='refunded')
     AND (? IS NULL OR EXISTS (SELECT 1 FROM abacate_subscription s JOIN transparent_subscription_profile p ON p.subscription_id=s.id
       WHERE s.id=? AND s.organization_id=transparent_billing_operation.organization_id AND s.dev_mode=transparent_billing_operation.dev_mode
       AND s.billing_kind='transparent' AND s.status IN ('creating','active','past_due') AND s.cancel_requested_at IS NULL))`)

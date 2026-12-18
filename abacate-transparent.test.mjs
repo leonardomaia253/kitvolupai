@@ -28,3 +28,13 @@ test('network failure and mismatched response require reconciliation',async()=>{
   await assert.rejects(chargeTransparentCard(input,async()=>Response.json({success:true,data:{id:'card_abc',amount:1}})),e=>e.uncertain===true);
   await assert.rejects(chargeTransparentCard(input,async()=>Response.json({success:false},{status:429})),e=>e.uncertain===true);
 });
+
+test('documented settled and failed card statuses are normalized',async()=>{
+  for(const [provider,local] of [['PAID','APPROVED'],['FAILED','REJECTED']]) {
+    const result=await chargeTransparentCard(input,async()=>Response.json({success:true,data:{
+      id:'card_abc',amount:9990,currency:'BRL',devMode:true,status:provider,
+      cardToken:'dev_card_4242',metadata:{billingReference:input.reference},
+    }}));
+    assert.equal(result.status,local);
+  }
+});

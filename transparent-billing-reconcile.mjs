@@ -1,5 +1,6 @@
 import { readBoundedText } from './request-body.mjs';
 import { sealCardToken } from './billing-card-vault.mjs';
+import { settleTransparentOperation } from './transparent-billing-ledger.mjs';
 
 // Never retry a charge based on absence in a paginated provider listing.
 export async function reconcileTransparentOperation(db, { id, apiKey, vaultSecret }, fetcher=fetch) {
@@ -25,8 +26,12 @@ export async function reconcileTransparentOperation(db, { id, apiKey, vaultSecre
   if(matches.size!==1) return {status:'unknown'};
   const charge=[...matches.values()][0];
   if(!/^card_[A-Za-z0-9_-]+$/.test(charge.id || '') || charge.amount!==row.amount || charge.currency!=='BRL' ||
-    charge.devMode!==(mode==='sandbox') || (row.provider_charge_id && row.provider_charge_id!==charge.id) ||
-    charge.status!=='APPROVED' || !charge.cardToken) return {status:'unknown'};
+    charge.devMode!==(mode==='sandbox') || (row.provider_charge_id && row.provider_charge_id!==charge.id)) return {status:'unknown'};
+  if(['FAILED','REJECTED'].includes(charge.status)) {
+    const settled=await settleTransparentOperation(db,id,'rejected',charge.id);
+    return {status:settled?'rejected':'unknown'};
+  }
+  if(!['APPROVED','PAID'].includes(charge.status) || !charge.cardToken) return {status:'unknown'};
   const cipher=await sealCardToken(vaultSecret,row.organization_id,mode,charge.cardToken);
   const result=await db.prepare(`UPDATE transparent_billing_operation SET status='approved',provider_charge_id=?,card_token_cipher=?,updated_at=?
     WHERE id=? AND status IN ('submitted','unknown') AND (provider_charge_id IS NULL OR provider_charge_id=?)`)

@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { checkBillingProvider, refreshBillingHealth, registerMissingProductionWebhook } from './billing-health.mjs';
+import { checkBillingProvider, refreshBillingHealth, registerMissingProductionWebhook, BILLING_WEBHOOK_EVENTS } from './billing-health.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 
 const env = { APP_ORIGIN: 'https://kit.volupai.com', ABACATEPAY_API_KEY_SANDBOX: 'abc_dev_test', ABACATEPAY_WEBHOOK_SECRET_SANDBOX: 'secret', ABACATEPAY_PRO_PRODUCT_ID_SANDBOX: 'prod_test' };
-const events = ['subscription.completed', 'subscription.renewed', 'subscription.payment_failed', 'subscription.plan_changed', 'subscription.cancelled'];
+const events = [...BILLING_WEBHOOK_EVENTS];
 test('provider health checks product identity, price, environment and webhook events', async () => {
   let price = 9990, hooks = [{ endpoint: 'https://kit.volupai.com/api/webhooks/abacatepay', devMode: true, v2: true, events }];
   const fetcher = async (target, init) => {
@@ -18,6 +18,8 @@ test('provider health checks product identity, price, environment and webhook ev
     return Response.json({ success: true, data: hooks });
   };
   assert.deepEqual(await checkBillingProvider(env, 'sandbox', fetcher), { product: 'ok', webhook: 'ok' });
+  hooks[0].events=events.filter(event=>event!=='transparent.refunded');
+  assert.deepEqual(await checkBillingProvider(env, 'sandbox', fetcher), { product: 'ok', webhook: 'missing_events' });
   price = 1; hooks = [];
   assert.deepEqual(await checkBillingProvider(env, 'sandbox', fetcher), { product: 'mismatch', webhook: 'missing' });
   assert.deepEqual(await checkBillingProvider(env, 'production', fetcher), { product: 'not_configured', webhook: 'not_configured' });

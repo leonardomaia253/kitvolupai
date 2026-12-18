@@ -1,13 +1,17 @@
 import { getContext, getBillingMode, billingConfigured, productionCheckoutAllowed } from './billing.mjs';
 import { hasCurrentLegalAcceptance, recordCurrentLegalAcceptance } from './legal.mjs';
 import { createTransparentSubscription, TRANSPARENT_MONTHLY_AMOUNT } from './transparent-subscription.mjs';
+import { checkBillingProvider } from './billing-health.mjs';
 
 const reply=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store','Vary':'Cookie'}});
-export async function transparentCheckoutAvailable(env, mode) {
+export async function transparentCheckoutAvailable(env, mode, fetcher=fetch) {
   const key=mode==='sandbox'?env.ABACATEPAY_PUBLIC_KEY_SANDBOX:env.ABACATEPAY_PUBLIC_KEY;
-  return env.TRANSPARENT_BILLING_ENABLED==='true' && billingConfigured(env,mode) && Boolean(env.BILLING_VAULT_KEY) &&
-    typeof key==='string' && /^pk_[A-Za-z0-9]+$/.test(key) && (mode==='sandbox' ||
-      (env.TRANSPARENT_BILLING_PRODUCTION_ENABLED==='true' && await productionCheckoutAllowed(env)));
+  if(env.TRANSPARENT_BILLING_ENABLED!=='true' || !billingConfigured(env,mode) || !env.BILLING_VAULT_KEY ||
+    typeof key!=='string' || !/^pk_[A-Za-z0-9]+$/.test(key)) return false;
+  if(mode==='sandbox') return true;
+  if(env.TRANSPARENT_BILLING_PRODUCTION_ENABLED!=='true' || !await productionCheckoutAllowed(env)) return false;
+  const health=await checkBillingProvider(env,'production',fetcher);
+  return health.product==='ok' && health.webhook==='ok';
 }
 export async function transparentBillingApi(request,env,url,submit=false) {
   const context=await getContext(request,env,url,submit?['customer','token','acceptRecurring']:[]);

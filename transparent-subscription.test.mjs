@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { readdirSync, readFileSync } from 'node:fs';
-import { createTransparentSubscription, renewTransparentSubscription, applyTransparentPeriod, recoverAbandonedTransparentSignup } from './transparent-subscription.mjs';
+import { createTransparentSubscription, renewTransparentSubscription, applyTransparentPeriod, recoverAbandonedTransparentSignup, reconcileTransparentSubscription } from './transparent-subscription.mjs';
 import { claimTransparentSubmission } from './transparent-billing-ledger.mjs';
 
 function fixture() {
@@ -47,6 +47,21 @@ test('abandoned signups release the slot without retrying a possibly submitted p
     sql.prepare("UPDATE transparent_billing_operation SET status='reserved' WHERE id=?").run(op.id);
     assert.equal(await recoverAbandonedTransparentSignup(env,sub.id),true);
     assert.equal(await claimTransparentSubmission(env.APP,op.id,sub.id),false);
+    assert.equal(sql.prepare('SELECT status FROM abacate_subscription WHERE id=?').get(sub.id).status,'failed');
+  } finally {sql.close();}
+});
+
+test('a pending signup that later fails releases the subscription slot',async()=>{
+  const {sql,env}=fixture();
+  try {
+    const sub=await createTransparentSubscription(env,{organizationId:'org',userId:'user',mode:'sandbox',consent:true,
+      customer:{name:'Maria',email:'maria@example.com',taxId:'52998224725',cellphone:'11999999999'},token:'ctok_123456789'},
+      async()=>{throw Error('network timeout');});
+    assert.equal(sub.status,'unknown');
+    const op=sql.prepare('SELECT reference FROM transparent_billing_operation').get();
+    const result=await reconcileTransparentSubscription(env,sub.id,async()=>Response.json({success:true,pagination:{hasMore:false},
+      data:[{id:'card_failed',amount:9990,currency:'BRL',devMode:true,status:'FAILED',metadata:{billingReference:op.reference}}]}));
+    assert.equal(result.status,'rejected');
     assert.equal(sql.prepare('SELECT status FROM abacate_subscription WHERE id=?').get(sub.id).status,'failed');
   } finally {sql.close();}
 });

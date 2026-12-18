@@ -6,6 +6,13 @@ async function reconcileRefunds(env) {
   for (const row of results) {
     const mode = row.dev_mode ? "sandbox" : "production";
     try {
+      if(row.payment_id.startsWith('card_')) {
+        const {reconcileTransparentRefund}=await import('./transparent-refunds.mjs');
+        const result=await reconcileTransparentRefund(env,row,false);
+        await env.APP.prepare("UPDATE financial_refund SET status=?,updated_at=? WHERE operation_id=? AND status!='succeeded'")
+          .bind(result==='succeeded'?'succeeded':'unknown',new Date().toISOString(),row.operation_id).run();
+        continue;
+      }
       const sub = await env.APP.prepare("SELECT external_id FROM abacate_subscription WHERE organization_id=? AND dev_mode=? AND checkout_id=?")
         .bind(row.organization_id, row.dev_mode, row.payment_id).first();
       if (!sub) throw new Error("checkout_missing");

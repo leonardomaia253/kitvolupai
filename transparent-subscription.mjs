@@ -51,8 +51,9 @@ export async function applyTransparentPeriod(env, subscriptionId, operationId) {
   const end=addCycle(row.cycle_start,'MONTHLY'); if(!end) return false;
   const result=await env.APP.prepare(`UPDATE abacate_subscription SET status='active',current_period_start=?,period_end=?,payment_grace_until=NULL,
     payment_retry_cancelled=0,updated_at=? WHERE id=? AND billing_kind='transparent' AND status IN ('creating','active','past_due')
-    AND cancel_requested_at IS NULL AND (period_end=? OR (status='creating' AND period_end IS NULL))`)
-    .bind(row.cycle_start,end,new Date().toISOString(),subscriptionId,row.cycle_start).run();
+    AND cancel_requested_at IS NULL AND (period_end=? OR (status='creating' AND period_end IS NULL))
+    AND NOT EXISTS (SELECT 1 FROM transparent_payment_incident WHERE operation_id=? AND status IN ('disputed','refunded'))`)
+    .bind(row.cycle_start,end,new Date().toISOString(),subscriptionId,row.cycle_start,operationId).run();
   return result.meta?.changes===1;
 }
 
@@ -84,5 +85,8 @@ export async function reconcileTransparentSubscription(env, subscriptionId, fetc
   const apiKey=row.dev_mode?env.ABACATEPAY_API_KEY_SANDBOX:env.ABACATEPAY_API_KEY;
   const result=await reconcileTransparentOperation(env.APP,{id:row.id,apiKey,vaultSecret:env.BILLING_VAULT_KEY},fetcher);
   if(result.status==='approved') await applyTransparentPeriod(env,subscriptionId,row.id);
+  if(result.status==='rejected') await env.APP.prepare(`UPDATE abacate_subscription SET status='failed',updated_at=?
+    WHERE id=? AND billing_kind='transparent' AND status='creating' AND cancel_requested_at IS NULL`)
+    .bind(new Date().toISOString(),subscriptionId).run();
   return result;
 }

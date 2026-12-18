@@ -10,6 +10,7 @@ import { reconcileTransparentOperation } from './transparent-billing-reconcile.m
 function database() {
   const sqlite=new DatabaseSync(':memory:');
   sqlite.exec(readFileSync('migrations-app/0025_transparent_billing_operations.sql','utf8'));
+  sqlite.exec(readFileSync('migrations-app/0027_transparent_payment_incidents.sql','utf8'));
   sqlite.exec('CREATE TABLE abacate_subscription(id TEXT PRIMARY KEY,organization_id TEXT,dev_mode INTEGER,billing_kind TEXT,status TEXT,cancel_requested_at TEXT); CREATE TABLE transparent_subscription_profile(subscription_id TEXT PRIMARY KEY)');
   const db={prepare(sql){return {bind(...args){return {
     async run(){return {meta:{changes:sqlite.prepare(sql).run(...args).changes}}},
@@ -92,5 +93,22 @@ test('reconciliation verifies every page and never approves ambiguous or mismatc
     assert.equal((await reconcileTransparentOperation(db,config,async()=>Response.json({success:true,data:[charge],pagination:{hasMore:false}}))).status,'approved');
     const row=sqlite.prepare('SELECT card_token_cipher FROM transparent_billing_operation WHERE id=?').get(op.id);
     assert.equal(await openCardToken(vaultSecret,'org-a','sandbox',row.card_token_cipher),'dev_card_4242');
+  } finally {sqlite.close();}
+});
+
+test('reconciliation settles only verified paid or failed card charges',async()=>{
+  const {sqlite,db}=database(), vaultSecret=btoa('k'.repeat(32));
+  try {
+    for(const status of ['PAID','FAILED']) {
+      const op=await reserveTransparentCycle(db,{...cycle,organizationId:'org-'+status});
+      await claimTransparentSubmission(db,op.id);
+      const charge={id:'card_'+status,amount:9990,currency:'BRL',devMode:true,status,
+        cardToken:'dev_card_4242',metadata:{billingReference:op.reference}};
+      const config={id:op.id,apiKey:'abc_dev_test',vaultSecret};
+      const response=async data=>Response.json({success:true,data:[data],pagination:{hasMore:false}});
+      assert.equal((await reconcileTransparentOperation(db,config,()=>response({...charge,devMode:false}))).status,'unknown');
+      assert.equal((await reconcileTransparentOperation(db,config,()=>response(charge))).status,status==='PAID'?'approved':'rejected');
+      assert.equal(sqlite.prepare('SELECT provider_charge_id FROM transparent_billing_operation WHERE id=?').get(op.id).provider_charge_id,charge.id);
+    }
   } finally {sqlite.close();}
 });

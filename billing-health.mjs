@@ -1,6 +1,8 @@
 import { billingConfigured } from './billing.mjs';
 
-const EVENTS = ['subscription.completed', 'subscription.renewed', 'subscription.payment_failed', 'subscription.plan_changed', 'subscription.cancelled'];
+export const BILLING_WEBHOOK_EVENTS = ['subscription.completed', 'subscription.renewed', 'subscription.payment_failed', 'subscription.plan_changed', 'subscription.cancelled',
+  'transparent.completed','transparent.refunded','transparent.disputed','transparent.lost'];
+const EVENTS = BILLING_WEBHOOK_EVENTS;
 
 // Explicit one-time deployment operation. Never retries an uncertain POST.
 export async function registerMissingProductionWebhook(env, fetcher = fetch) {

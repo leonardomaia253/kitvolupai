@@ -36,9 +36,10 @@ export async function chargeTransparentCard({ apiKey, mode, amount, token, cardT
   const result = body.data;
   if (!result || typeof result.id !== 'string' || !/^card_[A-Za-z0-9_-]+$/.test(result.id) || result.amount !== amount ||
     result.currency !== 'BRL' || result.devMode !== (mode === 'sandbox') || result.metadata?.billingReference !== reference ||
-    !['APPROVED','PENDING','REJECTED','CANCELLED'].includes(result.status)) {
+    !['APPROVED','PAID','PENDING','FAILED','REJECTED','CANCELLED'].includes(result.status)) {
     throw new TransparentChargeError('provider_response_mismatch', true);
   }
-  return { id: result.id, status: result.status, cardToken: typeof result.cardToken === 'string' ? result.cardToken : null,
+  const status = result.status === 'PAID' ? 'APPROVED' : result.status === 'FAILED' ? 'REJECTED' : result.status;
+  return { id: result.id, status, cardToken: typeof result.cardToken === 'string' ? result.cardToken : null,
     lastFour: /^\d{4}$/.test(result.lastFour || '') ? result.lastFour : null };
 }

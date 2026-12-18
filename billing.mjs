@@ -519,6 +519,16 @@ export async function abacateWebhook(request, env, url) {
   const isDevKey = config.apiKey.startsWith("abc_dev_");
   if (Boolean(event.devMode) !== isDevKey) return failure("Modo do evento não corresponde à chave configurada.", 403);
 
+  if (['transparent.refunded','transparent.disputed','transparent.lost'].includes(event.event)) {
+    try {
+      const {recordTransparentIncident}=await import('./transparent-payment-incidents.mjs');
+      const result=await recordTransparentIncident(env.APP,event);
+      return json({received:true,matched:result.matched});
+    } catch {
+      return failure("Não foi possível registrar a ocorrência financeira.",503);
+    }
+  }
+
   const supported = new Set(["subscription.completed", "subscription.trial_started", "subscription.renewed", "subscription.payment_failed", "subscription.plan_changed", "subscription.cancelled"]);
   if (!supported.has(event.event)) return json({ received: true });
   const checkout = event.data.checkout || {}, sub = event.data.subscription || {}, customer = event.data.customer || {}, payment = event.data.payment || {};
