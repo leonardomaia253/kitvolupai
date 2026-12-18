@@ -22,6 +22,11 @@ import VolupBrand from "../components/VolupBrand.astro";
           <p class="admin-help">Indica a presença de configurações. A conexão com cada provedor precisa ser validada separadamente.</p>
           <ul id="readiness-list"></ul>
         </section>
+        <section class="admin-readiness" aria-labelledby="funnel-title">
+          <h2 id="funnel-title">Conversão nos últimos 30 dias</h2>
+          <p class="admin-help">Eventos agregados do navegador. Os números podem incluir repetições e não representam receita conciliada.</p>
+          <ul id="funnel-list"></ul>
+        </section>
         <div class="admin-choice" role="group" aria-label="Ambiente de cobrança">
           <button id="mode-sandbox" type="button" aria-pressed="false">Sandbox</button>
           <button id="mode-production" type="button" aria-pressed="false">Produção</button>
@@ -45,6 +50,6 @@ import VolupBrand from "../components/VolupBrand.astro";
       <p><a id="admin-login" href="/conta/" hidden>Entre na conta Volup autorizada e recarregue esta página.</a></p>
     </section>
   </main>
-  <script is:inline type="module" src="/static/admin.js?v=6"></script>
+  <script is:inline type="module" src="/static/admin.js?v=7"></script>
 </body>
 </html>

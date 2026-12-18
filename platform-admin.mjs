@@ -41,6 +41,8 @@ export async function platformBillingMode(request, env, url) {
       return [row.mode, { checkedAt: row.checked_at, product: result.product, webhook: result.webhook }];
     }));
     const schedulerHealth = await env.APP.prepare("SELECT scheduled_at,completed_at,processed,review_required FROM billing_scheduler_health WHERE id='billing'").first();
+    const funnel = (await env.APP.prepare("SELECT event,tool,SUM(total) AS total FROM funnel_daily WHERE day>=? GROUP BY event,tool ORDER BY event,tool")
+      .bind(new Date(Date.now()-29*86400000).toISOString().slice(0,10)).all()).results || [];
     return response({
       mode,
       configured: configured(mode),
@@ -50,6 +52,7 @@ export async function platformBillingMode(request, env, url) {
       integrations: integrationReadiness(env),
       providerHealth,
       schedulerHealth,
+      funnel,
     });
   }
   if (request.method !== "POST") return response({ error: "Método não permitido." }, 405);

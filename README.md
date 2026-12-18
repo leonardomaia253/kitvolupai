@@ -36,6 +36,10 @@ Os testes incluem verificações automatizadas de acessibilidade nas páginas p�
 
 Execute `pnpm audit:responsive https://kit.volupai.com` para verificar IDs duplicados e transbordamento horizontal em larguras de 320, 390, 768 e 1440 pixels. A auditoria automatizada não cobre todos os estados interativos ou leitores de tela.
 
+Para medir LCP e deslocamentos de layout em Chromium com viewport móvel, execute `node scripts/audit-web-vitals.mjs https://kit.volupai.com`. O [relatório de 18/12/2026](docs/mobile-synthetic-2026-12-18.json) usa rede sem limitação. Dados de campo e INP exigem medições com usuários reais.
+
+As páginas públicas das ferramentas têm metadados, dados estruturados e links relacionados próprios. O painel administrativo mostra contagens agregadas de uso e conversão dos últimos 30 dias. A medição respeita GPC e Do Not Track e não envia conteúdo de formulários.
+
 O catálogo usa componentes visuais inspirados em shadcn/ui. A referência das quatro seções capturadas está em `/design-system/` e não é indexada. Os fluxos comerciais mantêm seus controles e integrações próprios.
 
 Os testes de navegador compilam o Astro e iniciam um Worker local com bancos D1 temporários. As chamadas externas são simuladas quando indicado nos testes. O script `scripts/smoke-workers-ai.mjs --live` usa o serviço remoto de IA e pode gerar custos. O servidor Go em `main.go` é uma implementação local legada e não oferece a paridade de autenticação, cobrança e integrações do Worker.

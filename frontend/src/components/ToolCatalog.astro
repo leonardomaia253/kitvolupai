@@ -5,15 +5,28 @@ import ToolRuntime from "./ToolRuntime.astro";
 import ToolIcon from "./ToolIcon.astro";
 import DunsTool from "./DunsTool.astro";
 import PlayTool from "./PlayTool.astro";
+import { getToolSeo, relatedTools } from "../data/seo.mjs";
 const { selectedTool } = Astro.props;
 const areas = [...new Set(catalog.map((tool) => tool.group))];
 const canonical = selectedTool ? `https://kit.volupai.com/ferramentas/${selectedTool.slug}/` : "https://kit.volupai.com/ferramentas/";
+const seo = selectedTool ? getToolSeo(selectedTool.slug) : null;
+const pageTitle = seo ? `${seo.title} | Kit Volup AI` : "Ferramentas comerciais gratuitas online | Kit Volup AI";
+const pageDescription = seo?.description || "Acesse ferramentas comerciais gratuitas para propostas, consulta de CNPJ, leads, follow-up, comissões e documentos. Comece pelo navegador.";
+const structuredData = seo
+  ? { "@context":"https://schema.org", "@type":"SoftwareApplication", name:seo.title, description:seo.description, url:canonical, applicationCategory:"BusinessApplication", operatingSystem:"Web", inLanguage:"pt-BR", isAccessibleForFree:true, offers:{"@type":"Offer",price:"0",priceCurrency:"BRL"}, publisher:{"@type":"Organization",name:"Volup AI",url:"https://volupai.com/"} }
+  : { "@context":"https://schema.org", "@type":"CollectionPage", name:pageTitle, description:pageDescription, url:canonical, mainEntity:{"@type":"ItemList",itemListElement:catalog.map((tool,index)=>({"@type":"ListItem",position:index+1,url:`${canonical}${tool.slug}/`,name:getToolSeo(tool.slug).title}))} };
+const related = selectedTool ? (relatedTools[selectedTool.slug] || []).map(slug=>catalog.find(tool=>tool.slug===slug)).filter(Boolean) : [];
 ---
 <!doctype html>
 <html lang="pt-BR">
 <head>
+  <script is:inline src="/static/funnel.js?v=1" defer></script>
+  {selectedTool && <link rel="stylesheet" href="/static/seo-discovery.css?v=1">}
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#f7f6f2">
-    <meta name="description" content={selectedTool?.description || "Ferramentas para organizar oportunidades, preparar propostas e acompanhar o trabalho comercial da sua equipe."}><link rel="canonical" href={canonical}><title>{selectedTool ? `${selectedTool.title} · Kit Volup AI` : "Ferramentas Comerciais — Kit Volup AI"}</title>{selectedTool && <script is:inline src="/static/account-cache-guard.js?v=2"></script>}<link rel="stylesheet" href="/static/style.css?v=3"><link rel="stylesheet" href="/static/tools.css?v=29"><link rel="stylesheet" href="/static/volup-brand.css?v=6"><link rel="stylesheet" href="/static/ux-fixes.css?v=4">{selectedTool && <><link rel="stylesheet" href="/static/document-tools.css?v=1"><link rel="stylesheet" href="/static/seo-tool.css?v=2"></>}<link rel="stylesheet" href="/static/product-ui.css?v=3">
+    <meta name="description" content={pageDescription}><meta name="robots" content="index,follow"><link rel="canonical" href={canonical}><title>{pageTitle}</title>
+  <meta property="og:type" content="website"><meta property="og:locale" content="pt_BR"><meta property="og:title" content={pageTitle}><meta property="og:description" content={pageDescription}><meta property="og:url" content={canonical}>
+  <meta name="twitter:card" content="summary"><meta name="twitter:title" content={pageTitle}><meta name="twitter:description" content={pageDescription}>
+  <script type="application/ld+json" set:html={JSON.stringify(structuredData)} />{selectedTool && <script is:inline src="/static/account-cache-guard.js?v=2"></script>}<link rel="stylesheet" href="/static/style.css?v=3"><link rel="stylesheet" href="/static/tools.css?v=29"><link rel="stylesheet" href="/static/volup-brand.css?v=6"><link rel="stylesheet" href="/static/ux-fixes.css?v=4">{selectedTool && <><link rel="stylesheet" href="/static/document-tools.css?v=1"><link rel="stylesheet" href="/static/seo-tool.css?v=2"></>}<link rel="stylesheet" href="/static/product-ui.css?v=3">
   <link rel="stylesheet" href="/static/ui-foundation.css?v=1">
   <link rel="stylesheet" href="/static/shadcn-foundation.css?v=3">
   {selectedTool?.id === "tool-play" && <link rel="stylesheet" href="/static/play-tool.css?v=1">}
@@ -21,8 +34,8 @@ const canonical = selectedTool ? `https://kit.volupai.com/ferramentas/${selected
 <body class:list={["tools-page", { "focused-tool-page": Boolean(selectedTool) }]} data-tool-slug={selectedTool?.slug}>
   <header class="topbar"><VolupBrand /><nav class="top-nav"><a class="nav-active" href="/ferramentas/">Ferramentas</a><a href="/proposta/">Criar proposta</a><a href="/conta/">Minha conta</a></nav></header>
   <main class="tools-wrap">
-    <div class="tools-intro"><h1>Qual tarefa você quer resolver?</h1><p>Escolha uma ferramenta para começar.</p></div>
-    {selectedTool && <header class="server-tool-heading"><h1>{selectedTool.title}</h1><p>{selectedTool.description}</p></header>}
+    {!selectedTool && <div class="tools-intro"><h1>Ferramentas comerciais gratuitas</h1><p>Escolha uma tarefa para começar pelo navegador. Recursos com IA e uso ampliado estão disponíveis no Pro.</p></div>}
+    {selectedTool && <header class="server-tool-heading" data-seo-title={seo?.title}><h1>{seo?.title}</h1><p>{selectedTool.description}</p></header>}
     {selectedTool && <p class="workspace-auth-loading" role="status">Confirmando acesso à organização…</p>}
     <div class="tool-launcher" hidden={Boolean(selectedTool)}>
       <div class="launcher-controls">
@@ -31,7 +44,7 @@ const canonical = selectedTool ? `https://kit.volupai.com/ferramentas/${selected
       </div>
       <p class="launcher-empty" role="status" hidden>Nenhuma tarefa encontrada. Tente outro termo.</p>
       <nav class="gc-grid" aria-label="Ferramentas comerciais">
-        {catalog.map((tool, index) => <a class="gc-card" href={`/ferramentas/${tool.slug}/`} data-tool-id={tool.id} data-tool-group={tool.group}>
+        {catalog.map((tool, index) => <a class="gc-card" href={`/ferramentas/${tool.slug}/`} data-tool-id={tool.id} data-tool-group={tool.group} data-search={getToolSeo(tool.slug).title}>
           <span class="gc-tool-icon"><ToolIcon id={tool.id} /></span>
           <span class="gc-card-copy"><span class="gc-card-category">{tool.group}</span><strong class="gc-card-title">{tool.title}</strong><span class="gc-card-description">{tool.description}</span></span>
         </a>)}
@@ -76,5 +89,10 @@ const canonical = selectedTool ? `https://kit.volupai.com/ferramentas/${selected
       <details class="backup-panel"><summary>Backup de dados</summary><p>Exporte uma cópia ou restaure um arquivo salvo.</p><div class="backup-actions"><button class="backup-action" id="backup-export">Exportar backup</button><label class="backup-action backup-import">Importar backup<input id="backup-file" type="file" accept="application/json,.json"></label></div></details>
       <p class="backup-status" id="backup-status" role="status" aria-live="polite"></p>
     </footer></Fragment>}
-    </main>{selectedTool ? <ToolRuntime slug={selectedTool.slug} /> : <script is:inline src="/static/catalog-filter.js?v=1" defer></script>}
+    {selectedTool && seo && <aside class="tool-discovery" aria-label="Sobre esta ferramenta">
+        <h2>Como usar</h2><p>{seo.guidance}</p>
+        {related.length>0 && <><h2>Ferramentas relacionadas</h2><nav aria-label="Ferramentas relacionadas">{related.map(tool=><a href={`/ferramentas/${tool.slug}/`}>{getToolSeo(tool.slug).title}</a>)}</nav></>}
+        <a href="/ferramentas/">Ver todas as ferramentas</a>
+      </aside>}
+    </main>{selectedTool ? <ToolRuntime slug={selectedTool.slug} /> : <script is:inline src="/static/catalog-filter.js?v=2" defer></script>}
 </body></html>

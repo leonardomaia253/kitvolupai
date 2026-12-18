@@ -10,7 +10,7 @@
     const query = normalize(search.value.trim());
     let visible = 0;
     for (const card of cards) {
-      const matches = (area.value === 'Todas' || card.dataset.toolGroup === area.value) && (!query || normalize(card.textContent).includes(query));
+      const matches = (area.value === 'Todas' || card.dataset.toolGroup === area.value) && (!query || normalize(card.textContent+' '+(card.dataset.search||'')).includes(query));
       card.hidden = !matches;
       if (matches) visible++;
     }

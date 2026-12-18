@@ -21,6 +21,13 @@ const status = document.getElementById("admin-status");
         configured.production = Boolean(data.productionConfigured);
         productionAuthorized = Boolean(data.productionCheckoutEnabled);
         const readiness = document.getElementById("readiness-list");
+        const funnel=document.getElementById('funnel-list');
+        const labels={tool_open:'Ferramenta aberta',tool_action:'Ação iniciada',tool_saved:'Resultado salvo',proposal_start:'Proposta iniciada',account_start:'Cadastro iniciado',signup_complete:'Cadastro enviado',pro_view:'IA Pro selecionada',checkout_start:'Checkout iniciado',subscription_confirmed:'Assinatura confirmada na interface'};
+        funnel.replaceChildren(...(data.funnel?.length ? data.funnel.map(row=>{
+          const item=document.createElement('li'),label=document.createElement('span'),value=document.createElement('span');
+          label.textContent=(labels[row.event]||row.event)+(row.tool?' · '+row.tool:'');value.textContent=String(row.total);
+          item.append(label,value);return item;
+        }) : [Object.assign(document.createElement('li'),{textContent:'Ainda não há eventos registrados.'})]));
         const rows = [
           ["AbacatePay sandbox", configured.sandbox ? "Configurado" : "Pendente"],
           ["AbacatePay produção", configured.production ? "Configurado" : "Pendente"],

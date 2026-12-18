@@ -4,6 +4,7 @@ import VolupBrand from "../components/VolupBrand.astro";
 <!doctype html>
 <html lang="pt-BR">
 <head>
+  <script is:inline src="/static/funnel.js?v=1" defer></script>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#f7f6f2">
   <meta name="description" content="Entre no Kit Comercial Volup AI para compartilhar e sincronizar seu espaço de trabalho."><meta name="robots" content="noindex,nofollow"><link rel="canonical" href="https://kit.volupai.com/conta/"><title>Sua conta — Kit Comercial Volup AI</title>
   <link rel="stylesheet" href="/static/style.css?v=3"><link rel="stylesheet" href="/static/volup-brand.css?v=6"><link rel="stylesheet" href="/static/account.css?v=3"><link rel="stylesheet" href="/static/account-danger.css?v=1"><link rel="stylesheet" href="/static/account-legal.css?v=1"><link rel="stylesheet" href="/static/ux-fixes.css?v=4">
@@ -301,6 +302,7 @@ import VolupBrand from "../components/VolupBrand.astro";
         if (!challengeToken) throw new Error("Conclua a verificação de segurança.");
         const result = await auth.signUp.email({ name: values.get("name"), email: values.get("email"), password: values.get("password"), callbackURL: `${location.origin}/conta/` }, { headers: { "X-Turnstile-Token": challengeToken } });
         if (result.error) throw new Error(result.error.message || "Não foi possível criar a conta.");
+        window.kitMeasure?.('signup_complete');
         form.reset();
         message("Confira seu e-mail e abra o link de confirmação. Depois, entre para criar sua organização.");
       } catch (error) { message(error.message, true); }
@@ -398,6 +400,7 @@ import VolupBrand from "../components/VolupBrand.astro";
     }
     let closeTransparent;
     $("billing-upgrade").addEventListener("click", async () => {
+      window.kitMeasure?.('checkout_start');
       const button=$("billing-upgrade"); button.disabled=true;
       try {
         const organizationId=$("organization-select").value;
@@ -412,7 +415,7 @@ import VolupBrand from "../components/VolupBrand.astro";
         closeTransparent=await mountTransparentCheckout(root,config,async payload=>{
           if($('organization-select').value!==organizationId) throw new Error('Organização alterada.');
           const result=await billingRequest('/api/billing/transparent/submit',{organizationId,...payload,acceptLegal:!workspace.legalAccepted && $('billing-legal-checkbox').checked});
-          if(result.status==='approved') await loadWorkspace();
+          if(result.status==='approved') { window.kitMeasure?.('subscription_confirmed'); await loadWorkspace(); }
           return result;
         });
       } catch(error) { message(error.message,true); }

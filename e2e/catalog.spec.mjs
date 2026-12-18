@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { getToolSeo } from '../frontend/src/data/seo.mjs';
 const catalog = JSON.parse(readFileSync(new URL('../frontend/src/data/catalog.json', import.meta.url), 'utf8'));
 
 test('catalog does not load the tool workspace runtime', async ({ page }) => {
@@ -18,7 +19,7 @@ test('catalog links and icons are available before JavaScript', async ({ browser
     await expect(page.locator('.gc-card[href^="/ferramentas/"]')).toHaveCount(catalog.length);
     await expect(page.locator('.gc-card .gc-tool-icon svg')).toHaveCount(catalog.length);
     await page.locator('.gc-card').first().click();
-    await expect(page).toHaveTitle('Preço e desconto · Kit Volup AI');
+    await expect(page).toHaveTitle(getToolSeo('precos-e-descontos').title+' | Kit Volup AI');
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', 'https://kit.volupai.com/ferramentas/precos-e-descontos/');
   } finally { await context.close(); }
 });
@@ -28,7 +29,7 @@ test('catalog filtering and navigation update metadata', async ({ page }) => {
   await page.getByRole('searchbox', { name: 'Buscar ferramenta' }).fill('CNPJ');
   await expect(page.locator('.gc-card:visible')).toHaveCount(1);
   await page.locator('.gc-card:visible').click();
-  await expect(page).toHaveTitle('Consulta de CNPJ · Kit Volup AI');
+  await expect(page).toHaveTitle(getToolSeo('consulta-cnpj').title+' | Kit Volup AI');
   await page.locator('.flow-back').click();
-  await expect(page).toHaveTitle('Ferramentas Comerciais — Kit Volup AI');
+  await expect(page).toHaveTitle('Ferramentas comerciais gratuitas online | Kit Volup AI');
 });

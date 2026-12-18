@@ -1,5 +1,11 @@
 const $ = (id) => document.getElementById(id);
 const say = (id, value) => { const target = $(id); if (target) target.textContent = value; };
+const showProAccess = (id, message) => {
+  const target=$(id); if(!target) return;
+  target.textContent=message+' ';
+  const link=document.createElement('a');link.href='/conta/';link.textContent='Acessar minha conta';
+  target.append(link);
+};
 const brl = (value) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(value) || 0);
 const activeOrganizationForStorage = () => { try { return sessionStorage.getItem('kit:active-organization') || ''; } catch { return ''; } };
 const localStoreKey = (key, organizationId = activeOrganizationForStorage()) => organizationId ? `kit:org:${organizationId}:${key}` : `kit:${key}`;
@@ -216,6 +222,8 @@ function addToolHistory(type, title, data) {
   if (entries.length >= 1000) return {ok:false,message:'O histórico atingiu mil resultados. Exclua registros antigos antes de continuar.'};
   entries.unshift({ id: crypto.randomUUID(), type, title, data, createdAt: new Date().toISOString() });
   if (!writeStore('tool-history', entries)) return {ok:false,message:'Não foi possível salvar. Confira o espaço disponível no navegador.'};
+  const slug=location.pathname.match(/^\/ferramentas\/([a-z0-9-]+)\/?$/)?.[1];
+  if(slug) window.kitMeasure?.('tool_saved',slug);
   renderToolHistory();
   return {ok:true,message:`Resultado salvo ${storageDescription()}.`};
 }
@@ -629,14 +637,18 @@ let meetingSummary = '', meetingTasks = [], lastMeetingRecord = null;
 const meetingHistoryAction = addHistoryAction('m-result', 'meeting-notes', 'Notas organizadas', () => lastMeetingRecord);
 async function requestProAI(path, payload, statusId) {
   const organizationId = sessionStorage.getItem('kit:active-organization');
-  if (!organizationId) { say(statusId, 'Entre na sua conta e selecione uma organização para usar o Pro.'); return null; }
+  if (!organizationId) { showProAccess(statusId, 'Entre na conta e selecione uma organização para usar a IA. O modo local continua disponível.'); return null; }
   const button = $(path.includes('meeting') ? 'm-ai-summarize' : 'msg-ai-generate');
   button.disabled = true; say(statusId, 'Processando no Cloudflare Workers AI…');
   try {
     const response = await fetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...payload, organizationId }) });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-      const message = response.status === 401 ? 'Entre na sua conta para usar este recurso.' : response.status === 402 ? 'Este recurso exige o plano Pro ativo. Acesse /conta para assinar.' : data.error || 'A geração não foi concluída. Tente novamente.';
+      if(response.status===401 || response.status===402) {
+        showProAccess(statusId,response.status===401?'Entre na conta para usar a IA.':'O plano Pro libera a adaptação com IA. Você pode continuar no modo local gratuito.');
+        return null;
+      }
+      const message = data.error || 'A geração não foi concluída. Tente novamente.';
       say(statusId, message); return null;
     }
     say(statusId, `${data.remaining} de ${data.limit} gerações de IA restantes neste ciclo.`);

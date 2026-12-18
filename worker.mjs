@@ -21,6 +21,7 @@ import { cleanDurableRateLimits } from "./durable-rate-cleanup.mjs";
 import { saveProposal, savedProposalApi } from "./saved-proposals.mjs";
 
 import { validWorkspaceTimestamp, upsertWorkspaceChange, upsertWorkspaceDeletion } from './workspace-records.mjs';
+import { funnelMetricsApi } from './funnel-metrics.mjs';
 
 const encoder = new TextEncoder();
 const memory = new Map();
@@ -661,6 +662,9 @@ export default {
     const maintenance = new Date(scheduledTime).getUTCMinutes() % 15 === 0;
     ctx.waitUntil(reconcileScheduled(env, { includeRefunds: maintenance }).then(stats => recordBillingSchedulerHealth(env, scheduledTime, stats)));
     if (maintenance) ctx.waitUntil(refreshBillingHealth(env).catch(() => console.error('Billing provider health check failed.')));
+    if (maintenance && env.APP) ctx.waitUntil(env.APP.prepare(
+      "DELETE FROM funnel_event_dedupe WHERE event_id IN (SELECT event_id FROM funnel_event_dedupe WHERE created_at<? LIMIT 1000)"
+    ).bind(new Date(Date.now()-2*86400000).toISOString()).run().catch(()=>{}));
     if (env.REGISTER_KIT_PRODUCTION_WEBHOOK_ONCE === 'true') {
       ctx.waitUntil(registerMissingProductionWebhook(env).catch(() => console.error('Webhook registration requires review.')));
     }
@@ -687,6 +691,10 @@ export default {
       if (url.pathname === "/api/auth-config" && request.method === "GET") {
         return json({ signupEnabled: signupConfigured(env), siteKey: signupConfigured(env) ? env.TURNSTILE_SITE_KEY : null }, 200, { "Cache-Control": "no-store" });
       }
+      if (url.pathname === '/api/funnel') return await funnelMetricsApi(request,env,url,async()=>{
+        const subject=await crypto.subtle.digest('SHA-256',encoder.encode((env.AUTH_SECRET || 'funnel')+new Date().toISOString().slice(0,10)+clientKey(request)));
+        return allowDurable(env,request,'funnel',120,60000,Array.from(new Uint8Array(subject),n=>n.toString(16).padStart(2,'0')).join(''));
+      });
       if (/^\/api\/auth\/sign-up\/email\/?$/.test(url.pathname) && request.method === "POST") {
         if (!signupConfigured(env)) return error("Cadastro público temporariamente indisponível.", 503);
         if (!safeSameOrigin(request, url) || !await verifySignup(request, env, url.hostname)) return error("Confirme a verificação de segurança e tente novamente.", 403);

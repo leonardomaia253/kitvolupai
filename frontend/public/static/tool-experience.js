@@ -20,6 +20,7 @@ function initializeToolExperience() {
   const directory=document.querySelector('.tool-launcher');
   if(!directory)return;
   function setPageMetadata(entry){
+    if(entry && entry.slug===document.body.dataset.toolSlug) return;
     document.title=entry?`${entry.title} · Kit Volup AI`:'Ferramentas Comerciais — Kit Volup AI';
     const canonical=document.querySelector('link[rel="canonical"]');
     if(canonical)canonical.href='https://kit.volupai.com/ferramentas/'+(entry?entry.slug+'/':'');
@@ -147,17 +148,21 @@ function initializeToolExperience() {
   }
   function openTool(entry,push){
     if(!entry)return;
+    if(push && document.body.dataset.toolSlug && entry.slug!==document.body.dataset.toolSlug) {
+      location.assign('/ferramentas/'+entry.slug+'/');return;
+    }
     setPageMetadata(entry);
     document.body.classList.add('focused-tool-page');directory.hidden=true;focus.hidden=false;
     entry.panel.open=true;
     label.textContent=entry.group;
-    title.textContent=entry.title;desc.textContent=entry.description;
+    const serverHeading=document.querySelector('.server-tool-heading');
+    title.textContent=entry.slug===document.body.dataset.toolSlug && serverHeading?.dataset.seoTitle || entry.title;desc.textContent=entry.description;
     entries.forEach((item)=>{item.panel.hidden=item!==entry;});
     title.focus({preventScroll:true});
     if(push&&location.pathname!=='/ferramentas/'+entry.slug+'/')history.pushState({kitTool:entry.slug},'','/ferramentas/'+entry.slug+'/');
     window.scrollTo({top:0,behavior:scrollBehavior()});
   }
-  bar.querySelector('.flow-back').addEventListener('click',(event)=>{event.preventDefault();showDirectory(true,true);});
+  // Use the canonical directory URL for a full document navigation.
   window.addEventListener('popstate',()=>{
     let path=decodeURIComponent(location.pathname.split('/').filter(Boolean).at(-1)||'');
     if(path==='propostas-paradas')path='follow-ups';
