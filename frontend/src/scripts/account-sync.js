@@ -216,7 +216,7 @@ if (status && loadButton && sendButton) {
     }
     const marker = cacheKey(organizationId);
     if (changed && !sessionStorage.getItem(marker)) { sessionStorage.setItem(marker, "1"); location.reload(); }
-    status.textContent = "Dados desta organização sincronizados neste navegador.";
+    status.textContent = "Dados da equipe atualizados neste navegador. Alterações novas serão sincronizadas automaticamente.";
     window.dispatchEvent(new CustomEvent("kit:workspace-synced"));
   }
 
@@ -309,7 +309,7 @@ if (status && loadButton && sendButton) {
       const syncedHere = sessionStorage.getItem(syncKey(organizationId)) === "2";
       const localExists = hasLocalData();
       if (!syncedHere && localExists) {
-        status.textContent = remote.initialized ? "Há dados neste navegador e na organização. Escolha como continuar." : "A organização ainda não tem dados. Você pode iniciar com os deste navegador.";
+        status.textContent = remote.initialized ? "Encontramos dados locais e da equipe. Você pode substituir os dados deste navegador pelos da equipe ou adicionar os dados locais à equipe; alterações mais recentes prevalecem." : "A equipe ainda não tem registros. Você pode iniciar o espaço compartilhado com os dados deste navegador.";
         loadButton.hidden = !remote.initialized; sendButton.hidden = false;
         return;
       }

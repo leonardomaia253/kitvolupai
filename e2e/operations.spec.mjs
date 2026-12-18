@@ -135,11 +135,21 @@ test('follow-up is saved and survives reload', async ({ page }) => {
 
 test('goal projection calculates weighted pipeline', async ({ page }) => {
   await openTool(page, 'goals');
+  await expect(page.locator('#g-save')).toBeHidden();
+  await expect(page.locator('#g-export')).toBeHidden();
   await completeSteps(page, { '#g-name': 'Equipe', '#g-goal': '10000', '#g-sold': '6000', '#g-pipe': '8000', '#g-conversion': '50', '#g-start': '2027-01-01', '#g-end': '2027-01-31' });
   await page.locator('#g-calc').click();
   await expect(page.locator('#g-result')).toContainText('60.0%');
+  await expect(page.locator('#g-save')).toBeVisible();
+  await page.locator('.tool-panel:not([hidden]) .flow-back').last().click();
+  await page.locator('#g-sold').fill('7000');
+  await expect(page.locator('#g-save')).toBeHidden();
+  await expect(page.locator('#g-result')).toContainText('Dados alterados');
+  await page.locator('#g-calc').click();
   await page.locator('#g-save').click();
   await expect(page.locator('#g-scenarios')).toContainText('Equipe');
+  await expect(page.locator('#g-export')).toBeVisible();
+  await expect(page.locator('#g-scenarios-title')).toContainText('neste navegador');
 });
 
 test('company lookup transfers the company to lead qualification', async ({ page }) => {
@@ -149,8 +159,9 @@ test('company lookup transfers the company to lead qualification', async ({ page
   await page.locator('#cnpj-search').click();
   await expect(page.locator('#cnpj-result')).toContainText('Acme');
   await page.locator('#cnpj-fill-lead').click();
+  await expect(page.locator('.tool-panel:not([hidden])')).toHaveAttribute('data-tool-id', 'tool-lead');
   await expect(page.locator('#l-company')).toHaveValue('Acme');
-  await completeSteps(page, { '#l-name': 'Ana', '#l-need': 'Automatizar vendas', '#l-source': 'Outbound', '#l-fit': '2', '#l-urgency': '2', '#l-decision': '2', '#l-budget': '2' });
+  await completeSteps(page, { '#l-name': 'Ana', '#l-need': 'Automatizar vendas', '#l-source': 'Prospecção da equipe', '#l-fit': '2', '#l-urgency': '2', '#l-decision': '2', '#l-budget': '2' });
   await page.locator('#l-score').click();
   await expect(page.locator('#l-result')).toContainText('100/100');
   await page.locator('#l-save').click();
