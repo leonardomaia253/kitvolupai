@@ -68,8 +68,7 @@ function initializeToolExperience() {
   const bar=document.createElement('div'); bar.className='flow-topbar';
   bar.innerHTML='<a class="flow-back" href="/ferramentas/">Todas as ferramentas</a>';
   const header=document.createElement('header'); header.className='focus-heading';
-  const label=document.createElement('p'); label.className='focus-category';
-  const title=document.createElement('h1'); title.tabIndex=-1; const desc=document.createElement('p'); header.append(label,title,desc);
+  const title=document.createElement('h1'); title.tabIndex=-1; const desc=document.createElement('p'); header.append(title,desc);
   const stage=document.createElement('section'); stage.className='focus-stage'; stage.append(...panels);
   focus.append(bar,header,stage); app.append(directory,focus); workspace.replaceWith(app);
   function makeFlow(entry){
@@ -110,7 +109,7 @@ function initializeToolExperience() {
     // Preserve result controls and nested content left inside the field group.
     if (fieldset) fieldset.replaceWith(...fieldset.childNodes);
     const nav=document.createElement('nav');nav.className='flow-controls';nav.setAttribute('aria-label','Etapas do fluxo');
-    if(steps.length===1)nav.classList.add('is-single-step');
+    if(steps.length===1){nav.classList.add('is-single-step');nav.hidden=true;}
     const progress=document.createElement('div');progress.className='flow-progress';progress.setAttribute('role','status');progress.setAttribute('aria-live','polite');
     const counter=document.createElement('span');counter.className='flow-step-text';
     const tracks=document.createElement('div');tracks.className='flow-progress-tracks';tracks.setAttribute('aria-hidden','true');steps.forEach(()=>tracks.append(document.createElement('i')));
@@ -154,7 +153,6 @@ function initializeToolExperience() {
     setPageMetadata(entry);
     document.body.classList.add('focused-tool-page');directory.hidden=true;focus.hidden=false;
     entry.panel.open=true;
-    label.textContent=entry.group;
     const serverHeading=document.querySelector('.server-tool-heading');
     title.textContent=entry.slug===document.body.dataset.toolSlug && serverHeading?.dataset.seoTitle || entry.title;desc.textContent=entry.description;
     entries.forEach((item)=>{item.panel.hidden=item!==entry;});

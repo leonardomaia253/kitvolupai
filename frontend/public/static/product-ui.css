@@ -113,18 +113,6 @@
   text-decoration: none;
 }
 .tools-page .focus-heading { max-width: none; padding: 20px 0 22px; }
-.tools-page .focus-category {
-  display: block;
-  min-height: 0;
-  margin: 0 0 6px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--ui-primary);
-  font-size: 14px;
-  font-weight: 500;
-  letter-spacing: 0;
-}
 .tools-page .focus-stage { width: 100%; }
 .tools-page .focus-stage .tool-panel { display: block !important; }
 .tools-page .focus-stage .tool-content {

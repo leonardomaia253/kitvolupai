@@ -200,7 +200,7 @@
 @media(max-width:520px){.flow-step-heading h2{font-size:15px}.flow-step-heading p{font-size:11px}}
 html.workspace-auth-pending .tool-grid{display:none}
 
-.tool-quota{margin:0 0 1rem;padding:.65rem .8rem;background:#f1f3ee;color:#435247;font-size:.86rem;border-left:2px solid #657a67}.tool-quota-notice{margin:0 0 1rem;padding:.75rem .85rem;background:#fff3e8;color:#713d17;font-size:.9rem}.tool-quota-notice a{color:inherit}
+.tool-quota{margin:0 0 1rem;padding:0;background:transparent;color:#435247;font-size:14px;line-height:1.55}.tool-quota-notice{margin:0 0 1rem;padding:0;background:transparent;color:#713d17;font-size:14px;line-height:1.55}.tool-quota-notice a{color:#28533b;font-weight:600;text-underline-offset:3px}
 
 .tools-page .launcher-controls{align-items:stretch;max-width:760px}
 .gc-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
@@ -261,7 +261,6 @@ html.workspace-auth-pending .tool-grid{display:none}
 @media(max-width:600px){.tools-page .tools-wrap{width:calc(100% - 32px);margin:20px auto 36px}.tools-page .tools-intro{margin-bottom:16px}.tools-page .tools-intro h1{font-size:26px}.tools-page .tools-intro>p:last-child{font-size:15px}}
 .tools-page .focus-heading{max-width:790px;padding:18px 0 16px}
 .tools-page .focus-heading h1{font-size:clamp(26px,3vw,32px);font-weight:600;line-height:1.25;letter-spacing:-.025em}
-.tools-page .focus-category{display:block;min-height:0;margin:0 0 6px;padding:0;background:transparent;color:var(--green);font-size:14px;font-weight:500;letter-spacing:0}
 .tools-page .focus-heading>p:last-child{margin-top:6px;font-size:15px;line-height:1.5}
 .tools-page .focus-stage .tool-content{gap:18px;padding:clamp(16px,2.5vw,24px);border-radius:2px}
 .tools-page .flow-step-heading h2,.tools-page .document-tool .flow-step-heading h2{font-size:18px;font-weight:600;letter-spacing:-.01em;line-height:1.35}
@@ -290,7 +289,6 @@ html.workspace-auth-pending .tool-grid{display:none}
 .flow-back{min-height:44px;padding:0 12px 0 0;color:#385543;font-size:14px;font-weight:600}
 .flow-back span{font-size:18px}
 .focus-heading{max-width:790px;padding:30px 0 26px}
-.focus-category{display:inline-flex;align-items:center;min-height:28px;margin:0 0 14px;padding:0 10px;border-radius:999px;background:#e9efe7;color:#385d43;font-size:12px;font-weight:650;letter-spacing:0}
 .focus-heading h1{margin:0;color:#1f2e24;font-size:clamp(38px,5.4vw,58px);font-weight:620;line-height:1.02;letter-spacing:-.055em;text-wrap:balance}
 .focus-heading>p:last-child{max-width:660px;margin:12px 0 0;color:#5d6b60;font-size:16px;line-height:1.55}
 .focus-stage{padding:0 0 18px}
@@ -349,7 +347,6 @@ html.workspace-auth-pending .tool-grid{display:none}
  .flow-topbar{min-height:50px}
  .flow-back{min-height:44px;font-size:14px}
  .focus-heading{padding:24px 0 22px}
- .focus-category{min-height:26px;margin-bottom:12px;font-size:12px}
  .focus-heading h1{font-size:clamp(34px,9vw,44px);line-height:1.04;letter-spacing:-.045em}
  .focus-heading>p:last-child{margin-top:10px;font-size:15px;line-height:1.5}
  .focus-stage{padding-bottom:10px}

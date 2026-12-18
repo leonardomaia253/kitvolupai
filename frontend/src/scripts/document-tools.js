@@ -106,12 +106,15 @@ if (operation) {
   function showQuota(quota) {
     const line = document.createElement('span');
     const label = quota.tier === 'pro' ? 'Pro' : 'gratuito';
-    line.textContent = `${quota.used} de ${quota.limit} unidades ${label} usadas neste ciclo. Os arquivos permanecem no dispositivo.`;
+    line.textContent = `Uso neste ciclo: ${quota.used} de ${quota.limit} unidades do plano ${label}.`;
     usageStatus.replaceChildren(line);
     if (quota.tier === 'free') {
       const note = document.createElement('span');
-      note.textContent = storageOrganization() ? ' Ao atingir o limite, o Pro libera até 1.000 unidades por ciclo.' : ' Ao atingir o limite local, entre na conta para compartilhar a cota com sua organização.';
+      note.textContent = storageOrganization() ? ' A cota é compartilhada pela equipe. O Pro inclui até 1.000 unidades por ciclo.' : ' Sem espaço ativo, a cota gratuita é controlada neste navegador. Entre e selecione um espaço para ver a cota compartilhada da equipe.';
       usageStatus.append(note);
+      if (storageOrganization()) {
+        const link = document.createElement('a'); link.className = 'document-quota-link'; link.href = '/conta/'; link.textContent = ' Ver plano Pro'; usageStatus.append(link);
+      }
     }
   }
 

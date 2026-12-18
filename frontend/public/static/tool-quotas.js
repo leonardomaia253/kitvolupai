@@ -11,7 +11,7 @@
     'tool-search': { tool: 'materials', free: 20, pro: 200, actions: ['materials-search', 'materials-search-shared', 'materials-share'] },
     'tool-short': { tool: 'links', free: 20, pro: 500, actions: ['short-create'] },
     'tool-commission': { tool: 'commission', free: 50, pro: 500, actions: ['c-calc'] },
-    'tool-calendar': { tool: 'calendar', free: 5, pro: 100, actions: ['cal-create', 'cal-check-availability'] },
+    'tool-calendar': { tool: 'calendar', free: 5, pro: 100, actions: ['cal-create', 'cal-check-availability', 'cal-create-connected'] },
     'tool-crm': { tool: 'crm', free: 20, pro: 200, actions: ['crm-load-provider', 'crm-ask'], changes: ['crm-file'] },
     'tool-duns': { tool: 'duns', free: 20, pro: 200, actions: ['duns-prepare', 'duns-lookup-cnpj'] },
   };
@@ -19,13 +19,14 @@
   const pending = new Map();
   const activeOrg = () => { try { return sessionStorage.getItem('kit:active-organization') || ''; } catch { return ''; } };
   const monthLabel = 'por mês';
+  const quotaScope = () => activeOrg() ? 'compartilhada pela equipe com este espaço ativo' : 'por endereço IP enquanto não há espaço ativo';
   const ensureBadge = (card, item) => {
     let badge = card.querySelector('.tool-quota');
     if (!badge) {
       badge = document.createElement('p'); badge.className = 'tool-quota'; badge.setAttribute('role', 'status');
       const content = card.querySelector('.tool-content'); content?.prepend(badge);
     }
-    badge.textContent = `Free ${item.free} usos ${monthLabel} · Pro ${item.pro} usos ${monthLabel}`;
+    badge.textContent = `Plano gratuito: até ${item.free} usos por mês. Plano Pro: até ${item.pro} por ciclo mensal. A cota é ${quotaScope()}.`;
     return badge;
   };
   const cards = new Map();
@@ -37,13 +38,16 @@
   const proposalForm = document.querySelector('form[action="/proposta"]');
   if (proposalForm) {
     const badge = document.createElement('p'); badge.className = 'tool-quota'; badge.setAttribute('role', 'status');
-    badge.textContent = `Free ${proposalPolicy.free} propostas ${monthLabel} · Pro ${proposalPolicy.pro} propostas ${monthLabel}`;
+    badge.textContent = `Plano gratuito: até ${proposalPolicy.free} propostas por mês. Plano Pro: até ${proposalPolicy.pro} por ciclo mensal. A contagem é ${quotaScope()}.`;
     proposalForm.prepend(badge);
   }
-  const tell = (card, message) => {
+  const tell = (card, message, showPlan = false) => {
     let notice = card.querySelector('.tool-quota-notice');
     if (!notice) { notice = document.createElement('p'); notice.className = 'tool-quota-notice'; notice.setAttribute('role', 'alert'); card.querySelector('.tool-content')?.prepend(notice); }
-    notice.textContent = message;
+    notice.replaceChildren(document.createTextNode(message));
+    if (showPlan) {
+      const link = document.createElement('a'); link.href = '/conta/'; link.textContent = ' Ver plano Pro, R$ 99,90 por mês.'; notice.append(link);
+    }
   };
   async function reserve(card, item) {
     const prior = pending.get(item.tool);
@@ -59,10 +63,10 @@
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw Object.assign(new Error(data.error || 'Não foi possível validar sua cota.'), { upgrade: data.upgradeRequired });
       const badge = ensureBadge(card, item);
-      badge.textContent = `${data.tier === 'pro' ? 'Pro' : 'Free'} · ${data.remaining} de ${data.limit} usos restantes neste mês`;
+      badge.textContent = `${data.tier === 'pro' ? 'Plano Pro' : 'Plano gratuito'}: ${data.remaining} de ${data.limit} usos restantes ${data.tier === 'pro' ? 'neste ciclo' : 'neste mês'}. A contagem é ${quotaScope()}.`;
       const notice = card.querySelector('.tool-quota-notice'); if (notice) notice.remove();
       return true;
-    })().catch((error) => { tell(card, `${error.message}${error.upgrade ? ' Assine o Pro em Minha conta.' : ''}`); return false; })
+    })().catch((error) => { tell(card, error.message, Boolean(error.upgrade)); return false; })
       .finally(() => pending.delete(item.tool));
     pending.set(item.tool, task); return task;
   }

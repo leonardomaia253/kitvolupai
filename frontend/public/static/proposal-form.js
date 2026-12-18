@@ -3,7 +3,7 @@ document.querySelector('#add-item').addEventListener('click', () => {
   if (items.children.length >= 100) return;
   const row = document.createElement('div');
   row.className = 'item-row';
-  row.innerHTML = '<label>Descrição<input name="item_description" required maxlength="180" placeholder="Serviço ou produto"></label><label class="quantity">Qtd.<input name="item_quantity" required type="number" min="1" step="1" value="1"></label><label class="price">Preço unitário<input name="item_price" required type="number" min="0" step="0.01" placeholder="0,00"></label><button class="remove-item" type="button" aria-label="Remover item" title="Remover item">×</button>';
+  row.innerHTML = '<label>Descrição<input name="item_description" required maxlength="180" placeholder="Serviço ou produto"></label><label class="quantity">Quantidade<input name="item_quantity" required type="number" min="1" step="1" value="1"></label><label class="price">Preço unitário<input name="item_price" required type="number" min="0" step="0.01" placeholder="0,00"></label><button class="remove-item" type="button" aria-label="Remover item" title="Remover item">Remover</button>';
   items.append(row);
   row.querySelector('input').focus();
 });
@@ -12,7 +12,7 @@ items.addEventListener('click', (event) => {
 });
 const validUntil = document.querySelector('[name="valid_until"]');
 const suggestedDate = new Date(); suggestedDate.setDate(suggestedDate.getDate() + 14);
-validUntil.value = suggestedDate.toISOString().slice(0, 10);
+validUntil.value = [suggestedDate.getFullYear(), String(suggestedDate.getMonth() + 1).padStart(2, '0'), String(suggestedDate.getDate()).padStart(2, '0')].join('-');
 
 const saveOptions = document.querySelector('#proposal-save-options');
 const saveCheck = document.querySelector('#proposal-save');
@@ -25,7 +25,7 @@ const historyMore = document.querySelector('#proposal-history-more');
 const requestKey = document.querySelector('#proposal-request-key');
 let nextOffset = null;
 let historyRequest = 0;
-const form = saveOptions.closest('form');
+const form = document.querySelector('#proposal-form');
 const updateSave = () => {
   saveOrg.disabled = !saveCheck.checked;
   saveOrg.required = saveCheck.checked;

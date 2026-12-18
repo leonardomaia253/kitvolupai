@@ -25,9 +25,11 @@
       <a href="https://www.dnb.com/en-us/smb/duns/get-a-duns.html" target="_blank" rel="noopener noreferrer">Solicitar número na D&B</a>
       <p id="duns-status" role="status"></p>
     </section>
-    <div class="tool-fields">
-      <label>Número recebido da D&B<input id="duns-number" inputmode="numeric" maxlength="9" placeholder="9 dígitos" /></label>
-    </div>
-    <p id="duns-number-status" role="status">O número informado será validado apenas quanto ao formato.</p>
+    <section class="duns-number-section" aria-labelledby="duns-number-title">
+      <h3 id="duns-number-title">Já tem um número D-U-N-S?</h3>
+      <p>Informe os nove dígitos recebidos da Dun &amp; Bradstreet. O Kit confere apenas o formato, não confirma o registro.</p>
+      <div class="tool-fields"><label>Número D-U-N-S<input id="duns-number" inputmode="numeric" maxlength="9" placeholder="Ex.: 123456789" /></label></div>
+      <p id="duns-number-status" role="status">A validação do formato aparece aqui.</p>
+    </section>
   </div>
 </details>

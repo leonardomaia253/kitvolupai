@@ -41,7 +41,6 @@
 .tools-page.focused-tool-page{background:var(--canvas);color:var(--ink)}
 .tools-page.focused-tool-page .topbar{background:var(--canvas)}
 .tools-page .flow-back{color:var(--green);font-size:14px}
-.tools-page .focus-category{border-radius:2px;background:var(--accent);color:var(--green)}
 .tools-page .focus-heading h1,.tools-page .flow-step-heading h2,.tools-page .tool-list-heading h3{color:var(--ink)}
 .tools-page .focus-heading>p:last-child,.tools-page .flow-step-heading p{color:var(--muted)}
 .tools-page .focus-stage .tool-content{border-color:var(--line);border-radius:2px;background:var(--paper)}

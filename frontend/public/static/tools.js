@@ -390,14 +390,14 @@ $('cnpj-fill-lead').addEventListener('click', () => {
   if (!companies.some((x) => x.cnpj === queriedCompany.cnpj)) companies.unshift({ ...queriedCompany, checkedAt: new Date().toISOString() });
   writeStore('companies', companies.slice(0, 1000)); renderCompanies();
   $('l-name').value = ''; $('l-company').value = queriedCompany.tradeName || queriedCompany.legalName;
-  $('l-source').value = 'Outbound'; $('l-result').textContent = `Empresa ${formatCnpj(queriedCompany.cnpj)} salva ${storageDescription()}. O cadastro não identifica uma pessoa de contato: preencha os dados da conversa antes de avaliar o lead.`;
+  $('l-source').value = 'Prospecção da equipe'; $('l-result').textContent = `Empresa ${formatCnpj(queriedCompany.cnpj)} salva ${storageDescription()}. O cadastro não identifica uma pessoa de contato: preencha os dados da conversa antes de avaliar o lead.`;
   window.kitNavigateToTool?.('tool-lead'); $('l-name').focus();
 });
 $('cnpj-saved').addEventListener('click', (event) => {
   const cnpj = event.target.dataset.companyDelete;
   if (cnpj) { writeStore('companies', readStore('companies').filter((item) => item.cnpj !== cnpj)); renderCompanies(); return; }
   const useCnpj = event.target.dataset.companyUse;
-  if (useCnpj) { const company = readStore('companies').find((item) => item.cnpj === useCnpj); if (!company) return; $('l-name').value = ''; $('l-company').value = company.tradeName || company.legalName; $('l-source').value = 'Outbound'; $('l-result').textContent = `Cadastro ${formatCnpj(company.cnpj)} carregado. Identifique uma pessoa de contato e valide o contexto comercial antes de avaliar o lead.`; window.kitNavigateToTool?.('tool-lead'); $('l-name').focus(); }
+  if (useCnpj) { const company = readStore('companies').find((item) => item.cnpj === useCnpj); if (!company) return; $('l-name').value = ''; $('l-company').value = company.tradeName || company.legalName; $('l-source').value = 'Prospecção da equipe'; $('l-result').textContent = `Cadastro ${formatCnpj(company.cnpj)} carregado. Identifique uma pessoa de contato e valide o contexto comercial antes de avaliar o lead.`; window.kitNavigateToTool?.('tool-lead'); $('l-name').focus(); }
 });
 $('cnpj-copy').addEventListener('click', async () => {
   if (!queriedCompany) return;
@@ -748,7 +748,9 @@ $('msg-ai-generate').addEventListener('click', async () => {
 // Goal dashboard shows pace, gap, and pipeline coverage, then stores named snapshots.
 function renderGoalScenarios() {
   const scenarios = readStore('goal-scenarios').filter((x) => typeof x.id === 'string' && typeof x.name === 'string' && Number.isFinite(x.goal) && Number.isFinite(x.percent) && Number.isFinite(x.sold));
-  $('g-scenarios').innerHTML = scenarios.length ? scenarios.map((x) => `<div class="saved-row"><span><b>${esc(x.name)}</b><small>${esc(x.period)} · ${x.percent.toFixed(1)}% da meta · ${brl(x.sold)} vendidos</small></span><span class="row-actions"><button class="text-button" data-goal-load="${esc(x.id)}">Abrir</button><button class="text-button" data-goal-delete="${esc(x.id)}">Excluir</button></span></div>`).join('') : 'Salve um cenário para comparar o progresso do período.';
+  $('g-scenarios-title').textContent = `Cenários salvos ${storageDescription()}`;
+  $('g-export').hidden = !scenarios.length;
+  $('g-scenarios').innerHTML = scenarios.length ? scenarios.map((x) => `<div class="saved-row"><span><b>${esc(x.name)}</b><small>${esc(x.period)} · ${x.percent.toFixed(1)}% da meta · ${brl(x.sold)} vendidos</small></span><span class="row-actions"><button class="text-button" data-goal-load="${esc(x.id)}">Abrir</button><button class="text-button" data-goal-delete="${esc(x.id)}">Excluir</button></span></div>`).join('') : 'Nenhum cenário salvo. Calcule um resultado e salve-o para comparar períodos.';
 }
 const monthStart = `${todayISO().slice(0, 7)}-01`;
 const monthEndDate = new Date(`${monthStart}T00:00:00Z`); monthEndDate.setUTCMonth(monthEndDate.getUTCMonth() + 1, 0);
@@ -765,12 +767,17 @@ function calculateGoal() {
   const coverage = remaining ? weighted / remaining : Infinity;
   const forecast = sold + weighted;
   const status = percent >= 100 ? 'Meta atingida.' : weighted >= remaining ? 'O pipeline ponderado cobre o valor que falta, conforme a conversão informada.' : 'O pipeline ponderado ainda não cobre o gap; aumente cobertura ou revise a conversão usada.';
+  $('g-save').hidden = false;
   $('g-progress').querySelector('span').style.width = `${Math.min(100, Math.max(0, percent))}%`;
   $('g-progress').setAttribute('aria-valuenow', String(Math.min(100, Math.max(0, percent))));
   say('g-result', `Atingimento ${percent.toFixed(1)}% · ${brl(sold)} de ${brl(goal)}\nGap ${brl(remaining)} · Projeção simples ${brl(forecast)} (${forecast >= goal ? 'acima' : 'abaixo'} da meta)\nPipeline ponderado ${brl(weighted)} · Cobertura do gap ${Number.isFinite(coverage) ? `${coverage.toFixed(2)}×` : 'meta atingida'}\nRitmo esperado hoje ${brl(expected)} · Ritmo diário necessário daqui até o fim ${brl(neededPerDay)}\n\n${status}`);
   return { goal, sold, pipeline, conversion, percent, remaining, weighted, coverage: Number.isFinite(coverage) ? coverage : 0, forecast, start, end, daysLeft };
 }
 $('g-calc').addEventListener('click', calculateGoal);
+for (const fieldId of ['g-goal','g-sold','g-pipe','g-conversion','g-start','g-end']) document.getElementById(fieldId).addEventListener('input', () => {
+  $('g-save').hidden = true;
+  $('g-result').textContent = 'Dados alterados. Calcule novamente para salvar o cenário atualizado.';
+});
 $('g-save').addEventListener('click', () => {
   const result = calculateGoal(); if (!result) return;
   const label = $('g-name').value.trim().slice(0, 100);
@@ -935,7 +942,7 @@ $('c-calc').addEventListener('click', () => {
   if (![sales, cancelled, goal, base, accelerator].every(Number.isFinite) || [sales, cancelled, goal].some((x) => x < 0 || x > 1e12) || cancelled > sales || base < 0 || accelerator < 0 || base > 100 || accelerator > 100) return say('c-result', 'Confira vendas, cancelamentos (que não podem exceder as vendas), meta e percentuais.');
   const eligible = sales - cancelled, excess = goal ? Math.max(0, eligible - goal) : eligible, attainment = goal ? eligible / goal * 100 : null;
   const basePay = eligible * base / 100, acceleratorPay = excess * accelerator / 100, total = basePay + acceleratorPay, effective = eligible ? total / eligible * 100 : 0;
-  say('c-result', `Vendas líquidas elegíveis: ${brl(eligible)}\nAtingimento: ${attainment === null ? 'meta não informada' : `${attainment.toFixed(1)}%`} · Parcela acima da meta: ${brl(excess)}\nComissão base (${base}%): ${brl(basePay)}\nAcelerador (${accelerator}% somente no excedente): ${brl(acceleratorPay)}\nEstimativa total: ${brl(total)} · taxa efetiva: ${effective.toFixed(2)}%\n\nEstimativa baseada nas regras preenchidas; valide a base de cálculo e as condições do plano de comissão da empresa.`);
+  say('c-result', `Vendas líquidas elegíveis: ${brl(eligible)}\nAtingimento: ${attainment === null ? 'meta não informada' : `${attainment.toFixed(1)}%`} · Parcela acima da meta: ${brl(excess)}\nComissão base (${base}%): ${brl(basePay)}\nAdicional (${accelerator}% somente no excedente): ${brl(acceleratorPay)}\nEstimativa total: ${brl(total)} · taxa efetiva: ${effective.toFixed(2)}%\n\nEstimativa baseada nas regras preenchidas; valide a base de cálculo e as condições do plano de comissão da empresa.`);
   lastCommissionRecord = { sales, cancelled, goal, basePercent: base, acceleratorPercent: accelerator, eligible, basePay, acceleratorPay, total };
   commissionHistoryAction.markReady();
 });

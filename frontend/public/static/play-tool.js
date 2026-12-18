@@ -41,6 +41,17 @@ function initialize() {
     payments:'Verificar o fluxo de compras e se o app recebe ou armazena histórico de transações.'
   };
   const status = (id, msg) => { el(id).textContent = msg; };
+  const quotaText = quota => {
+    if (!quota) return;
+    const mode = quota.tier === 'pro' ? 'Plano Pro' : 'Plano gratuito';
+    const period = quota.tier === 'pro' ? 'neste ciclo' : 'neste mês';
+    const scope = sessionStorage.getItem('kit:active-organization') ? 'mensal da equipe' : 'mensal por IP';
+    document.getElementById('play-quota-status').textContent = `${mode}: ${quota.remaining} de ${quota.limit} análises restantes ${period}. Cota ${scope}.`;
+  };
+  const upgradeLink = () => {
+    const link = node('a', 'Ver plano Pro, R$ 99,90 por mês.'); link.href = '/conta/';
+    el('status').append(document.createTextNode(' '), link);
+  };
   const invalidate = () => { generated=null; el('output').hidden=true; };
   el('review').addEventListener('input', invalidate);
   el('collect').addEventListener('change', () => {
@@ -131,10 +142,10 @@ function initialize() {
     try {
       const repository=el('repo').value.trim().replace(/^https:\/\/github\.com\//i,'').replace(/\/$/,'').replace(/\.git$/,'');
       const response=await fetch('/api/play/audit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({repository,token:el('token').value.trim(),organizationId:sessionStorage.getItem('kit:active-organization') || undefined})});
-      const data=await response.json(); if(!response.ok) throw new Error(data.error || 'Falha na análise.');
-      report=data; await loaded; renderTypes(); renderReport(); el('review').hidden=!template || Boolean(report.nextCursor);
-      status('status',report.nextCursor?'Primeiro lote concluído. Continue para analisar os demais arquivos.':'Análise concluída. Revise os indícios e confirme as práticas reais.');
-    } catch(error) { status('status',error.message || 'Falha na análise.'); }
+      const data=await response.json(); if(!response.ok) { status('status',data.error || 'Falha na análise.'); if(data.upgradeRequired) upgradeLink(); throw new Error('__status_already_shown__'); }
+      report=data; quotaText(data.quota); await loaded; renderTypes(); renderReport(); el('review').hidden=!template || Boolean(report.nextCursor);
+      status('status',report.nextCursor?'Primeiro lote concluído. Continue para analisar os demais arquivos.':'Análise concluída. Revise os indícios e confirme as práticas reais.'); quotaText(report.quota);
+    } catch(error) { if(error.message !== '__status_already_shown__') status('status',error.message || 'Falha na análise.'); }
     finally { el('token').value=''; button.disabled=false; }
   });
   function renderReport() {
@@ -161,7 +172,7 @@ function initialize() {
               body:JSON.stringify({repository:report.repository,token,cursor:report.nextCursor})});
             const data=await response.json(); if(!response.ok) throw new Error(data.error || 'Falha na continuação.');
             if(data.commit!==report.commit) throw new Error('O commit da continuação não confere.');
-            report={...report,...data,scanned:report.scanned+data.scanned,failed:report.failed+data.failed,
+            quotaText(data.quota); report={...report,...data,scanned:report.scanned+data.scanned,failed:report.failed+data.failed,
               manifestsScanned:report.manifestsScanned+data.manifestsScanned,
               coverageLimited:report.coverageLimited||data.coverageLimited,findings:[...report.findings,...data.findings]};
           }
