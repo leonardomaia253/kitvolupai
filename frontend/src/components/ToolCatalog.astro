@@ -5,7 +5,7 @@ import ToolRuntime from "./ToolRuntime.astro";
 import ToolIcon from "./ToolIcon.astro";
 import DunsTool from "./DunsTool.astro";
 import PlayTool from "./PlayTool.astro";
-import { getToolSeo, relatedTools } from "../data/seo.mjs";
+import { getToolSeo } from "../data/seo.mjs";
 const { selectedTool } = Astro.props;
 const areas = [...new Set(catalog.map((tool) => tool.group))];
 const canonical = selectedTool ? `https://kit.volupai.com/ferramentas/${selectedTool.slug}/` : "https://kit.volupai.com/ferramentas/";
@@ -15,7 +15,6 @@ const pageDescription = seo?.description || "Acesse ferramentas comerciais gratu
 const structuredData = seo
   ? { "@context":"https://schema.org", "@type":"SoftwareApplication", name:seo.title, description:seo.description, url:canonical, applicationCategory:"BusinessApplication", operatingSystem:"Web", inLanguage:"pt-BR", isAccessibleForFree:true, offers:{"@type":"Offer",price:"0",priceCurrency:"BRL"}, publisher:{"@type":"Organization",name:"Volup AI",url:"https://volupai.com/"} }
   : { "@context":"https://schema.org", "@type":"CollectionPage", name:pageTitle, description:pageDescription, url:canonical, mainEntity:{"@type":"ItemList",itemListElement:catalog.map((tool,index)=>({"@type":"ListItem",position:index+1,url:`${canonical}${tool.slug}/`,name:getToolSeo(tool.slug).title}))} };
-const related = selectedTool ? (relatedTools[selectedTool.slug] || []).map(slug=>catalog.find(tool=>tool.slug===slug)).filter(Boolean) : [];
 ---
 <!doctype html>
 <html lang="pt-BR">
@@ -85,10 +84,8 @@ const related = selectedTool ? (relatedTools[selectedTool.slug] || []).map(slug=
         <div class="workspace-copy"><h2 id="workspace-title">Seus dados</h2><p id="workspace-description">Os registros ficam neste navegador. Conecte uma organização para sincronizá-los com sua equipe.</p></div>
         <div class="workspace-actions"><a class="workspace-account-link" href="/conta/">Conectar organização</a><div class="workspace-sync-actions"><button class="workspace-sync-button" id="workspace-load" hidden>Usar dados da equipe neste navegador</button><button class="workspace-sync-button" id="workspace-send" hidden>Adicionar dados locais à equipe</button></div><span class="workspace-status" id="workspace-status" role="status" aria-live="polite"></span></div>
         <details class="backup-panel"><summary>Backup local</summary><div class="backup-content"><p>Baixe ou importe um arquivo. Importar mescla registros pelo identificador e não envia dados à equipe.</p><div class="backup-actions"><button class="backup-action" id="backup-export">Baixar backup</button><label class="backup-action backup-import">Importar backup<input id="backup-file" type="file" accept="application/json,.json"></label></div></div></details>
-        <nav class="workspace-legal" aria-label="Informações legais"><a href="/privacidade/">Privacidade</a><a href="/termos/">Termos</a></nav>
       </section>
       <p class="backup-status" id="backup-status" role="status" aria-live="polite"></p>
     </footer></Fragment>}
-    {selectedTool && related.length>0 && <nav class="related-tools" aria-label="Ferramentas relacionadas"><span>Também pode ajudar</span>{related.map(tool=><a href={`/ferramentas/${tool.slug}/`}>{getToolSeo(tool.slug).title}</a>)}</nav>}
     </main>{selectedTool ? <ToolRuntime slug={selectedTool.slug} /> : <script is:inline src="/static/catalog-filter.js?v=2" defer></script>}
 </body></html>
