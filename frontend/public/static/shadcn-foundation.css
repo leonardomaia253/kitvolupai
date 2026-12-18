@@ -101,6 +101,7 @@
 .tools-page .gc-card-title { color: var(--ui-text); font-size: 18px; font-weight: 600; line-height: 1.35; }
 .tools-page .gc-card-description { color: var(--ui-muted); font-size: 15px; line-height: 1.5; }
 .tools-page.focused-tool-page .tool-app { width: min(1280px, 100%); }
+.tools-page.focused-tool-page .tool-app { min-height: 0; }
 .tools-page .focus-heading { padding: 20px 0 24px; }
 .tools-page .flow-topbar { min-height: 44px; border-bottom: 1px solid var(--ui-line); }
 .tools-page .focus-stage .flow-step {
