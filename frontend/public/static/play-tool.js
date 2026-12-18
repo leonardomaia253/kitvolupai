@@ -40,16 +40,17 @@ function initialize() {
     network:'Inventariar endpoints, dados enviados, criptografia e terceiros.',
     payments:'Verificar o fluxo de compras e se o app recebe ou armazena histórico de transações.'
   };
-  const status = (id, msg) => { el(id).textContent = msg; };
+  const status = (id, msg) => { const target = el(id); target.textContent = msg; target.hidden = !msg; };
   const quotaText = quota => {
     if (!quota) return;
     const mode = quota.tier === 'pro' ? 'Plano Pro' : 'Plano gratuito';
     const period = quota.tier === 'pro' ? 'neste ciclo' : 'neste mês';
-    const scope = sessionStorage.getItem('kit:active-organization') ? 'mensal da equipe' : 'mensal por IP';
-    document.getElementById('play-quota-status').textContent = `${mode}: ${quota.remaining} de ${quota.limit} análises restantes ${period}. Cota ${scope}.`;
+    const scope = quota.tier === 'pro' ? 'para a organização' : 'por endereço IP';
+    document.getElementById('play-quota-status').textContent = `${mode}: ${quota.remaining} de ${quota.limit} análises restantes ${period}, ${scope}.`;
   };
   const upgradeLink = () => {
     const link = node('a', 'Ver plano Pro, R$ 99,90 por mês.'); link.href = '/conta/';
+    el('status').hidden = false;
     el('status').append(document.createTextNode(' '), link);
   };
   const invalidate = () => { generated=null; el('output').hidden=true; };

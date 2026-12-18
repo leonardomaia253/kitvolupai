@@ -9,7 +9,7 @@
       </div>
       <p class="tool-help">Para repositórios privados ou quando o GitHub limitar consultas públicas, entre na conta do Kit e use um token fine-grained restrito ao repositório, com Contents: Read. O token é usado apenas nesta consulta.</p>
       <button class="tool-button" id="play-scan" type="submit">Analisar repositório</button>
-      <p id="play-status" role="status" aria-live="polite">Gratuito: 3 análises por hora e 10 por dia por IP. Pro: até 30 análises mensais por organização. O Pro também usa limites por IP.</p><p id="play-quota-status" class="tool-help" role="status" aria-live="polite">Cotas horária e diária: gratuito até 3 por hora e 10 por dia por IP; Pro até 10 por hora e 30 por dia por IP. Pessoas na mesma rede compartilham esses limites.</p>
+      <p id="play-status" role="status" aria-live="polite" hidden></p><p id="play-quota-status" class="tool-help" role="status" aria-live="polite">Cota mensal: até 3 análises gratuitas por endereço IP ou 30 análises por organização no Pro. O saldo usado e disponível aparece aqui após a consulta.</p>
     </form>
     <section id="play-findings" hidden aria-live="polite"></section>
     <form id="play-review" hidden>
