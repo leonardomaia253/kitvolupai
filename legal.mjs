@@ -1,8 +1,8 @@
-import { createAuth } from "./auth.mjs";
+import { createAuth, verifiedSession } from "./auth.mjs";
 import { readBoundedText } from "./request-body.mjs";
 
 export const TERMS_VERSION = "2026-12-12.1";
-export const PRIVACY_VERSION = "2026-12-12";
+export const PRIVACY_VERSION = "2026-12-17";
 
 export async function hasCurrentLegalAcceptance(env, userId) {
   const row = await env.APP.prepare(
@@ -40,7 +40,7 @@ export async function acceptCurrentLegal(request, env, url) {
     return json({ error: "Confirme os Termos e a Política antes de continuar." }, 400);
   }
   let current;
-  try { current = await createAuth(env).api.getSession({ headers: request.headers }); } catch { /* missing session */ }
+  try { current = await verifiedSession(createAuth(env, request), env, request.headers); } catch { /* missing session */ }
   if (!current?.user?.id) return json({ error: "Entre na sua conta para registrar o aceite." }, 401);
   try { await recordCurrentLegalAcceptance(env, current.user.id); }
   catch { return json({ error: "Não foi possível registrar o aceite. Tente novamente." }, 503); }

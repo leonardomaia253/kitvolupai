@@ -1,5 +1,11 @@
 const $ = (id) => document.getElementById(id);
-const say = (id, value) => { $(id).textContent = value; };
+const say = (id, value) => { const target = $(id); if (target) target.textContent = value; };
+const showProAccess = (id, message) => {
+  const target=$(id); if(!target) return;
+  target.textContent=message+' ';
+  const link=document.createElement('a');link.href='/conta/';link.textContent='Acessar minha conta';
+  target.append(link);
+};
 const brl = (value) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(value) || 0);
 const activeOrganizationForStorage = () => { try { return sessionStorage.getItem('kit:active-organization') || ''; } catch { return ''; } };
 const localStoreKey = (key, organizationId = activeOrganizationForStorage()) => organizationId ? `kit:org:${organizationId}:${key}` : `kit:${key}`;
@@ -57,17 +63,20 @@ function initToolWorkspace() {
   if (!cards.length) return;
 
   const groups = {
-    'tool-discount': 'Receita', 'tool-commission': 'Receita', 'tool-goals': 'Receita', 'tool-stale': 'Receita',
+    'tool-discount': 'Receita', 'tool-commission': 'Receita', 'tool-goals': 'Receita',
     'tool-cnpj': 'Prospecção', 'tool-lead': 'Prospecção', 'tool-crm': 'Prospecção',
     'tool-followup': 'Relacionamento', 'tool-meeting': 'Relacionamento', 'tool-messages': 'Relacionamento', 'tool-calendar': 'Relacionamento',
-    'tool-csv': 'Operação', 'tool-search': 'Operação', 'tool-short': 'Operação',
+    'tool-csv': 'Operação', 'tool-search': 'Operação', 'tool-short': 'Operação', 'tool-documents': 'Operação',
+    'tool-seo': 'Marketing', 'tool-duns': 'Prospecção', 'tool-play': 'Operação',
   };
   const slugs = {
     'tool-discount':'precos-e-descontos','tool-cnpj':'consulta-cnpj','tool-lead':'qualificar-leads',
     'tool-csv':'limpar-planilha','tool-followup':'follow-ups','tool-meeting':'notas-de-reuniao',
-    'tool-messages':'mensagens','tool-goals':'metas','tool-stale':'propostas-paradas',
+    'tool-messages':'mensagens','tool-goals':'metas',
     'tool-search':'materiais','tool-short':'links-rastreaveis','tool-commission':'comissoes',
     'tool-calendar':'demonstracoes','tool-crm':'pipeline-crm',
+    'tool-documents':'documentos',
+    'tool-seo':'auditoria-seo', 'tool-duns':'duns', 'tool-play':'google-play',
   };
 
   const shell = document.createElement('section');
@@ -187,8 +196,63 @@ function initToolWorkspace() {
 }
 initToolWorkspace();
 
+// Save selected results locally or in the active organization through the sync queue.
+function renderToolHistory() {
+  const entries = readStore('tool-history').filter((item) => typeof item.id === 'string' && typeof item.title === 'string' && item.data && typeof item.data === 'object');
+  $('history-count').textContent = String(entries.length);
+  $('tool-history-list').replaceChildren();
+  if (!entries.length) { $('tool-history-list').textContent = 'Nenhum resultado salvo.'; return; }
+  for (const item of entries.slice().reverse()) {
+    const row = document.createElement('article'); row.className = 'saved-row';
+    const body = document.createElement('div');
+    const title = document.createElement('strong'); title.textContent = item.title;
+    const time = document.createElement('small'); time.textContent = `${new Date(item.createdAt).toLocaleString('pt-BR')} · ${storageDescription()}`;
+    const details = document.createElement('pre'); details.textContent = Object.entries(item.data).map(([key, value]) => `${key}: ${String(value)}`).join('\n');
+    body.append(title, time, details);
+    const remove = document.createElement('button'); remove.className = 'text-button'; remove.type = 'button'; remove.dataset.deleteHistory = item.id; remove.textContent = 'Excluir';
+    row.append(body, remove); $('tool-history-list').append(row);
+  }
+}
+function addToolHistory(type, title, data) {
+  if (!data || typeof data !== 'object') return {ok:false,message:'Gere um resultado antes de salvar.'};
+  const serialized = JSON.stringify(data);
+  if (serialized.length > 16000) return {ok:false,message:'Resultado grande demais para o histórico. Copie ou exporte o conteúdo.'};
+  const entries = readStore('tool-history');
+  if (entries.some(item=>item.type===type && JSON.stringify(item.data)===serialized)) return {ok:true,message:'Este resultado já está no histórico.'};
+  if (entries.length >= 1000) return {ok:false,message:'O histórico atingiu mil resultados. Exclua registros antigos antes de continuar.'};
+  entries.unshift({ id: crypto.randomUUID(), type, title, data, createdAt: new Date().toISOString() });
+  if (!writeStore('tool-history', entries)) return {ok:false,message:'Não foi possível salvar. Confira o espaço disponível no navegador.'};
+  const slug=location.pathname.match(/^\/ferramentas\/([a-z0-9-]+)\/?$/)?.[1];
+  if(slug) window.kitMeasure?.('tool_saved',slug);
+  renderToolHistory();
+  return {ok:true,message:`Resultado salvo ${storageDescription()}.`};
+}
+function addHistoryAction(afterId, type, title, getData) {
+  const anchor = $(afterId), button = document.createElement('button');
+  button.type = 'button'; button.className = 'tool-button secondary history-save-action'; button.textContent = 'Salvar resultado'; button.hidden = true;
+  const status=document.createElement('span'); status.className='history-save-status'; status.setAttribute('role','status');
+  const view=document.createElement('button'); view.type='button'; view.className='text-button'; view.textContent='Ver histórico'; view.hidden=true;
+  anchor.after(button,status,view);
+  button.addEventListener('click',()=>{
+    const result=addToolHistory(type,title,getData());
+    status.textContent=result.message; view.hidden=!result.ok;
+  });
+  view.addEventListener('click',()=>{
+    const panel=$('tool-history-list').closest('details'); if(!panel)return;
+    panel.open=true; panel.querySelector('summary')?.focus();
+  });
+  button.markReady=()=>{button.hidden=false;status.textContent='';view.hidden=true;};
+  return button;
+}
+$('tool-history-list').addEventListener('click', (event) => {
+  const button = event.target.closest('[data-delete-history]'); if (!button) return;
+  writeStore('tool-history', readStore('tool-history').filter((item) => item.id !== button.dataset.deleteHistory)); renderToolHistory();
+});
+renderToolHistory();
+
 // Calculadora de preço, aprovação e margem.
 let discountApproval = '';
+let lastDiscountRecord = null;
 function discountMetric(label, value, detail, state = '') {
   const card = document.createElement('section'); card.className = `discount-metric${state ? ` ${state}` : ''}`;
   const title = document.createElement('span'); title.className = 'discount-metric-label'; title.textContent = label;
@@ -246,9 +310,12 @@ $('d-calc').addEventListener('click', () => {
     ...(floor !== null && minimumPrice !== null ? [`Margem mínima: ${floor.toFixed(1)}%`, `Preço para alcançar a margem mínima: ${brl(minimumPrice)}`] : []),
     `Motivo comercial: ${reason || 'não informado'}`,
   ].join('\n');
+  lastDiscountRecord = { context, referencePrice: price, discountPercent: rate, finalPrice, savings, approvalRequired: needsApproval, grossMarginPercent: margin, minimumMarginPercent: floor, reason };
   $('d-copy-approval').hidden = false;
   $('d-copy-approval').textContent = 'Copiar resumo da condição';
+  discountHistoryAction.markReady();
 });
+const discountHistoryAction = addHistoryAction('d-result', 'pricing', 'Condição comercial', () => lastDiscountRecord);
 $('d-copy-approval').addEventListener('click', async () => {
   if (!discountApproval) return;
   try { await navigator.clipboard.writeText(discountApproval); $('d-copy-approval').textContent = 'Resumo copiado'; }
@@ -322,15 +389,38 @@ $('cnpj-fill-lead').addEventListener('click', () => {
   const companies = readStore('companies');
   if (!companies.some((x) => x.cnpj === queriedCompany.cnpj)) companies.unshift({ ...queriedCompany, checkedAt: new Date().toISOString() });
   writeStore('companies', companies.slice(0, 1000)); renderCompanies();
-  $('l-name').value = ''; $('l-company').value = queriedCompany.tradeName || queriedCompany.legalName;
-  $('l-source').value = 'Outbound'; $('l-result').textContent = `Empresa ${formatCnpj(queriedCompany.cnpj)} salva ${storageDescription()}. O cadastro não identifica uma pessoa de contato: preencha os dados da conversa antes de avaliar o lead.`;
-  window.kitNavigateToTool?.('tool-lead'); $('l-name').focus();
+  qualifyCompany(queriedCompany);
 });
+const transferKey = localStoreKey('company-for-lead');
+function qualifyCompany(company) {
+  try {
+    sessionStorage.setItem(transferKey, JSON.stringify({cnpj:company.cnpj, time:Date.now()}));
+    window.kitNavigateToTool('tool-lead');
+  } catch {
+    say('cnpj-result','Não foi possível abrir o qualificador. Copie o cadastro para continuar.');
+  }
+}
+if (document.body.dataset.toolSlug === 'qualificar-leads') {
+  try {
+    const transfer = JSON.parse(sessionStorage.getItem(transferKey));
+    sessionStorage.removeItem(transferKey);
+    if (transfer && Date.now()-transfer.time < 60000) {
+      const company = readStore('companies').find(row=>row.cnpj===transfer.cnpj);
+      if (company) {
+        $('l-company').value = company.tradeName || company.legalName;
+        $('l-source').value = 'Prospecção da equipe';
+      }
+    }
+  } catch { /* Manual entry is still available. */ }
+}
 $('cnpj-saved').addEventListener('click', (event) => {
   const cnpj = event.target.dataset.companyDelete;
   if (cnpj) { writeStore('companies', readStore('companies').filter((item) => item.cnpj !== cnpj)); renderCompanies(); return; }
   const useCnpj = event.target.dataset.companyUse;
-  if (useCnpj) { const company = readStore('companies').find((item) => item.cnpj === useCnpj); if (!company) return; $('l-name').value = ''; $('l-company').value = company.tradeName || company.legalName; $('l-source').value = 'Outbound'; $('l-result').textContent = `Cadastro ${formatCnpj(company.cnpj)} carregado. Identifique uma pessoa de contato e valide o contexto comercial antes de avaliar o lead.`; window.kitNavigateToTool?.('tool-lead'); $('l-name').focus(); }
+  if (useCnpj) {
+    const company = readStore('companies').find(item => item.cnpj === useCnpj);
+    if (company) qualifyCompany(company);
+  }
 });
 $('cnpj-copy').addEventListener('click', async () => {
   if (!queriedCompany) return;
@@ -354,9 +444,26 @@ function leadRecommendation(fit, urgency, decision, budget) {
   return 'Aderência, prazo, decisão e orçamento têm sinais fortes. Combine uma reunião de escopo e registre o próximo compromisso.';
 }
 function renderLeads() {
-  const leads = readStore('leads').filter((x) => typeof x.id === 'string' && typeof x.name === 'string' && typeof x.company === 'string' && Number.isFinite(x.score));
+  const leads = readStore('followups').filter((x) => typeof x.id === 'string' && typeof x.name === 'string' && typeof x.company === 'string' && Number.isFinite(x.leadScore));
   $('l-count').textContent = String(leads.length);
-  $('l-list').innerHTML = leads.length ? leads.map((x) => `<div class="saved-row"><span><b>${esc(x.company)}</b> · ${esc(x.name)}${x.role ? ` · ${esc(x.role)}` : ''}<small>${esc(x.source)} · ${x.score}/100 · ${x.value ? brl(x.value) : 'valor não estimado'}${x.need ? ` · Necessidade: ${esc(x.need)}` : ''} · Próximo passo: ${esc(x.nextStep)}</small></span><span class="row-actions"><button class="text-button" data-lead-followup="${esc(x.id)}">Levar próximo passo à agenda</button><button class="text-button" data-lead-delete="${esc(x.id)}" aria-label="Excluir avaliação">Excluir</button></span></div>`).join('') : `<p class="tool-empty-state">As avaliações ficam ${storageDescription()} e podem virar uma tarefa de follow-up.</p>`;
+  $('l-list').innerHTML = leads.length ? leads.map((x) => `<div class="saved-row"><span><b>${esc(x.company)}</b> · ${esc(x.name)}${x.role ? ` · ${esc(x.role)}` : ''}<small>${esc(x.leadSource || x.source || '')} · ${x.leadScore}/100 · ${x.opportunityValue ? brl(x.opportunityValue) : 'valor não estimado'}${x.need ? ` · Necessidade: ${esc(x.need)}` : ''} · Próximo passo: ${esc(x.action)}</small></span><span class="row-actions"><button class="text-button" data-lead-open="${esc(x.id)}">Ver na agenda</button></span></div>`).join('') : `<p class="tool-empty-state">Ao salvar a qualificação, ela entra diretamente na agenda única como uma oportunidade em etapa de qualificação.</p>`;
+}
+function leadStableKey(lead) {
+  const normalize = (value) => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-BR').replace(/[^a-z0-9]+/g, ' ').trim();
+  const identity = `${normalize(lead.email) || normalize(lead.name)}|${normalize(lead.company)}`;
+  let hash = 2166136261; for (const char of identity) { hash ^= char.charCodeAt(0); hash = Math.imul(hash, 16777619); }
+  return `q_${(hash >>> 0).toString(36)}`;
+}
+function migrateLegacyLeads() {
+  const oldLeads = readStore('leads'); if (!oldLeads.length) return;
+  const entries = readStore('followups');
+  for (const lead of oldLeads) {
+    const leadKey = leadStableKey(lead);
+    if (entries.some((item) => item.leadId === lead.id || item.leadKey === leadKey || item.id === lead.opportunityId)) continue;
+    const score = Number.isFinite(lead.score) ? lead.score : 0;
+    entries.push({ id: lead.opportunityId || `lead_${leadKey}`, leadId: lead.id, leadKey, name: lead.name || lead.company || 'Lead importado', company: lead.company || '', role: lead.role || '', email: lead.email || '', need: lead.need || '', leadSource: lead.source || '', leadScore: score, fit: lead.fit, urgency: lead.urgency, decision: lead.decision, budget: lead.budget, opportunityValue: Number(lead.value) || 0, stage: 'Qualificação', action: lead.nextStep || 'Confirmar necessidade e combinar o próximo passo.', date: addDaysISO(todayISO(), score >= 75 ? 1 : 3), lastContactDate: validISODate(lead.createdAt?.slice?.(0, 10)) ? lead.createdAt.slice(0, 10) : todayISO(), staleAfterDays: 7, priority: score < 50 ? 'alta' : 'normal', done: false, source: 'legacy-lead', createdAt: lead.createdAt || new Date().toISOString() });
+  }
+  writeStore('followups', entries); writeStore('leads', []);
 }
 $('l-score').addEventListener('click', () => {
   const name = $('l-name').value.trim(), role = $('l-role').value.trim(), email = $('l-email').value.trim(), company = $('l-company').value.trim(), need = $('l-need').value.trim(), valueText = $('l-value').value.trim();
@@ -375,37 +482,41 @@ $('l-score').addEventListener('click', () => {
 });
 $('l-save').addEventListener('click', () => {
   if (!evaluatedLead) return;
-  const leads = readStore('leads');
-  const existing = leads.findIndex((x) => String(x.company || '').toLocaleLowerCase('pt-BR') === evaluatedLead.company.toLocaleLowerCase('pt-BR') && String(x.name || '').toLocaleLowerCase('pt-BR') === evaluatedLead.name.toLocaleLowerCase('pt-BR'));
-  if (existing >= 0) leads[existing] = { ...leads[existing], ...evaluatedLead, id: leads[existing].id, updatedAt: new Date().toISOString() };
-  else if (leads.length >= 1000) return say('l-result', 'Limite de 1.000 leads atingido. Exporte e remova alguns registros para continuar.');
-  else leads.unshift(evaluatedLead);
-  writeStore('leads', leads); renderLeads(); $('l-save').hidden = true;
-  say('l-result', `Avaliação salva ${storageDescription()}. Use “Levar próximo passo à agenda” para criar um retorno com a ação sugerida.`);
+  const leadKey = leadStableKey(evaluatedLead);
+  const record = { id: `lead_${leadKey}`, leadId: leadKey, leadKey, name: evaluatedLead.name, company: evaluatedLead.company, role: evaluatedLead.role, email: evaluatedLead.email, need: evaluatedLead.need, leadSource: evaluatedLead.source, leadScore: evaluatedLead.score, fit: evaluatedLead.fit, urgency: evaluatedLead.urgency, decision: evaluatedLead.decision, budget: evaluatedLead.budget, opportunityValue: evaluatedLead.value, stage: 'Qualificação', action: evaluatedLead.nextStep, date: addDaysISO(todayISO(), evaluatedLead.score >= 75 ? 1 : 3), lastContactDate: todayISO(), staleAfterDays: 7, priority: evaluatedLead.score < 50 ? 'alta' : 'normal', source: 'lead-qualification' };
+  const result = createOpportunity(record);
+  $('l-save').hidden = true;
+  say('l-result', `Qualificação salva na agenda única ${storageDescription()} como oportunidade em etapa de qualificação. Próximo passo: ${result.entry.action}`);
+  renderLeads(); window.kitNavigateToTool?.('tool-followup');
 });
 $('l-list').addEventListener('click', (event) => {
-  const id = event.target.dataset.leadDelete;
-  if (id) { writeStore('leads', readStore('leads').filter((x) => x.id !== id)); renderLeads(); return; }
-  const followupId = event.target.dataset.leadFollowup;
-  if (!followupId) return;
-  const lead = readStore('leads').find((x) => x.id === followupId);
-  if (!lead) return;
-  $('f-name').value = lead.company;
-  $('f-action').value = lead.nextStep;
-  $('f-date').value = addDaysISO(todayISO(), lead.score >= 75 ? 1 : 3);
-  window.kitNavigateToTool?.('tool-followup');
+  if (event.target.dataset.leadOpen) window.kitNavigateToTool?.('tool-followup');
 });
+migrateLegacyLeads();
 renderLeads();
 
 // CSV parser with quoted fields and escaped quotes.
-function parseCSV(text) {
+function detectCSVDelimiter(text) {
+  const counts = { ',': 0, ';': 0, '\t': 0 };
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '"') {
+      if (quoted && text[i + 1] === '"') i++;
+      else quoted = !quoted;
+    } else if (!quoted && (ch === '\n' || ch === '\r')) break;
+    else if (!quoted && Object.hasOwn(counts, ch)) counts[ch]++;
+  }
+  return Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0];
+}
+function parseCSV(text, delimiter = ',') {
   text = text.replace(/^\uFEFF/, '');
   const rows = []; let row = [], field = '', quoted = false;
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
     if (quoted) { if (ch === '"' && text[i + 1] === '"') { field += '"'; i++; } else if (ch === '"') quoted = false; else field += ch; }
     else if (ch === '"') quoted = true;
-    else if (ch === ',') { row.push(field); if (row.length >= 200) throw new Error('O arquivo pode ter no máximo 200 colunas.'); field = ''; }
+    else if (ch === delimiter) { row.push(field); if (row.length >= 200) throw new Error('O arquivo pode ter no máximo 200 colunas.'); field = ''; }
     else if (ch === '\n' || ch === '\r') { if (ch === '\r' && text[i + 1] === '\n') i++; row.push(field); if (row.some((v) => v.trim())) rows.push(row); if (rows.length > 20001) throw new Error('O arquivo excede o limite de 20.000 linhas.'); row = []; field = ''; }
     else field += ch;
     if (field.length > 100000) throw new Error('Um campo excede o limite de 100.000 caracteres.');
@@ -417,7 +528,8 @@ function parseCSV(text) {
 }
 function quoteCSV(value) {
   let s = String(value ?? '');
-  if (/^[\u0000-\u0020]*[=+\-@]/.test(s)) s = `'${s.replace(/^[\u0000-\u0020]+/, '')}`;
+  // Spreadsheet programs may ignore leading whitespace and invisible characters.
+  if (/^[\s\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u206f]*[=+\-@＝＋－＠]/u.test(s) || /^[\t\r\n]/.test(s)) s = "'" + s;
   return /[",\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
 }
 function downloadCSV(rows, name) {
@@ -429,7 +541,7 @@ $('csv-file').addEventListener('change', async (event) => {
   const file = event.target.files[0]; if (!file) return;
   $('csv-download').hidden = true; $('csv-download-rejected').hidden = true; $('csv-preview').replaceChildren(); importRows = null; rejectedRows = null;
   if (file.size > 10 * 1024 * 1024) return say('csv-result', 'O arquivo excede o limite de 10 MB.');
-  let rows; try { rows = parseCSV(await file.text()); } catch (error) { return say('csv-result', error.message); }
+  let rows; try { const text = await file.text(); rows = parseCSV(text, detectCSVDelimiter(text)); } catch (error) { return say('csv-result', error.message); }
   if (rows.length < 2) return say('csv-result', 'O CSV precisa ter um cabeçalho e pelo menos uma linha.');
   const header = rows[0].map((h) => h.trim()), normalized = header.map((h) => h.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, ''));
   if (header.some((h) => !h) || new Set(normalized).size !== normalized.length) return say('csv-result', 'O cabeçalho tem colunas vazias ou repetidas. Ajuste os nomes e tente novamente.');
@@ -438,6 +550,7 @@ $('csv-file').addEventListener('change', async (event) => {
   const cnpjIndex = normalized.findIndex((h) => /^(cnpj|documento)$/.test(h));
   const nameIndex = normalized.findIndex((h) => /^(nome|contato|name|contact|lead)$/.test(h));
   const companyIndex = normalized.findIndex((h) => /^(empresa|company|account|organizacao)$/.test(h));
+  if (emailIndex < 0 && cnpjIndex < 0 && phoneIndex < 0 && !(nameIndex >= 0 && companyIndex >= 0)) return say('csv-result', 'Não encontrei colunas para identificar e deduplicar contatos. Inclua e-mail, CNPJ, telefone ou nome e empresa no cabeçalho.');
   const seen = new Set(), cleaned = [header], rejected = [header.concat(['linha_origem', 'motivo'])];
   let duplicateCount = 0, invalidCount = 0, empty = 0, inconsistent = 0;
   for (let index = 1; index < rows.length; index++) {
@@ -447,13 +560,18 @@ $('csv-file').addEventListener('change', async (event) => {
     if (source.length !== header.length) { reason = `Quantidade de colunas diferente do cabeçalho (${source.length} recebidas, ${header.length} esperadas)`; inconsistent++; }
     const row = header.map((_, i) => source[i] || '');
     if (!reason && emailIndex >= 0 && row[emailIndex] && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(row[emailIndex])) { reason = 'E-mail inválido'; invalidCount++; }
-    const key = emailIndex >= 0 && row[emailIndex] ? `email:${row[emailIndex].toLocaleLowerCase('pt-BR')}` : cnpjIndex >= 0 && row[cnpjIndex] ? `cnpj:${row[cnpjIndex].replace(/\D/g, '')}` : phoneIndex >= 0 && row[phoneIndex] ? `fone:${row[phoneIndex].replace(/\D/g, '')}` : nameIndex >= 0 && companyIndex >= 0 && row[nameIndex] && row[companyIndex] ? `contato:${normalizeSearch(row[nameIndex])}|${normalizeSearch(row[companyIndex])}` : '';
+    const documentKey = cnpjIndex >= 0 ? row[cnpjIndex].toUpperCase().replace(/[^0-9A-Z]/g, '') : '';
+    const phoneKey = phoneIndex >= 0 ? row[phoneIndex].replace(/\D/g, '') : '';
+    const contactName = nameIndex >= 0 ? normalizeSearch(row[nameIndex]) : '';
+    const companyName = companyIndex >= 0 ? normalizeSearch(row[companyIndex]) : '';
+    const key = emailIndex >= 0 && row[emailIndex] ? `email:${row[emailIndex].toLocaleLowerCase('pt-BR')}` : documentKey ? `cnpj:${documentKey}` : phoneKey ? `fone:${phoneKey}` : contactName && companyName ? `contato:${contactName}|${companyName}` : '';
+    if (!reason && !key) reason = 'Contato sem identificador para deduplicação';
     if (!reason && key && seen.has(key)) { reason = 'Contato duplicado'; duplicateCount++; }
     if (reason) { rejected.push(row.concat([String(index + 1), reason])); continue; }
     if (key) seen.add(key);
     if (emailIndex >= 0 && row[emailIndex]) row[emailIndex] = row[emailIndex].toLocaleLowerCase('pt-BR');
     if (phoneIndex >= 0 && row[phoneIndex]) row[phoneIndex] = row[phoneIndex].replace(/\D/g, '');
-    if (cnpjIndex >= 0 && row[cnpjIndex]) row[cnpjIndex] = row[cnpjIndex].replace(/\D/g, '');
+    if (cnpjIndex >= 0 && row[cnpjIndex]) row[cnpjIndex] = row[cnpjIndex].toUpperCase().replace(/[^0-9A-Z]/g, '');
     cleaned.push(row);
   }
   importRows = cleaned; rejectedRows = rejected.length > 1 ? rejected : null;
@@ -475,41 +593,85 @@ $('csv-download-rejected').addEventListener('click', () => { if (rejectedRows) d
 function renderFollowups() {
   const entries = readStore('followups').filter((x) => typeof x.name === 'string' && typeof x.action === 'string' && typeof x.id === 'string' && validISODate(x.date) && ['normal', 'alta', 'baixa'].includes(x.priority || 'normal'));
   const filter = $('f-filter').value, today = todayISO();
-  const visible = entries.filter((x) => filter === 'all' || (filter === 'done' ? x.done : filter === 'today' ? !x.done && x.date <= today : !x.done)).sort((a, b) => Number(Boolean(a.done)) - Number(Boolean(b.done)) || a.date.localeCompare(b.date) || (a.priority === 'alta' ? -1 : b.priority === 'alta' ? 1 : 0));
+  const daysSinceContact = (item) => item.lastContactDate && validISODate(item.lastContactDate) ? Math.floor((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${item.lastContactDate}T00:00:00Z`)) / 86400000) : 0;
+  const isStale = (item) => !item.done && Number.isInteger(Number(item.staleAfterDays)) && daysSinceContact(item) >= Number(item.staleAfterDays);
+  const visible = entries.filter((x) => filter === 'all' || (filter === 'done' ? x.done : filter === 'today' ? !x.done && x.date <= today : filter === 'stale' ? isStale(x) : !x.done)).sort((a, b) => Number(Boolean(a.done)) - Number(Boolean(b.done)) || a.date.localeCompare(b.date) || (a.priority === 'alta' ? -1 : b.priority === 'alta' ? 1 : 0));
   if (!visible.length) return say('f-list', entries.length ? 'Nenhuma tarefa nesta visualização.' : 'Sua agenda está vazia. Adicione aqui um retorno combinado ou uma ação com data definida.');
   $('f-list').innerHTML = visible.map((x) => {
-    const status = x.done ? 'concluída' : x.date < today ? 'atrasada' : x.date === today ? 'hoje' : 'agendada';
-    return `<div class="saved-row task-row ${x.done ? 'is-done' : x.date < today ? 'is-overdue' : ''}"><span><b>${esc(x.name)}</b> · ${esc(x.action)}<small>${esc(x.date)} · ${status} · prioridade ${esc(x.priority || 'normal')}</small></span><span class="row-actions">${x.done ? '' : `<button class="text-button" data-complete-followup="${esc(x.id)}">Concluir</button>`}<button class="text-button" data-delete-followup="${esc(x.id)}" aria-label="Excluir tarefa">Excluir</button></span></div>`;
+    const days = daysSinceContact(x), stale = isStale(x), status = x.done ? (x.outcome === 'won' ? 'ganha' : x.outcome === 'lost' ? 'perdida' : 'concluída') : stale ? `sem retorno há ${days} dias` : x.date < today ? 'retorno atrasado' : x.date === today ? 'retorno hoje' : 'retorno agendado';
+    const deal = x.opportunityValue ? `${brl(x.opportunityValue)} · ` : '';
+    const isOpportunity = Boolean(x.stage || x.crmProvider || x.opportunityValue || x.leadId);
+    return `<div class="saved-row task-row opportunity-row ${x.done ? 'is-done' : stale || x.date < today ? 'is-overdue' : ''}"><span><b>${esc(x.name)}</b>${x.company ? ` · ${esc(x.company)}` : ''}<small>${deal}${esc(x.stage || 'Relacionamento')} · último contato ${esc(x.lastContactDate || 'não informado')} · ${status} · próximo passo: ${esc(x.action)} · ${esc(x.date)} · prioridade ${esc(x.priority || 'normal')}${Number.isFinite(Number(x.leadScore)) ? ` · qualificação ${Number(x.leadScore)}/100` : ''}${x.crmProvider ? ` · origem ${esc(x.crmProvider)}` : ''}</small></span><span class="row-actions">${x.done ? `<button class="text-button" data-followup-reopen="${esc(x.id)}">Reabrir</button>` : `<button class="text-button" data-contact-followup="${esc(x.id)}">Registrar contato</button><button class="text-button" data-complete-followup="${esc(x.id)}">Concluir</button>${isOpportunity ? `<button class="text-button" data-followup-outcome="won" data-followup-id="${esc(x.id)}">Marcar ganha</button><button class="text-button" data-followup-outcome="lost" data-followup-id="${esc(x.id)}">Marcar perdida</button>` : ''}` }<button class="text-button" data-delete-followup="${esc(x.id)}" aria-label="Excluir oportunidade">Excluir</button></span></div>`;
   }).join('');
 }
+$('f-last-contact').value ||= todayISO();
+function migrateLegacyStaleOpportunities() {
+  const legacy = readStore('stale'); if (!legacy.length) return;
+  const entries = readStore('followups');
+  for (const old of legacy) {
+    if (entries.some((item) => item.legacyStaleId === old.id)) continue;
+    const date = validISODate(old.date) ? old.date : todayISO(), threshold = Number.isInteger(old.threshold) && old.threshold > 0 && old.threshold <= 3650 ? old.threshold : 7;
+    const outcome = ['won', 'lost'].includes(old.status) ? old.status : '';
+    entries.push({ id: `stale_${String(old.id).replace(/[^A-Za-z0-9_-]/g, '_')}`, legacyStaleId: old.id, name: old.name || 'Oportunidade importada', action: old.action || 'Retomar contato e confirmar o próximo passo.', date: addDaysISO(date, threshold), priority: 'normal', done: Boolean(outcome), outcome, opportunityValue: Number(old.value) || 0, stage: old.stage || 'Descoberta', lastContactDate: date, staleAfterDays: threshold, createdAt: old.createdAt || new Date().toISOString(), source: 'legacy-stale' });
+  }
+  writeStore('followups', entries); writeStore('stale', []);
+}
+function createOpportunity(record) {
+  const entries = readStore('followups');
+  const index = entries.findIndex((item) => item.id === record.id || (record.leadKey && item.leadKey === record.leadKey) || (record.crmProvider && item.crmProvider === record.crmProvider && item.crmDealId === record.crmDealId));
+  if (index >= 0) {
+    if (record.crmProvider) entries[index] = { ...entries[index], company: record.company || entries[index].company, opportunityValue: record.opportunityValue ?? entries[index].opportunityValue, stage: record.stage || entries[index].stage, lastContactDate: record.lastContactDate || entries[index].lastContactDate, crmSnapshotAt: new Date().toISOString() };
+    if (record.leadKey) {
+      const current = entries[index], advanced = current.stage !== 'Qualificação';
+      entries[index] = { ...current, ...record, id: current.id, stage: advanced ? current.stage : record.stage, action: advanced ? current.action : record.action, date: advanced ? current.date : record.date, done: current.done, outcome: current.outcome || '' };
+    }
+    writeStore('followups', entries); renderFollowups(); return { entry: entries[index], created: false };
+  }
+  const entry = { ...record, done: Boolean(record.done), outcome: record.outcome || '', createdAt: new Date().toISOString() };
+  entries.unshift(entry); writeStore('followups', entries); renderFollowups(); return { entry, created: true };
+}
+function onWorkspaceSynced() { migrateLegacyStaleOpportunities(); migrateLegacyLeads(); renderFollowups(); renderLeads(); }
+window.addEventListener('kit:workspace-synced', onWorkspaceSynced);
+migrateLegacyStaleOpportunities();
 $('f-filter').addEventListener('change', renderFollowups);
 $('f-add').addEventListener('click', () => {
-  const name = $('f-name').value.trim(), action = $('f-action').value.trim(), date = $('f-date').value;
+  const name = $('f-name').value.trim(), company = $('f-company').value.trim(), action = $('f-action').value.trim(), date = $('f-date').value, lastContactDate = $('f-last-contact').value, valueText = $('f-value').value.trim(), opportunityValue = valueText ? Number(valueText) : 0, staleAfterDays = Number($('f-stale-days').value), stage = $('f-stage').value;
   if (!name || !action || !date) return say('f-list', 'Preencha cliente, ação e data.');
-  if (name.length > 120 || action.length > 500 || !validISODate(date)) return say('f-list', 'Confira os limites de texto e informe uma data válida.');
-  const entries = readStore('followups'); if (entries.length >= 1000) return say('f-list', 'Limite de 1.000 tarefas atingido. Exporte ou remova algumas para continuar.'); entries.push({ id: crypto.randomUUID(), name, action, date, priority: $('f-priority').value, done: false, createdAt: new Date().toISOString() }); writeStore('followups', entries);
-  $('f-name').value = ''; $('f-action').value = ''; $('f-filter').value = 'open'; renderFollowups();
+  if (name.length > 120 || company.length > 160 || action.length > 500 || !validISODate(date) || !validISODate(lastContactDate) || !Number.isInteger(staleAfterDays) || staleAfterDays < 1 || staleAfterDays > 3650 || !Number.isFinite(opportunityValue) || opportunityValue < 0 || opportunityValue > 1e12) return say('f-list', 'Confira os campos, os limites de valor e as datas.');
+  const entries = readStore('followups'); if (entries.length >= 1000) return say('f-list', 'Limite de 1.000 oportunidades e próximos passos atingido. Exporte ou remova alguns registros.'); entries.push({ id: crypto.randomUUID(), name, company, action, date, lastContactDate, staleAfterDays, opportunityValue, stage, priority: $('f-priority').value, done: false, createdAt: new Date().toISOString() }); writeStore('followups', entries);
+  $('f-name').value = ''; $('f-company').value = ''; $('f-action').value = ''; $('f-value').value = ''; $('f-last-contact').value = todayISO(); $('f-filter').value = 'open'; renderFollowups();
 });
 $('f-list').addEventListener('click', (e) => {
   const id = e.target.dataset.deleteFollowup;
-  if (id) { writeStore('followups', readStore('followups').filter((x) => x.id !== id)); renderFollowups(); return; }
+  if (id) { writeStore('followups', readStore('followups').filter((x) => x.id !== id)); renderFollowups(); renderLeads(); return; }
+  const contactId = e.target.dataset.contactFollowup;
+  if (contactId) { writeStore('followups', readStore('followups').map((x) => x.id === contactId ? { ...x, lastContactDate: todayISO(), date: addDaysISO(todayISO(), 3) } : x)); renderFollowups(); return; }
+  const reopenId = e.target.dataset.followupReopen;
+  if (reopenId) { writeStore('followups', readStore('followups').map((x) => x.id === reopenId ? { ...x, done: false, outcome: '', lastContactDate: todayISO(), date: addDaysISO(todayISO(), 1) } : x)); renderFollowups(); return; }
+  const outcomeId = e.target.dataset.followupId, outcome = e.target.dataset.followupOutcome;
+  if (outcomeId && ['won', 'lost'].includes(outcome)) { writeStore('followups', readStore('followups').map((x) => x.id === outcomeId ? { ...x, done: true, outcome, closedAt: new Date().toISOString() } : x)); renderFollowups(); return; }
   const doneId = e.target.dataset.completeFollowup;
   if (doneId) { writeStore('followups', readStore('followups').map((x) => x.id === doneId ? { ...x, done: true, completedAt: new Date().toISOString() } : x)); renderFollowups(); }
 });
 renderFollowups();
 
 // Meeting notes become structured decisions and due-dated follow-up tasks locally.
-let meetingSummary = '', meetingTasks = [];
+let meetingSummary = '', meetingTasks = [], lastMeetingRecord = null;
+const meetingHistoryAction = addHistoryAction('m-result', 'meeting-notes', 'Notas organizadas', () => lastMeetingRecord);
 async function requestProAI(path, payload, statusId) {
   const organizationId = sessionStorage.getItem('kit:active-organization');
-  if (!organizationId) { say(statusId, 'Entre na sua conta e selecione uma organização para usar o Pro.'); return null; }
+  if (!organizationId) { showProAccess(statusId, 'Entre na conta e selecione uma organização para usar a IA. O modo local continua disponível.'); return null; }
   const button = $(path.includes('meeting') ? 'm-ai-summarize' : 'msg-ai-generate');
   button.disabled = true; say(statusId, 'Processando no Cloudflare Workers AI…');
   try {
     const response = await fetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...payload, organizationId }) });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-      const message = response.status === 401 ? 'Entre na sua conta para usar este recurso.' : response.status === 402 ? 'Este recurso exige o plano Pro ativo. Acesse /conta para assinar.' : data.error || 'A geração não foi concluída. Tente novamente.';
+      if(response.status===401 || response.status===402) {
+        showProAccess(statusId,response.status===401?'Entre na conta para usar a IA.':'O plano Pro libera a adaptação com IA. Você pode continuar no modo local gratuito.');
+        return null;
+      }
+      const message = data.error || 'A geração não foi concluída. Tente novamente.';
       say(statusId, message); return null;
     }
     say(statusId, `${data.remaining} de ${data.limit} gerações de IA restantes neste ciclo.`);
@@ -534,19 +696,23 @@ $('m-summarize').addEventListener('click', () => {
     if (ownerMatch) owner = ownerMatch[1].trim().slice(0, 120);
     if (dueMatch) due = normalizeCRMDate(dueMatch[1].trim());
     text = text.replace(/\s*(?:\||;|—)\s*(?:respons[aá]vel|dono)\s*:\s*[^|;—]+/ig, '').replace(/\s*(?:\||;|—)\s*prazo\s*:\s*[^|;—]+/ig, '').trim();
-    if (kind === 'Ações') { groups[kind].push(`${text}${owner ? ` · responsável: ${owner}` : ''}${due ? ` · prazo: ${due}` : ''}`); meetingTasks.push({ action: text, owner, date: due && due >= todayISO() ? due : addDaysISO(todayISO(), 1), originalDue: due }); }
+    if (kind === 'Ações') { groups[kind].push(`${text}${owner ? ` · responsável: ${owner}` : ''}${due ? ` · prazo: ${due}` : ' · prazo não informado (sugerido para amanhã)'}`); meetingTasks.push({ action: text, owner, date: due && due >= todayISO() ? due : addDaysISO(todayISO(), 1), originalDue: due, suggestedDue: !due }); }
     else groups[kind].push(text);
   }
   meetingSummary = Object.entries(groups).filter(([, items]) => items.length).map(([heading, items]) => `${heading}\n${items.map((x) => `• ${x}`).join('\n')}`).join('\n\n');
   say('m-result', meetingSummary);
   $('m-create-tasks').hidden = meetingTasks.length === 0; $('m-copy').hidden = false;
+  lastMeetingRecord = { meeting: $('m-client').value.trim(), summary: meetingSummary }; meetingHistoryAction.markReady();
 });
-$('m-create-tasks').addEventListener('click', () => {
+$('m-create-tasks').addEventListener('click', async () => {
   const meeting = $('m-client').value.trim() || 'Reunião comercial';
   if (!meetingTasks.length) return;
   const followups = readStore('followups');
+  if (meetingTasks.length > 100 || meetingTasks.some((task) => !task.action?.trim() || task.action.length > 500 || !validISODate(task.date))) return say('m-result', 'Revise a lista: cada ação precisa ter descrição e data válida; o limite é de 100 tarefas por reunião.');
+  const sourceMeetingId = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(meetingSummary)).then((bytes) => [...new Uint8Array(bytes)].map((byte) => byte.toString(16).padStart(2, '0')).join(''));
+  if (followups.some((entry) => entry.sourceMeetingId === sourceMeetingId && entry.name === meeting)) return say('m-result', 'As tarefas desta reunião já foram adicionadas à agenda.');
   if (followups.length + meetingTasks.length > 1000) return say('m-result', 'Limite de tarefas atingido. Exclua algumas antes de criar as ações da reunião.');
-  for (const task of meetingTasks) followups.push({ id: crypto.randomUUID(), name: meeting, action: `${task.action}${task.owner ? ` (responsável: ${task.owner})` : ''}${task.suggestedDue ? ' (prazo sugerido para amanhã; confirme)' : ''}${task.originalDue && task.originalDue < todayISO() ? ` — prazo original vencido em ${task.originalDue}` : ''}`, date: task.date, priority: task.originalDue && task.originalDue < todayISO() ? 'alta' : 'normal', done: false, createdAt: new Date().toISOString() });
+  for (const task of meetingTasks) followups.push({ id: crypto.randomUUID(), sourceMeetingId, name: meeting, action: `${task.action}${task.owner ? ` (responsável: ${task.owner})` : ''}${task.suggestedDue ? ' (prazo sugerido para amanhã; confirme)' : ''}${task.originalDue && task.originalDue < todayISO() ? ` — prazo original vencido em ${task.originalDue}` : ''}`, date: task.date, priority: task.originalDue && task.originalDue < todayISO() ? 'alta' : 'normal', done: false, createdAt: new Date().toISOString() });
   writeStore('followups', followups); $('f-filter').value = 'open'; renderFollowups();
   say('m-result', `${meetingTasks.length} tarefa(s) adicionada(s) à agenda. ${meetingSummary}`);
   window.kitNavigateToTool?.('tool-followup');
@@ -563,10 +729,12 @@ $('m-ai-summarize').addEventListener('click', async () => {
   const today = todayISO();
   meetingTasks = (result.actions || []).map(item => { const due = item.due ? normalizeCRMDate(item.due) : ''; const usableDue = due && due >= today ? due : ''; return { action: item.task, owner: item.owner || '', date: usableDue || addDaysISO(today, 1), originalDue: due, suggestedDue: !due }; });
   say('m-result', meetingSummary || 'Não há tópicos para mostrar.'); $('m-create-tasks').hidden = meetingTasks.length === 0; $('m-copy').hidden = false;
+  lastMeetingRecord = { meeting: client, summary: meetingSummary }; meetingHistoryAction.markReady();
 });
 
 // Contextual messages with a concrete CTA; WhatsApp opens only after the user asks.
-let generatedMessage = '';
+let generatedMessage = '', lastMessageRecord = null;
+const messageHistoryAction = addHistoryAction('msg-result', 'message-draft', 'Rascunho de mensagem', () => lastMessageRecord);
 $('msg-generate').addEventListener('click', () => {
   const channel = $('msg-channel').value, kind = $('msg-kind').value, name = $('msg-name').value.trim(), company = $('msg-company').value.trim(), context = $('msg-context').value.trim(), cta = $('msg-cta').value.trim();
   if (!name || !company || !context) return say('msg-result', 'Informe contato, assinatura e o assunto concreto da conversa para evitar uma mensagem genérica.');
@@ -585,6 +753,7 @@ $('msg-generate').addEventListener('click', () => {
   generatedMessage = channel === 'E-mail' ? `Assunto: ${subjects[kind]} — ${context}\n\n${first}\n\n${bodies[kind]}\n\n${next}\n\nAbraços,\n${company}` : `${first}\n\n${bodies[kind]}\n\n${next}\n\n${company}`;
   say('msg-result', generatedMessage); $('msg-count').textContent = `${generatedMessage.length} caracteres · Revise o tom, as informações e o próximo passo antes de enviar.`;
   $('msg-copy').hidden = false; $('msg-open').hidden = channel !== 'WhatsApp';
+  lastMessageRecord = { channel, kind, recipient: name, signature: company, context, nextStep: next, draft: generatedMessage }; messageHistoryAction.markReady();
 });
 $('msg-copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(generatedMessage); say('msg-copy', 'Copiado ✓'); } catch { say('msg-result', 'Não foi possível acessar a área de transferência neste navegador.'); } });
 $('msg-open').addEventListener('click', () => { if (generatedMessage) window.open(`https://wa.me/?text=${encodeURIComponent(generatedMessage)}`, '_blank', 'noopener,noreferrer'); });
@@ -596,17 +765,21 @@ $('msg-ai-generate').addEventListener('click', async () => {
   generatedMessage = payload.channel === 'E-mail' ? `Assunto: ${result.subject}\n\n${result.body}\n\n${payload.signature}` : `${result.body}\n\n${payload.signature}`;
   say('msg-result', generatedMessage); $('msg-count').textContent = `${generatedMessage.length} caracteres · Revise nomes, fatos e próximo passo antes de enviar.`;
   $('msg-copy').hidden = false; $('msg-open').hidden = payload.channel !== 'WhatsApp';
+  lastMessageRecord = { ...payload, draft: generatedMessage }; messageHistoryAction.markReady();
 });
 
 // Goal dashboard shows pace, gap, and pipeline coverage, then stores named snapshots.
 function renderGoalScenarios() {
   const scenarios = readStore('goal-scenarios').filter((x) => typeof x.id === 'string' && typeof x.name === 'string' && Number.isFinite(x.goal) && Number.isFinite(x.percent) && Number.isFinite(x.sold));
-  $('g-scenarios').innerHTML = scenarios.length ? scenarios.map((x) => `<div class="saved-row"><span><b>${esc(x.name)}</b><small>${esc(x.period)} · ${x.percent.toFixed(1)}% da meta · ${brl(x.sold)} vendidos</small></span><span class="row-actions"><button class="text-button" data-goal-load="${esc(x.id)}">Abrir</button><button class="text-button" data-goal-delete="${esc(x.id)}">Excluir</button></span></div>`).join('') : 'Salve um cenário para comparar o progresso do período.';
+  $('g-scenarios-title').textContent = `Cenários salvos ${storageDescription()}`;
+  $('g-export').hidden = !scenarios.length;
+  $('g-scenarios').innerHTML = scenarios.length ? scenarios.map((x) => `<div class="saved-row"><span><b>${esc(x.name)}</b><small>${esc(x.period)} · ${x.percent.toFixed(1)}% da meta · ${brl(x.sold)} vendidos</small></span><span class="row-actions"><button class="text-button" data-goal-load="${esc(x.id)}">Abrir</button><button class="text-button" data-goal-delete="${esc(x.id)}">Excluir</button></span></div>`).join('') : 'Nenhum cenário salvo. Calcule um resultado e salve-o para comparar períodos.';
 }
 const monthStart = `${todayISO().slice(0, 7)}-01`;
 const monthEndDate = new Date(`${monthStart}T00:00:00Z`); monthEndDate.setUTCMonth(monthEndDate.getUTCMonth() + 1, 0);
 $('g-start').value = monthStart; $('g-end').value = monthEndDate.toISOString().slice(0, 10);
 function calculateGoal() {
+  if ($('g-result').dataset.calculated === 'true') $('g-result').dataset.calculated = 'false';
   const [goal, sold, pipeline, conversion] = readNumbers(['g-goal', 'g-sold', 'g-pipe', 'g-conversion']) || [];
   const start = $('g-start').value, end = $('g-end').value;
   if (![goal, sold, pipeline, conversion].every(Number.isFinite) || goal <= 0 || [goal, sold, pipeline].some((v) => v < 0 || v > 1e12) || conversion < 0 || conversion > 100 || !validISODate(start) || !validISODate(end) || end < start) return say('g-result', 'Informe uma meta positiva, valores válidos, conversão de 0 a 100% e um período coerente.');
@@ -618,13 +791,16 @@ function calculateGoal() {
   const coverage = remaining ? weighted / remaining : Infinity;
   const forecast = sold + weighted;
   const status = percent >= 100 ? 'Meta atingida.' : weighted >= remaining ? 'O pipeline ponderado cobre o valor que falta, conforme a conversão informada.' : 'O pipeline ponderado ainda não cobre o gap; aumente cobertura ou revise a conversão usada.';
+  $('g-save').hidden = false;
   $('g-progress').querySelector('span').style.width = `${Math.min(100, Math.max(0, percent))}%`;
   $('g-progress').setAttribute('aria-valuenow', String(Math.min(100, Math.max(0, percent))));
+  $('g-result').dataset.calculated = 'true';
   say('g-result', `Atingimento ${percent.toFixed(1)}% · ${brl(sold)} de ${brl(goal)}\nGap ${brl(remaining)} · Projeção simples ${brl(forecast)} (${forecast >= goal ? 'acima' : 'abaixo'} da meta)\nPipeline ponderado ${brl(weighted)} · Cobertura do gap ${Number.isFinite(coverage) ? `${coverage.toFixed(2)}×` : 'meta atingida'}\nRitmo esperado hoje ${brl(expected)} · Ritmo diário necessário daqui até o fim ${brl(neededPerDay)}\n\n${status}`);
   return { goal, sold, pipeline, conversion, percent, remaining, weighted, coverage: Number.isFinite(coverage) ? coverage : 0, forecast, start, end, daysLeft };
 }
 $('g-calc').addEventListener('click', calculateGoal);
 $('g-save').addEventListener('click', () => {
+  if ($('g-result').dataset.calculated !== 'true') return say('g-result', 'Recalcule antes de salvar o cenário.');
   const result = calculateGoal(); if (!result) return;
   const label = $('g-name').value.trim().slice(0, 100);
   if (!label) return say('g-result', 'Informe o nome do time ou da pessoa antes de salvar o cenário.');
@@ -639,6 +815,11 @@ $('g-scenarios').addEventListener('click', (event) => {
   const loadId = event.target.dataset.goalLoad;
   if (loadId) { const x = readStore('goal-scenarios').find((item) => item.id === loadId); if (x) { $('g-name').value = x.name; $('g-goal').value = x.goal; $('g-sold').value = x.sold; $('g-pipe').value = x.pipeline; $('g-conversion').value = x.conversion; $('g-start').value = x.start; $('g-end').value = x.end; calculateGoal(); } }
 });
+for (const id of ['g-goal','g-sold','g-pipe','g-conversion','g-start','g-end']) $(id).addEventListener('input', () => {
+  $('g-result').dataset.calculated = 'false';
+  $('g-save').hidden = true;
+  $('g-result').textContent = 'Dados alterados. Calcule novamente para salvar o cenário atualizado.';
+});
 $('g-export').addEventListener('click', () => {
   const rows = readStore('goal-scenarios');
   if (!rows.length) return say('g-result', 'Salve ao menos um cenário antes de exportar.');
@@ -646,57 +827,75 @@ $('g-export').addEventListener('click', () => {
 });
 renderGoalScenarios();
 
-// Stale proposals are tracked and flagged by elapsed days.
-function renderStale() {
-  const items = readStore('stale').filter((x) => typeof x.name === 'string' && x.name.length <= 120 && typeof x.id === 'string' && validISODate(x.date) && Number.isFinite(x.value) && x.value >= 0 && x.value <= 1e12 && Number.isInteger(x.threshold) && x.threshold >= 1 && x.threshold <= 3650).sort((a, b) => a.date.localeCompare(b.date));
-  const openItems = items.filter((x) => (x.status || 'open') === 'open'), staleItems = openItems.filter((x) => Math.floor((Date.parse(`${todayISO()}T00:00:00Z`) - Date.parse(`${x.date}T00:00:00Z`)) / 86400000) >= x.threshold);
-  const openValue = openItems.reduce((sum, x) => sum + x.value, 0);
-  $('s-summary').innerHTML = `<div><small>Em aberto</small><b>${openItems.length}</b></div><div><small>Sem retorno</small><b>${staleItems.length}</b></div><div><small>Pipeline aberto</small><b>${brl(openValue)}</b></div>`;
-  if (!items.length) return say('s-list', 'Cadastre oportunidades ativas para acompanhar há quantos dias não recebem contato e definir como retomá-las.');
-  $('s-list').innerHTML = items.map((x) => {
-    const days = Math.floor((Date.parse(`${todayISO()}T00:00:00Z`) - Date.parse(`${x.date}T00:00:00Z`)) / 86400000);
-    const status = x.status || 'open', overdue = days >= x.threshold && status === 'open';
-    const suggestion = x.action || (x.stage === 'Negociação' ? 'Confirmar a objeção restante e combinar data de decisão.' : x.stage === 'Proposta enviada' ? 'Perguntar se escopo e investimento estão claros.' : x.stage === 'Decisão' ? 'Confirmar participantes e prazo para decisão.' : 'Retomar o problema prioritário e validar o próximo passo.');
-    const statusLabel = status === 'won' ? 'Ganha' : status === 'lost' ? 'Perdida' : 'Em aberto';
-    return `<div class="saved-row opportunity-row ${overdue ? 'is-overdue' : ''}"><span><b>${esc(x.name)}</b> · ${brl(x.value)}<small>${esc(x.stage || 'Descoberta')} · último contato ${esc(x.date)} · ${overdue ? `${days} dias sem retorno` : `revisar em ${Math.max(0, x.threshold - days)} dias`} · ${statusLabel}</small><small>Próxima ação: ${esc(suggestion)}</small></span><span class="row-actions">${status === 'open' ? `<button class="text-button" data-stale-followup="${esc(x.id)}">Criar tarefa</button><button class="text-button" data-stale-status="won" data-stale-id="${esc(x.id)}">Marcar ganha</button><button class="text-button" data-stale-status="lost" data-stale-id="${esc(x.id)}">Marcar perdida</button>` : `<button class="text-button" data-stale-status="open" data-stale-id="${esc(x.id)}">Reabrir</button>`}<button class="text-button" data-delete-stale="${esc(x.id)}" aria-label="Remover oportunidade">Remover</button></span></div>`;
-  }).join('');
-}
-$('s-add').addEventListener('click', () => {
-  const name = $('s-name').value.trim(), date = $('s-date').value, valueText = $('s-value').value.trim(), value = Number(valueText), threshold = Number($('s-days').value), stage = $('s-stage').value, action = $('s-action').value.trim();
-  if (!name || name.length > 120 || !valueText || !validISODate(date) || !Number.isFinite(value) || value < 0 || value > 1e12 || !Number.isInteger(threshold) || threshold < 1 || threshold > 3650 || action.length > 300) return say('s-list', 'Informe cliente e valor e confira data, próximo passo e limite de dias.');
-  const items = readStore('stale');
-  if (items.length >= 1000) return say('s-list', 'Limite de 1.000 oportunidades atingido. Exporte ou remova algumas para continuar.');
-  items.unshift({ id: crypto.randomUUID(), name, date, value, threshold, stage, action, status: 'open', createdAt: new Date().toISOString() });
-  writeStore('stale', items); $('s-name').value = ''; $('s-action').value = ''; renderStale();
-});
-$('s-list').addEventListener('click', (e) => {
-  const id = e.target.dataset.deleteStale;
-  if (id) { writeStore('stale', readStore('stale').filter((x) => x.id !== id)); renderStale(); return; }
-  const status = e.target.dataset.staleStatus, statusId = e.target.dataset.staleId;
-  if (status && statusId) { writeStore('stale', readStore('stale').map((x) => x.id === statusId ? { ...x, status, closedAt: status === 'open' ? null : new Date().toISOString() } : x)); renderStale(); return; }
-  const followupId = e.target.dataset.staleFollowup;
-  if (!followupId) return;
-  const item = readStore('stale').find((x) => x.id === followupId);
-  if (!item) return;
-  $('f-name').value = item.name; $('f-action').value = item.action || 'Retomar ' + (item.stage || 'oportunidade').toLocaleLowerCase('pt-BR') + ' e combinar próximo passo.'; $('f-date').value = addDaysISO(todayISO(), 1); $('f-priority').value = 'alta';
-  window.kitNavigateToTool?.('tool-followup');
-});
-$('s-export').addEventListener('click', () => {
-  const rows = readStore('stale'); if (!rows.length) return say('s-list', 'Cadastre uma oportunidade antes de exportar.');
-  downloadCSV([['cliente', 'valor', 'etapa', 'ultimo_contato', 'alerta_dias', 'proxima_acao', 'status'], ...rows.map((x) => [x.name, x.value, x.stage, x.date, x.threshold, x.action, x.status])], 'oportunidades-em-acompanhamento.csv');
-});
-renderStale();
-
 // In-browser text index for selected sales materials.
 let materials = [];
+let materialSelection = 0;
+function activeOrg() { return activeOrganizationForStorage(); }
+function renderSharedMaterials(files, query) {
+  const root = $('materials-shared-result'); root.replaceChildren();
+  if (!files.length) { root.textContent = query ? 'Nenhum arquivo compartilhado corresponde à busca.' : 'A biblioteca desta organização ainda não tem arquivos.'; return; }
+  for (const file of files) {
+    const row = document.createElement('article'); row.className = 'saved-row material-hit';
+    const copy = document.createElement('div'); const title = document.createElement('strong'); title.textContent = file.filename;
+    const meta = document.createElement('small'); meta.textContent = `Enviado em ${new Date(file.uploadedAt).toLocaleString('pt-BR')}`; copy.append(title, meta);
+    if (file.excerpt) { const excerpt = document.createElement('p'); excerpt.textContent = file.excerpt; copy.append(excerpt); }
+    const actions = document.createElement('span'); actions.className = 'row-actions';
+    const download = document.createElement('a'); download.className = 'text-button'; download.href = `/api/materials/${encodeURIComponent(file.id)}?organizationId=${encodeURIComponent(activeOrg())}`; download.textContent = 'Baixar'; actions.append(download);
+    if (file.canDelete) { const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'text-button'; remove.textContent = 'Remover'; remove.addEventListener('click', async () => { if (!confirm(`Remover ${file.filename} da biblioteca da equipe?`)) return; const response = await fetch(`/api/materials/${encodeURIComponent(file.id)}?organizationId=${encodeURIComponent(activeOrg())}`, { method: 'DELETE', credentials: 'same-origin' }); if (response.ok) loadSharedMaterials($('materials-query').value.trim()); else say('materials-share-status', 'Não foi possível remover o arquivo.'); }); actions.append(remove); }
+    row.append(copy, actions); root.append(row);
+  }
+}
+async function loadSharedMaterials(query = '') {
+  const organizationId = activeOrg(); if (!organizationId) { say('materials-share-status', 'Entre na sua conta e selecione uma organização para acessar a biblioteca compartilhada.'); return; }
+  say('materials-share-status', 'Carregando biblioteca da organização…');
+  try { const params = new URLSearchParams({ organizationId }); if (query) params.set('q', query); const response = await fetch(`/api/materials?${params}`, { credentials: 'same-origin', cache: 'no-store' }); const data = await response.json(); if (!response.ok) throw new Error(data.error || 'Biblioteca indisponível.'); renderSharedMaterials(data.files || [], query); say('materials-share-status', `${data.files?.length || 0} arquivo(s) na organização. Busca indexada; até 100 arquivos compartilhados.`); }
+  catch (error) { say('materials-share-status', error.message || 'Não foi possível carregar a biblioteca.'); }
+}
 $('materials-files').addEventListener('change', async (e) => {
+  const selection = ++materialSelection;
   const files = [...e.target.files];
-  if (files.length > 100 || files.some((f) => f.size > 5 * 1024 * 1024) || files.reduce((n, f) => n + f.size, 0) > 25 * 1024 * 1024) { materials = []; $('materials-query').disabled = true; $('materials-mode').disabled = true; $('materials-search').disabled = true; return say('materials-result', 'Selecione até 100 arquivos, com no máximo 5 MB cada e 25 MB no total.'); }
-  try { materials = await Promise.all(files.map(async (file) => ({ name: file.name.slice(0, 255), text: await file.text() }))); }
-  catch { materials = []; return say('materials-result', 'Não foi possível ler um dos arquivos. Confira se ele está acessível e em UTF-8.'); }
-  $('materials-query').disabled = !files.length; $('materials-mode').disabled = !files.length; $('materials-search').disabled = !files.length;
+  materials = []; $('materials-share').disabled = true; $('materials-search').disabled = true;
+  if (files.length > 100 || files.some((f) => f.size > 5 * 1024 * 1024) || files.reduce((n, f) => n + f.size, 0) > 25 * 1024 * 1024) { materials = []; $('materials-mode').disabled = true; $('materials-search').disabled = true; $('materials-share').disabled = true; return say('materials-result', 'Selecione até 100 arquivos, com no máximo 5 MB cada e 25 MB no total.'); }
+  say('materials-result', 'Extraindo texto dos arquivos…');
+  try {
+    const extracted = [];
+    for (const file of files) {
+      if (!window.kitExtractMaterial) await new Promise((resolve, reject) => {
+        const ready = () => { clearTimeout(timeout); resolve(); };
+        const timeout = setTimeout(() => { window.removeEventListener('kit:material-extraction-ready', ready); reject(new Error('Não foi possível carregar o leitor. Atualize a página e tente novamente.')); }, 15000);
+        window.addEventListener('kit:material-extraction-ready', ready, { once: true });
+      });
+      const text = await window.kitExtractMaterial(file);
+      if (!text.trim()) throw new Error(`${file.name} não contém texto pesquisável. PDFs digitalizados precisam de OCR.`);
+      extracted.push({ name: file.name.slice(0, 255), text, file });
+    }
+    if (selection !== materialSelection) return;
+    materials = extracted;
+  } catch (error) {
+    if (selection !== materialSelection) return;
+    return say('materials-result', error.message || 'Não foi possível ler os arquivos. Confira os formatos e tente novamente.');
+  }
+  $('materials-mode').disabled = !files.length; $('materials-search').disabled = !files.length;
   say('materials-result', `${materials.length} arquivos carregados em memória nesta sessão. Digite termos para encontrar materiais e trechos correspondentes.`);
+  $('materials-share').disabled = !files.length || !activeOrg();
 });
+$('materials-share').addEventListener('click', async () => {
+  if (!activeOrg() || !materials.length) return say('materials-share-status', 'Entre na sua conta, selecione uma organização e escolha os arquivos primeiro.');
+  $('materials-share').disabled = true;
+  try {
+    for (let index = 0; index < materials.length; index++) {
+      const item = materials[index], body = new FormData(); body.append('file', item.file, item.name);
+      if (/\.(pdf|docx)$/i.test(item.name)) body.append('searchText', item.text.slice(0, 200000));
+      say('materials-share-status', `Enviando ${index + 1} de ${materials.length}: ${item.name}…`);
+      const response = await fetch(`/api/materials?organizationId=${encodeURIComponent(activeOrg())}`, { method: 'POST', credentials: 'same-origin', body }); const data = await response.json(); if (!response.ok) throw new Error(data.error || `Não foi possível enviar ${item.name}.`);
+    }
+    say('materials-share-status', `${materials.length} arquivo(s) enviados à biblioteca da organização.`); await loadSharedMaterials('');
+  } catch (error) { say('materials-share-status', error.message || 'O envio foi interrompido. Os arquivos já enviados continuam na biblioteca.'); await loadSharedMaterials(''); }
+  finally { $('materials-share').disabled = false; }
+});
+$('materials-library-refresh').addEventListener('click', () => loadSharedMaterials(''));
+window.addEventListener('kit:organization-changed', () => { $('materials-share').disabled = !materials.length || !activeOrg(); loadSharedMaterials(''); });
+$('materials-search-shared').addEventListener('click', () => { const query = $('materials-query').value.trim(); if (query.length < 2) return say('materials-share-status', 'Digite ao menos dois caracteres para buscar na biblioteca.'); loadSharedMaterials(query); });
 function normalizeSearch(value) { return String(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-BR'); }
 function searchMaterials() {
   const raw = $('materials-query').value.trim().replace(/^"|"$/g, '');
@@ -730,7 +929,7 @@ function searchMaterials() {
   if (hits.length > 100) { const note = document.createElement('p'); note.textContent = `Exibindo 100 de ${hits.length} arquivos.`; result.append(note); }
 }
 $('materials-search').addEventListener('click', searchMaterials);
-$('materials-query').addEventListener('keydown', (e) => { if (e.key === 'Enter') searchMaterials(); });
+$('materials-query').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (materials.length) searchMaterials(); else $('materials-search-shared').click(); } });
 
 // UTM-aware short links, with D1-backed per-owner click counters on Cloudflare.
 async function refreshLinks() {
@@ -770,14 +969,18 @@ $('c-calc').addEventListener('click', () => {
   if (![sales, cancelled, goal, base, accelerator].every(Number.isFinite) || [sales, cancelled, goal].some((x) => x < 0 || x > 1e12) || cancelled > sales || base < 0 || accelerator < 0 || base > 100 || accelerator > 100) return say('c-result', 'Confira vendas, cancelamentos (que não podem exceder as vendas), meta e percentuais.');
   const eligible = sales - cancelled, excess = goal ? Math.max(0, eligible - goal) : eligible, attainment = goal ? eligible / goal * 100 : null;
   const basePay = eligible * base / 100, acceleratorPay = excess * accelerator / 100, total = basePay + acceleratorPay, effective = eligible ? total / eligible * 100 : 0;
-  say('c-result', `Vendas líquidas elegíveis: ${brl(eligible)}\nAtingimento: ${attainment === null ? 'meta não informada' : `${attainment.toFixed(1)}%`} · Parcela acima da meta: ${brl(excess)}\nComissão base (${base}%): ${brl(basePay)}\nAcelerador (${accelerator}% somente no excedente): ${brl(acceleratorPay)}\nEstimativa total: ${brl(total)} · taxa efetiva: ${effective.toFixed(2)}%\n\nEstimativa baseada nas regras preenchidas; valide a base de cálculo e as condições do plano de comissão da empresa.`);
+  say('c-result', `Vendas líquidas elegíveis: ${brl(eligible)}\nAtingimento: ${attainment === null ? 'meta não informada' : `${attainment.toFixed(1)}%`} · Parcela acima da meta: ${brl(excess)}\nComissão base (${base}%): ${brl(basePay)}\nAdicional (${accelerator}% somente no excedente): ${brl(acceleratorPay)}\nEstimativa total: ${brl(total)} · taxa efetiva: ${effective.toFixed(2)}%\n\nEstimativa baseada nas regras preenchidas; valide a base de cálculo e as condições do plano de comissão da empresa.`);
+  lastCommissionRecord = { sales, cancelled, goal, basePercent: base, acceleratorPercent: accelerator, eligible, basePay, acceleratorPay, total };
+  commissionHistoryAction.markReady();
 });
+let lastCommissionRecord = null;
+const commissionHistoryAction = addHistoryAction('c-result', 'commission', 'Estimativa de comissão', () => lastCommissionRecord);
 
 // Calendar invite download; event is created locally.
 function icsEscape(value) { return String(value).replaceAll('\\', '\\\\').replaceAll('\n', '\\n').replaceAll(',', '\\,').replaceAll(';', '\\;'); }
 $('cal-create').addEventListener('click', () => {
   const client = $('cal-client').value.trim(), contact = $('cal-contact').value.trim(), owner = $('cal-owner').value.trim(), email = $('cal-email').value.trim(), description = $('cal-description').value.trim(), start = $('cal-date').value, duration = Number($('cal-duration').value), begin = new Date(start);
-  if (!client || !owner || !start || Number.isNaN(begin.getTime()) || !Number.isFinite(duration) || duration < 15 || duration > 1440 || (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) return say('cal-result', 'Informe cliente, responsável, data válida, duração entre 15 minutos e 24 horas e um e-mail válido se houver convidado.');
+  if (!client || client.length > 160 || !owner || owner.length > 120 || contact.length > 120 || description.length > 500 || !start || Number.isNaN(begin.getTime()) || !Number.isFinite(duration) || !Number.isInteger(duration) || duration < 15 || duration > 1440 || (email && (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)))) return say('cal-result', 'Confira cliente, contato, responsável, data, descrição, duração inteira entre 15 minutos e 24 horas e e-mail válido se houver convidado.');
   const end = new Date(begin.getTime() + duration * 60000), stamp = (d) => d.toISOString().replaceAll('-', '').replaceAll(':', '').replace(/\.\d{3}Z$/, 'Z');
   const summary = `Demonstração · ${client}${contact ? ` · ${contact}` : ''}`;
   const details = `${description || 'Demonstração comercial'}\nResponsável: ${owner}${contact ? `\nContato: ${contact}` : ''}`;
@@ -789,19 +992,95 @@ $('cal-create').addEventListener('click', () => {
   $('cal-google').dataset.url = `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(summary)}&dates=${encodeURIComponent(googleDates)}&details=${encodeURIComponent(details)}${email ? `&add=${encodeURIComponent(email)}` : ''}`;
   $('cal-google').hidden = false;
   say('cal-result', `Convite criado para ${begin.toLocaleString('pt-BR')} até ${end.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}. O arquivo .ics pode ser anexado a um e-mail ou aberto no calendário. ${email ? `Convidado: ${email}.` : 'Adicione o e-mail do cliente se quiser incluí-lo como convidado.'}`);
+  lastCalendarRecord = { client, contact, owner, email, start: begin.toISOString(), end: end.toISOString(), durationMinutes: duration, description };
+  calendarHistoryAction.markReady();
 });
+let lastCalendarRecord = null;
+let lastCalendarOperationKey = "";
+const calendarOperations = new Map();
+const calendarNewButton = document.createElement('button');
+calendarNewButton.type = 'button'; calendarNewButton.className = 'tool-button secondary';
+calendarNewButton.textContent = 'Criar outro evento'; calendarNewButton.hidden = true;
+$('cal-create-connected').after(calendarNewButton);
+calendarNewButton.addEventListener('click', () => {
+  calendarOperations.delete(lastCalendarOperationKey);
+  try { sessionStorage.removeItem(lastCalendarOperationKey); } catch {}
+  lastCalendarOperationKey = ""; calendarNewButton.hidden = true;
+  say('cal-result', 'Pronto para criar outro evento.');
+});
+async function calendarOperationId(provider, payload) {
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([provider, payload])));
+  const hash = Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('');
+  const key = 'kit:calendar-operation:' + hash;
+  let operationId = calendarOperations.get(key);
+  try { operationId ||= sessionStorage.getItem(key); } catch {}
+  if (!operationId) operationId = crypto.randomUUID();
+  calendarOperations.set(key, operationId);
+  try { sessionStorage.setItem(key, operationId); } catch {}
+  lastCalendarOperationKey = key;
+  return operationId;
+}
+const calendarHistoryAction = addHistoryAction('cal-result', 'calendar-invite', 'Convite de demonstração', () => lastCalendarRecord);
 $('cal-google').addEventListener('click', () => { const url = $('cal-google').dataset.url; if (url) window.open(url, '_blank', 'noopener,noreferrer'); });
+$('cal-provider').addEventListener('change', async () => {
+  const provider = $('cal-provider').value, org = activeOrganizationForStorage();
+  $('cal-check-availability').disabled = !provider || !org; $('cal-create-connected').disabled = !provider || !org;
+  if (!provider || !org) return;
+  try { const response = await fetch(`/api/integrations?organizationId=${encodeURIComponent(org)}`, { credentials: 'same-origin', cache: 'no-store' }); const data = await response.json(); const connected = data.providers?.some((item) => item.id === provider && item.connected); $('cal-check-availability').disabled = !connected; $('cal-create-connected').disabled = !connected; if (!connected) say('cal-result', `Conecte ${provider === 'google' ? 'Google Calendar' : 'Outlook Calendar'} em Minha conta antes de continuar.`); }
+  catch { $('cal-check-availability').disabled = true; $('cal-create-connected').disabled = true; say('cal-result', 'Não foi possível verificar a conexão do calendário.'); }
+});
+function calendarPayload() {
+  const start = new Date($('cal-date').value), duration = Number($('cal-duration').value), end = new Date(start.getTime() + duration * 60000);
+  if (!Number.isFinite(start.getTime()) || !Number.isInteger(duration) || duration < 15 || duration > 1440) { say('cal-result', 'Informe data e duração válida antes de consultar o calendário.'); return null; }
+  const email = $('cal-email').value.trim();
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { say('cal-result', 'Confira o e-mail do contato.'); return null; }
+  return { organizationId: activeOrganizationForStorage(), start: start.toISOString(), end: end.toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', subject: `Demonstração · ${$('cal-client').value.trim()}`, description: `${$('cal-description').value.trim()}\nResponsável: ${$('cal-owner').value.trim()}${$('cal-contact').value.trim() ? `\nContato: ${$('cal-contact').value.trim()}` : ''}`, email, sendInvite: $('cal-send-invite').checked };
+}
+$('cal-check-availability').addEventListener('click', async () => {
+  const payload = calendarPayload(); if (!payload) return;
+  const provider = $('cal-provider').value; $('cal-check-availability').disabled = true; say('cal-result', 'Consultando horários ocupados…');
+  try { const response = await fetch(`/api/integrations/${provider}/calendar/availability`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }); const data = await response.json(); if (!response.ok) throw new Error(data.error || 'Não foi possível consultar a disponibilidade.'); const busy = provider === 'google' ? Object.values(data.result.calendars || {}).flatMap((calendar) => calendar.busy || []) : (data.result.value || []).flatMap((schedule) => schedule.scheduleItems || []); say('cal-result', busy.length ? `Este intervalo tem ${busy.length} período(s) ocupado(s). Escolha outro horário e consulte novamente.` : 'Nenhum compromisso ocupado neste intervalo. Confira a data e o fuso antes de criar o evento.'); }
+  catch (error) { say('cal-result', error.message || 'Falha ao consultar o calendário.'); }
+  finally { $('cal-check-availability').disabled = false; }
+});
+$('cal-create-connected').addEventListener('click', async () => {
+  const payload = calendarPayload(); if (!payload) return;
+  if (!$('cal-client').value.trim() || !$('cal-owner').value.trim()) return say('cal-result', 'Informe cliente e responsável antes de criar o evento.');
+  if (payload.sendInvite && !payload.email) return say('cal-result', 'Informe o e-mail do contato para enviar o convite.');
+  calendarNewButton.hidden = true;
+  const provider = $('cal-provider').value; $('cal-create-connected').disabled = true; say('cal-result', 'Criando evento no calendário…');
+  try { const operationId = await calendarOperationId(provider, payload); const response = await fetch(`/api/integrations/${provider}/calendar/events`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...payload, operationId }) }); const data = await response.json(); if (!response.ok) throw new Error(data.error || 'Não foi possível criar o evento.'); const link = data.url ? ` ${data.url}` : ''; say('cal-result', `Evento criado no calendário conectado.${link}`); lastCalendarRecord = { ...payload, provider, eventId: data.id, eventUrl: data.url }; calendarHistoryAction.markReady(); calendarNewButton.hidden = false; }
+  catch (error) { say('cal-result', (error.message || 'Falha ao criar o evento.') + ' Tente novamente sem alterar os dados para consultar a mesma operação.'); }
+  finally { $('cal-create-connected').disabled = false; }
+});
 
 // CRM CSV mini-assistant. Deterministic lookups, not generative AI.
 let crmHeaders = [], crmViewRows = [];
 const crmKey = (value) => String(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
 function crmValue(value) {
   const raw = String(value ?? '').trim().replace(/[^\d,.-]/g, '');
-  if (!raw) return 0;
+  if (!raw) return null;
   let number = raw;
   if (raw.includes(',') && raw.includes('.')) number = raw.lastIndexOf(',') > raw.lastIndexOf('.') ? raw.replace(/\./g, '').replace(',', '.') : raw.replace(/,/g, '');
   else if (raw.includes(',')) number = /,\d{1,2}$/.test(raw) ? raw.replace(',', '.') : raw.replace(/,/g, '');
-  const parsed = Number(number); return Number.isFinite(parsed) ? parsed : 0;
+  const parsed = Number(number); return Number.isFinite(parsed) ? parsed : null;
+}
+function parseDelimitedCSV(text, delimiter) {
+  text = text.replace(/^\uFEFF/, '');
+  const rows = []; let row = [], field = '', quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    if (quoted) { if (char === '"' && text[i + 1] === '"') { field += '"'; i++; } else if (char === '"') quoted = false; else field += char; }
+    else if (char === '"') quoted = true;
+    else if (char === delimiter) { row.push(field); field = ''; }
+    else if (char === '\n' || char === '\r') { if (char === '\r' && text[i + 1] === '\n') i++; row.push(field); if (row.some((value) => value.trim())) rows.push(row); row = []; field = ''; if (rows.length > 20001) throw new Error('O arquivo excede 20.000 registros.'); }
+    else field += char;
+    if (field.length > 100000) throw new Error('Um campo excede 100.000 caracteres.');
+  }
+  if (quoted) throw new Error('CSV inválido: campo entre aspas não foi fechado.');
+  row.push(field); if (row.some((value) => value.trim())) rows.push(row);
+  if (rows.length > 20001) throw new Error('O arquivo excede 20.000 registros.');
+  return rows;
 }
 function buildCRMRows(rows) {
   crmHeaders = rows[0].slice(0, 200).map((value) => value.trim().slice(0, 200));
@@ -815,6 +1094,7 @@ function buildCRMRows(rows) {
     value: locate([/^(valor|value|amount|montante|dealvalue|receita|revenue)$/]),
     next: locate([/^(proximocontato|proximaatividade|followup|dataretorno|nextactivity|nextstepdate|nextcontact)$/]),
   };
+  if (rows.length > 20001 || rows.slice(1).some((row) => row.some((value) => value.length > 2000) || row.length !== crmHeaders.length)) throw new Error('A exportação precisa ter até 20.000 linhas, campos de até 2.000 caracteres e a mesma quantidade de colunas em todas as linhas.');
   return rows.slice(1).filter((row) => row.some((value) => value.trim())).map((source, index) => {
     const raw = crmHeaders.map((_, column) => (source[column] || '').slice(0, 2000).trim());
     const record = { id: index, raw, fields: Object.fromEntries(crmHeaders.map((header, column) => [header, raw[column]])) };
@@ -847,35 +1127,37 @@ function filterCRM() {
     return terms.every((term) => normalizeSearch([row.name, row.company, row.status, row.owner, row.value, row.next, ...Object.values(row.fields)].join(' ')).includes(term));
   }).sort((a, b) => {
     if (view === 'due' || view === 'stale') return (a.date || '9999-99-99').localeCompare(b.date || '9999-99-99');
-    return b.amount - a.amount;
+    return (b.amount ?? -Infinity) - (a.amount ?? -Infinity);
   });
 
-  const total = crmViewRows.reduce((sum, row) => sum + row.amount, 0), overdue = crmViewRows.filter((row) => row.date && row.date < today && open(row)).length;
-  $('crm-summary').innerHTML = `<div><small>Oportunidades</small><b>${crmViewRows.length}</b></div><div><small>Valor encontrado</small><b>${brl(total)}</b></div><div><small>Em atraso</small><b>${overdue}</b></div>`;
+  const total = crmViewRows.reduce((sum, row) => sum + (row.amount ?? 0), 0), invalidAmounts = crmViewRows.filter((row) => row.value && row.amount === null).length, overdue = crmViewRows.filter((row) => row.date && row.date < today && open(row)).length;
+  $('crm-summary').innerHTML = `<div><small>Oportunidades</small><b>${crmViewRows.length}</b></div><div><small>Valores reconhecidos</small><b>${brl(total)}</b></div><div><small>Em atraso</small><b>${overdue}</b></div>${invalidAmounts ? `<p class="tool-help">${invalidAmounts} valor(es) não puderam ser interpretados e ficaram fora do total. Confira a coluna de valor no arquivo.</p>` : ''}`;
   const columns = [['company', 'Empresa'], ['name', 'Contato'], ['status', 'Etapa'], ['owner', 'Responsável'], ['value', 'Valor'], ['next', 'Próximo contato']].filter(([key]) => crmHeaders.some((header) => ({ company: /empresa|company|account|organization/i, name: /nome|contato|contact|lead/i, status: /status|etapa|fase|stage/i, owner: /responsável|responsavel|vendedor|owner|salesrep/i, value: /valor|value|amount|receita|revenue/i, next: /próximo|proximo|follow.?up|retorno|next.?activity/i })[key].test(header)));
   const selectedColumns = columns.length ? columns : crmHeaders.slice(0, 6).map((header) => [header, header]);
   const head = selectedColumns.map(([, label]) => `<th>${esc(label)}</th>`).join('');
   const body = crmViewRows.slice(0, 200).map((row) => {
     const cells = selectedColumns.map(([key]) => {
-      const value = key === 'company' ? row.company : key === 'name' ? row.name : key === 'status' ? row.status : key === 'owner' ? row.owner : key === 'value' ? (row.value ? brl(row.amount) : '') : key === 'next' ? row.next : row.fields[key] || '';
+      const value = key === 'company' ? row.company : key === 'name' ? row.name : key === 'status' ? row.status : key === 'owner' ? row.owner : key === 'value' ? (row.value ? (row.amount === null ? 'Valor não reconhecido' : brl(row.amount)) : '') : key === 'next' ? row.next : row.fields[key] || '';
       return `<td>${esc(value)}</td>`;
     }).join('');
-    return `<tr>${cells}<td><button class="text-button" data-crm-followup="${row.id}">Agendar retorno</button></td></tr>`;
+    return `<tr>${cells}<td><button class="text-button" data-crm-followup="${row.id}">Adicionar à agenda única</button>${row.provider && row.externalId ? `<button class="text-button" data-crm-qualify="${row.id}">Registrar qualificação</button>` : ''}</td></tr>`;
   }).join('');
-  $('crm-result').innerHTML = crmViewRows.length ? `<div class="table-scroll"><table class="data-preview"><thead><tr>${head}<th>Ação</th></tr></thead><tbody>${body}</tbody></table></div>${crmViewRows.length > 200 ? `<p class="tool-help">Exibindo 200 de ${crmViewRows.length}. A exportação contém todos os resultados.</p>` : ''}` : 'Nenhuma oportunidade corresponde a esses filtros.';
+  const connectedList = crmViewRows.every(row => row.provider && row.externalId);
+  const list = connectedList ? `<div class="crm-deal-list">${crmViewRows.slice(0, 200).map(row => `<article class="crm-deal"><div><strong>${esc(row.name || row.externalId)}</strong><p>${esc([row.company, row.status, row.owner].filter(Boolean).join(' · '))}</p>${row.next ? `<p>Próximo contato: ${esc(row.next)}</p>` : ''}</div><div class="row-actions"><button class="tool-button secondary" data-crm-followup="${row.id}">Adicionar à agenda</button><button class="tool-button secondary" data-crm-qualify="${row.id}">Registrar qualificação</button></div></article>`).join('')}</div>` : `<div class="table-scroll"><table class="data-preview"><thead><tr>${head}<th>Ação</th></tr></thead><tbody>${body}</tbody></table></div>`;
+  $('crm-result').innerHTML = crmViewRows.length ? `${list}${crmViewRows.length > 200 ? `<p class="tool-help">Exibindo 200 de ${crmViewRows.length}. A exportação contém todos os resultados.</p>` : ''}` : 'Nenhuma oportunidade corresponde a esses filtros.';
   $('crm-export').hidden = crmViewRows.length === 0;
 }
 $('crm-file').addEventListener('change', async (e) => {
   const file = e.target.files[0]; if (!file) return;
   crmRows = []; crmViewRows = []; $('crm-owner').replaceChildren(new Option('Todos', '')); $('crm-stage').replaceChildren(new Option('Todas as etapas', '')); $('crm-export').hidden = true; $('crm-summary').replaceChildren(); $('crm-result').replaceChildren(); say('crm-loaded', 'Lendo a exportação localmente…');
   if (file.size > 10 * 1024 * 1024) return say('crm-loaded', 'O arquivo excede o limite de 10 MB.');
-  let rows; try { rows = parseCSV(await file.text()); } catch (error) { return say('crm-loaded', error.message); }
+  let text; try { text = await file.text(); } catch { return say('crm-loaded', 'Não foi possível ler o arquivo.'); }
+  let rows; try { rows = parseCSV(text, detectCSVDelimiter(text)); } catch (error) { return say('crm-loaded', error.message); }
   if (rows.length < 2) return say('crm-loaded', 'CSV sem registros.');
   if (rows[0].length > 200) return say('crm-loaded', 'O arquivo tem mais de 200 colunas; remova colunas que não serão analisadas e tente novamente.');
   const headerKeys = rows[0].map(crmKey);
   if (rows[0].some((value) => !value.trim()) || new Set(headerKeys).size !== headerKeys.length) return say('crm-loaded', 'O cabeçalho tem nomes vazios ou repetidos. Corrija o CSV e tente novamente.');
-  if (rows.slice(1).some((row) => row.some((value) => value.trim()) && row.length !== rows[0].length)) return say('crm-loaded', 'Há linhas com quantidade de colunas diferente do cabeçalho. Corrija ou use o importador para separar essas linhas antes de consultar.');
-  crmRows = buildCRMRows(rows); fillCRMFilters();
+  try { crmRows = buildCRMRows(rows); } catch (error) { return say('crm-loaded', error.message || 'O arquivo não pode ser consultado.'); } fillCRMFilters();
   const known = [['empresa', /empresa|company|account|organization/i], ['contato', /nome|contato|contact|lead/i], ['etapa', /status|etapa|fase|stage/i], ['responsável', /responsável|responsavel|vendedor|owner/i], ['valor', /valor|value|amount|receita|revenue/i], ['próximo contato', /próximo|proximo|follow.?up|retorno|next.?activity/i]].filter(([, pattern]) => crmHeaders.some((header) => pattern.test(header))).map(([name]) => name);
   say('crm-loaded', `${file.name} · ${crmRows.length} registros lidos. Campos reconhecidos: ${known.length ? known.join(', ') : 'nenhum campo padrão; a busca ainda consulta todas as colunas.'}`);
   filterCRM();
@@ -886,13 +1168,63 @@ $('crm-owner').addEventListener('change', filterCRM);
 $('crm-stage').addEventListener('change', filterCRM);
 $('crm-question').addEventListener('keydown', (event) => { if (event.key === 'Enter') filterCRM(); });
 $('crm-export').addEventListener('click', () => { if (crmViewRows.length) downloadCSV([crmHeaders, ...crmViewRows.map((row) => row.raw)], 'oportunidades-filtradas.csv'); });
+let crmPageCursors = [''], crmPageIndex = 0, crmNextCursor = null;
+const crmPagination = document.createElement('nav');
+crmPagination.className = 'crm-pagination'; crmPagination.setAttribute('aria-label', 'Páginas do CRM'); crmPagination.hidden = true;
+const crmPrevious = document.createElement('button'), crmNext = document.createElement('button'), crmPageLabel = document.createElement('span');
+for (const button of [crmPrevious, crmNext]) { button.type = 'button'; button.className = 'tool-button secondary'; }
+crmPrevious.textContent = 'Página anterior'; crmNext.textContent = 'Próxima página';
+crmPagination.append(crmPrevious, crmPageLabel, crmNext); $('crm-result').after(crmPagination);
+async function loadCRMPage(index, cursor = '') {
+  const provider = $('crm-provider').value, organizationId = activeOrganizationForStorage();
+  if (!provider || !organizationId) return say('crm-loaded', 'Entre na sua conta, selecione uma organização e conecte HubSpot ou Pipedrive em Minha conta.');
+  $('crm-load-provider').disabled = $('crm-provider').disabled = true; crmPrevious.disabled = crmNext.disabled = true; crmRows = []; crmViewRows = []; $('crm-result').replaceChildren(); $('crm-summary').replaceChildren(); say('crm-loaded', 'Consultando negócios no CRM…');
+  try {
+    const params = new URLSearchParams({ organizationId }); if (cursor) params.set('cursor', cursor);
+    const response = await fetch(`/api/integrations/${provider}/deals?${params}`, { credentials: 'same-origin', cache: 'no-store' }), data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Não foi possível consultar o CRM.');
+    if (index === 0) crmPageCursors = [''];
+    else crmPageCursors[index] = cursor;
+    crmPageIndex = index; crmNextCursor = data.nextCursor || null;
+    crmPagination.hidden = !crmNextCursor && index === 0;
+    crmPageLabel.textContent = `Página ${index + 1}`;
+    const deals = data.deals || [];
+    crmHeaders = ['Empresa','Contato','Etapa','Responsável','Valor','Próximo contato'];
+    crmRows = deals.map((deal,index) => { const raw=[deal.company || '',deal.name || '',deal.status || '',deal.owner || '',deal.value || '',deal.next || '']; return { id:index, externalId:String(deal.id || ''), provider, raw, fields:Object.fromEntries(crmHeaders.map((header,i)=>[header,raw[i]])), company:raw[0],name:raw[1],status:raw[2],owner:raw[3],value:raw[4],next:raw[5],date:normalizeCRMDate(raw[5]),amount:crmValue(raw[4]) }; });
+    fillCRMFilters(); say('crm-loaded', `${deals.length} ${deals.length === 1 ? 'negócio' : 'negócios'} nesta página do ${provider === 'hubspot' ? 'HubSpot' : 'Pipedrive'}. Os filtros se aplicam à página atual.`); filterCRM();
+  } catch (error) { crmPagination.hidden = true; say('crm-loaded', error.message || 'Não foi possível consultar o CRM. Confira a conexão em Minha conta.'); }
+  finally { $('crm-load-provider').disabled = $('crm-provider').disabled = false; crmPrevious.disabled = crmPageIndex === 0; crmNext.disabled = !crmNextCursor; }
+}
+$('crm-load-provider').addEventListener('click', () => { void loadCRMPage(0); });
+crmPrevious.addEventListener('click', () => { if (crmPageIndex > 0) void loadCRMPage(crmPageIndex - 1, crmPageCursors[crmPageIndex - 1]); });
+crmNext.addEventListener('click', () => { if (crmNextCursor) void loadCRMPage(crmPageIndex + 1, crmNextCursor); });
+$('crm-provider').addEventListener('change', () => { crmPagination.hidden = true; crmPageCursors = ['']; crmPageIndex = 0; crmNextCursor = null; crmRows = []; crmViewRows = []; $('crm-result').replaceChildren(); $('crm-summary').replaceChildren(); $('crm-load-provider').disabled = $('crm-provider').selectedOptions[0]?.disabled || !activeOrganizationForStorage(); });
+async function refreshProviderChoices() {
+  const organizationId = activeOrganizationForStorage();
+  if (!organizationId) { $('crm-load-provider').disabled = true; $('crm-loaded').textContent = 'Conecte um CRM em Minha conta para consultar dados online.'; return; }
+  try {
+    const response = await fetch(`/api/integrations?organizationId=${encodeURIComponent(organizationId)}`, { credentials: 'same-origin', cache: 'no-store' }), data = await response.json();
+    if (!response.ok) return;
+    const connected = new Set((data.providers || []).filter((provider) => provider.connected).map((provider) => provider.id));
+    for (const option of $('crm-provider').options) if (option.value) option.disabled = !connected.has(option.value);
+    for (const option of $('cal-provider').options) if (option.value) option.disabled = !connected.has(option.value);
+    $('crm-load-provider').disabled = !connected.has($('crm-provider').value);
+    if (!connected.has($('crm-provider').value)) say('crm-loaded', 'Conecte HubSpot ou Pipedrive em Minha conta para consultar negócios.');
+  } catch { /* Local CSV tools remain available without account integrations. */ }
+}
+refreshProviderChoices();
 $('crm-result').addEventListener('click', (event) => {
   const button = event.target.closest('[data-crm-followup]'); if (!button) return;
   const row = crmRows.find((item) => item.id === Number(button.dataset.crmFollowup)); if (!row) return;
-  $('f-name').value = row.company || row.name || 'Oportunidade do CRM';
-  $('f-action').value = row.status ? `Retomar ${row.status.toLocaleLowerCase('pt-BR')} e confirmar o próximo passo.` : 'Retomar contato e confirmar o próximo passo.';
-  $('f-date').value = row.date && row.date < todayISO() ? todayISO() : row.date || todayISO();
-  $('f-priority').value = row.date && row.date < todayISO() ? 'alta' : 'normal';
+  const crmProvider = row.provider || 'csv';
+  const lastContactDate = row.date && row.date <= todayISO() ? row.date : todayISO();
+  const outcome = /ganh|won|fechado positivo/i.test(row.status) ? 'won' : /perdid|lost|fechado negativo/i.test(row.status) ? 'lost' : '';
+  const dealColumn = Object.entries(row.fields || {}).find(([key]) => /deal|neg[oó]cio|oportunidade|t[ií]tulo/i.test(key));
+  let hash = 2166136261; for (const char of `${row.company}|${dealColumn?.[1] || row.name}`) { hash ^= char.charCodeAt(0); hash = Math.imul(hash, 16777619); }
+  const stableId = row.provider ? row.externalId : `csv_${(hash >>> 0).toString(36)}`;
+  const stableKey = `crm_${crmProvider}_${stableId}`.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 120);
+  const result = createOpportunity({ id: stableKey, crmProvider, crmDealId: String(stableId), name: row.name || row.company || 'Oportunidade do CRM', company: row.company || '', action: row.status ? `Retomar ${row.status.toLocaleLowerCase('pt-BR')} e confirmar o próximo passo.` : 'Retomar contato e confirmar o próximo passo.', date: row.date && row.date >= todayISO() ? row.date : addDaysISO(todayISO(), 1), lastContactDate, staleAfterDays: 7, opportunityValue: row.amount || 0, stage: row.status || 'Importada do CRM', priority: row.date && row.date < todayISO() ? 'alta' : 'normal', source: row.provider ? 'crm-connected' : 'crm-csv', done: Boolean(outcome), outcome });
+  say('f-list', result.created ? `${result.entry.name} adicionada à agenda única. O registro mantém a referência do CRM/CSV para evitar criar cópias na próxima consulta.` : `${result.entry.name} já está na agenda única; nenhum duplicado foi criado.`);
   window.kitNavigateToTool?.('tool-followup');
 });
 
@@ -911,13 +1243,14 @@ function normalizeCRMDate(value) {
 function esc(value) { return String(value ?? '').replace(/[&<>"']/g, (ch) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[ch])); }
 
 // Portable local backup: import merges by record id and rejects malformed datasets.
-const backupKeys = ['leads', 'companies', 'followups', 'stale', 'goal-scenarios'];
+const backupKeys = ['leads', 'companies', 'followups', 'stale', 'goal-scenarios', 'tool-history'];
 const backupFields = {
   leads: ['id','name','role','email','company','value','need','source','score','nextStep','createdAt','updatedAt'],
   companies: ['cnpj','legalName','tradeName','status','cnae','address','email','phone','checkedAt'],
   followups: ['id','name','action','date','priority','done','createdAt','completedAt'],
   stale: ['id','name','date','value','threshold','stage','action','status','createdAt'],
   'goal-scenarios': ['id','name','period','start','end','goal','sold','pipeline','conversion','percent','remaining','weighted','coverage','forecast','daysLeft','createdAt'],
+  'tool-history': ['id','type','title','data','createdAt','updatedAt'],
 };
 function validBackupRecord(key, item) {
   if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
@@ -929,11 +1262,12 @@ function validBackupRecord(key, item) {
   if (key === 'followups') return id && text(item.name, 120) && text(item.action, 500) && validISODate(item.date) && ['normal','alta','baixa'].includes(item.priority || 'normal') && (item.done === undefined || typeof item.done === 'boolean');
   if (key === 'stale') return id && text(item.name, 120) && validISODate(item.date) && number(item.value) && Number.isInteger(item.threshold) && item.threshold >= 1 && item.threshold <= 3650 && text(item.stage || '', 100) && text(item.action || '', 300);
   if (key === 'goal-scenarios') return id && text(item.name, 100) && validISODate(item.start) && validISODate(item.end) && number(item.goal, 0.01) && number(item.sold) && number(item.pipeline) && number(item.conversion, 0, 100) && number(item.percent, 0, 1e6);
+  if (key === 'tool-history') return id && ['pricing','meeting-notes','message-draft','commission','calendar-invite'].includes(item.type) && text(item.title, 120) && item.data && typeof item.data === 'object' && !Array.isArray(item.data) && JSON.stringify(item.data).length <= 16000 && text(item.createdAt, 40);
   return false;
 }
 $('backup-export').addEventListener('click', () => {
   const data = Object.fromEntries(backupKeys.map((key) => [key, readStore(key)]));
-  const blob = new Blob([JSON.stringify({ format: 'kitvolupai-backup', version: 1, exportedAt: new Date().toISOString(), data }, null, 2)], { type: 'application/json' });
+  const blob = new Blob([JSON.stringify({ format: 'kitvolupai-backup', version: 2, exportedAt: new Date().toISOString(), data }, null, 2)], { type: 'application/json' });
   const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = `kit-volupai-backup-${todayISO()}.json`; link.click(); window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   say('backup-status', 'Backup baixado. Guarde o arquivo em um local protegido; ele pode conter dados de clientes.');
 });
@@ -942,20 +1276,22 @@ $('backup-file').addEventListener('change', async (event) => {
   if (file.size > 5 * 1024 * 1024) return say('backup-status', 'O arquivo de backup excede o limite de 5 MB.');
   let backup;
   try { backup = JSON.parse(await file.text()); } catch { return say('backup-status', 'O arquivo não contém JSON válido.'); }
-  if (backup?.format !== 'kitvolupai-backup' || backup?.version !== 1 || !backup.data || !backupKeys.every((key) => Array.isArray(backup.data[key]) && backup.data[key].length <= 1000)) return say('backup-status', 'Formato de backup incompatível ou dados incompletos.');
+  if (backup?.format !== 'kitvolupai-backup' || ![1,2].includes(backup?.version) || !backup.data || !backupKeys.filter((key) => key !== 'tool-history' || backup.version === 2).every((key) => Array.isArray(backup.data[key]) && backup.data[key].length <= 1000)) return say('backup-status', 'Formato de backup incompatível ou dados incompletos.');
+  backup.data['tool-history'] ||= [];
   for (const key of backupKeys) if (!backup.data[key].every((item) => validBackupRecord(key, item))) return say('backup-status', `O backup contém um registro inválido em “${key}”; nenhum dado foi alterado.`);
-  if (!confirm('Os registros do arquivo serão mesclados com os deste navegador. Registros com o mesmo ID serão atualizados. Continuar?')) return;
+  if (!confirm('Os registros do arquivo serão mesclados com os deste navegador. O arquivo substitui versões do mesmo registro. Com sincronização ativa, a equipe também recebe as alterações. Continuar?')) return;
   const previous = Object.fromEntries(backupKeys.map((key) => [key, localStorage.getItem(localStoreKey(key))]));
+  const previousTombstones = Object.fromEntries(backupKeys.map((key) => [key, localStorage.getItem(localTombstoneKey(key))]));
   try {
     for (const key of backupKeys) {
       const merged = new Map(readStore(key).map((item) => [item.id || item.cnpj, item]));
       for (const item of backup.data[key]) merged.set(item.id || item.cnpj, Object.fromEntries(backupFields[key].filter((field) => Object.hasOwn(item, field)).map((field) => [field, item[field]])));
       writeStore(key, [...merged.values()].slice(0, 1000));
     }
-    renderLeads(); renderFollowups(); renderStale(); renderGoalScenarios();
+    migrateLegacyStaleOpportunities(); migrateLegacyLeads(); renderCompanies(); renderLeads(); renderFollowups(); renderGoalScenarios(); renderToolHistory();
     say('backup-status', 'Backup importado e mesclado. Seus registros continuam armazenados neste navegador.');
   } catch {
-    for (const key of backupKeys) { try { const value = previous[key], storageKey = localStoreKey(key); if (value === null) localStorage.removeItem(storageKey); else localStorage.setItem(storageKey, value); } catch { /* preserve other data when rollback itself cannot finish */ } }
+    for (const key of backupKeys) { try { const value = previous[key], storageKey = localStoreKey(key), tombstones = previousTombstones[key], tombstoneStorageKey = localTombstoneKey(key); if (value === null) localStorage.removeItem(storageKey); else localStorage.setItem(storageKey, value); if (tombstones === null) localStorage.removeItem(tombstoneStorageKey); else localStorage.setItem(tombstoneStorageKey, tombstones); } catch { /* preserve other data when rollback itself cannot finish */ } }
     say('backup-status', 'Não foi possível salvar o backup; a tentativa foi revertida. O armazenamento deste navegador pode estar cheio.');
   }
 });

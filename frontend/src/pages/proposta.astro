@@ -1,60 +1,51 @@
+---
+import VolupBrand from "../components/VolupBrand.astro";
+---
 <!doctype html>
 <html lang="pt-BR">
 <head>
+  <script is:inline src="/static/funnel.js?v=1" defer></script>
+  <link rel="canonical" href="https://kit.volupai.com/proposta/">
+  <meta property="og:type" content="website"><meta property="og:title" content="Gerador de propostas comerciais | Kit Volup AI">
+  <meta property="og:description" content="Monte propostas comerciais com escopo, valores, prazos e condições. Gere o documento pelo navegador.">
+  <meta property="og:url" content="https://kit.volupai.com/proposta/">
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Gerador de propostas comerciais","url":"https://kit.volupai.com/proposta/","applicationCategory":"BusinessApplication","operatingSystem":"Web","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"BRL"}}</script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#F9FAFB">
-  <meta name="description" content="Ferramentas comerciais open source desenvolvidas pela Volup AI.">
+  <meta name="theme-color" content="#f7f6f2">
+  <meta name="description" content="Monte uma proposta comercial clara, com escopo, investimento, prazos e condições em um só documento.">
   <title>Volup AI — Gerador de propostas</title>
-  <link rel="stylesheet" href="/static/style.css?v=2">
-  <link rel="stylesheet" href="/static/tools.css?v=2">
-  <link rel="stylesheet" href="/static/volup-brand.css?v=2">
+  <link rel="stylesheet" href="/static/style.css?v=3">
+  <link rel="stylesheet" href="/static/tools.css?v=30">
+  <link rel="stylesheet" href="/static/volup-brand.css?v=6">
+  <link rel="stylesheet" href="/static/ux-fixes.css?v=4">
+  <link rel="stylesheet" href="/static/product-ui.css?v=1">
+  <link rel="stylesheet" href="/static/proposal-history.css?v=3">
 </head>
 <body>
-  <header class="topbar"><a class="brand brand-logo" href="/" aria-label="Kit Comercial Volup AI"><span class="logo-window"><img src="/static/volup-logo-cropped.png" alt="Volup AI"></span></a><nav class="top-nav"><a href="/">Início</a><a href="/ferramentas/">Ferramentas</a><span class="top-note">VOLUP AI · KIT COMERCIAL</span></nav></header>
-  <main class="layout">
-    <section class="intro">
-      <p class="eyebrow">VENDAS, SEM ATRITO</p>
-      <h1>Uma boa proposta<br>abre conversas.</h1>
-      <p class="lead">Organize o escopo, mostre o valor e envie uma proposta profissional em poucos minutos.</p>
-      <div class="steps"><span><b>01</b> Preencha os dados</span><span><b>02</b> Revise o documento</span><span><b>03</b> Imprima ou salve em PDF</span></div>
-      <div class="privacy"><span class="privacy-dot"></span> Seus dados ficam nesta sessão. Nada é enviado para terceiros.</div>
-    </section>
+  <header class="topbar"><VolupBrand /></header>
+  <main class="layout proposal-layout">
+    <header class="proposal-title"><h1>Criar proposta comercial</h1><p>Informe as partes, os itens e as condições para gerar um documento pronto para compartilhar.</p></header>
     <section class="form-card">
-      <div class="form-heading"><div><p class="eyebrow">NOVA PROPOSTA</p><h2>Vamos começar</h2></div><span class="required-note">* obrigatório</span></div>
-      <form action="/proposta" method="post">
-        <div class="section-title"><span>01</span><h3>Quem está envolvido?</h3></div>
-        <div class="fields two-col">
-          <label>Empresa proponente *<input name="seller" required maxlength="120" placeholder="Ex.: Volup AI"></label>
-          <label>Nome do cliente *<input name="client" required maxlength="120" placeholder="Ex.: Empresa cliente"></label>
-          <label>Seu e-mail<input type="email" name="seller_email" maxlength="160" placeholder="voce@empresa.com"></label>
-          <label>E-mail do cliente<input type="email" name="client_email" maxlength="160" placeholder="cliente@empresa.com"></label>
-        </div>
-        <div class="section-title section-gap"><span>02</span><h3>O que você está propondo?</h3></div>
-        <div class="fields">
-          <label>Título da proposta *<input name="title" required maxlength="160" placeholder="Ex.: Estratégia de marca e identidade visual"></label>
-          <label>Resumo do projeto<textarea name="summary" rows="3" maxlength="2000" placeholder="Contexto, objetivos e resultados esperados..."></textarea></label>
-        </div>
-        <div class="items-heading"><span>Itens e investimento</span><button class="text-button" type="button" id="add-item">+ Adicionar item</button></div>
-        <div id="items" class="items">
-          <div class="item-row"><label>Descrição<input name="item_description" required maxlength="180" placeholder="Serviço ou produto"></label><label class="quantity">Qtd.<input name="item_quantity" required type="number" min="1" step="1" value="1"></label><label class="price">Preço unitário<input name="item_price" required type="number" min="0" step="0.01" placeholder="0,00"></label><button class="remove-item" type="button" aria-label="Remover item" title="Remover item">×</button></div>
-        </div>
-        <div class="fields three-col fee-fields">
-          <label>Desconto (%)<input name="discount" type="number" min="0" max="100" step="0.01" value="0"></label>
-          <label>Imposto (%)<input name="tax" type="number" min="0" max="100" step="0.01" value="0"></label>
-          <label>Moeda<select name="currency"><option value="BRL">BRL — Real</option><option value="USD">USD — Dólar</option><option value="EUR">EUR — Euro</option></select></label>
-        </div>
-        <div class="section-title section-gap"><span>03</span><h3>Prazo e condições</h3></div>
-        <div class="fields two-col">
-          <label>Válida até *<input name="valid_until" type="date" required></label>
-          <label>Condições comerciais<textarea name="terms" rows="2" maxlength="2000" placeholder="Pagamento, prazos, escopo e observações..."></textarea></label>
-        </div>
-        <button class="submit-button" type="submit">Gerar proposta</button>
-        <p class="form-foot">O documento abre em uma página pronta para imprimir ou salvar como PDF.</p>
+      <form action="/proposta" method="post" id="proposal-form">
+        <ol class="proposal-progress" aria-label="Etapas para criar a proposta"><li data-proposal-progress="0" aria-current="step"><span>1</span><small>Partes</small></li><li data-proposal-progress="1"><span>2</span><small>Escopo</small></li><li data-proposal-progress="2"><span>3</span><small>Condições</small></li><li data-proposal-progress="3"><span>4</span><small>Revisão</small></li></ol>
+        <p class="required-note">Campos marcados com * são obrigatórios. Você revisará o documento antes de compartilhar.</p>
+        <fieldset class="proposal-step" data-proposal-step="0"><legend>Quem participa da proposta</legend><div class="section-title"><h2>Partes da proposta</h2><p>Identifique quem apresenta a proposta e quem vai recebê-la.</p></div><div class="fields two-col"><label>Empresa proponente *<input name="seller" required maxlength="120" placeholder="Ex.: sua empresa"></label><label>Nome do cliente *<input name="client" required maxlength="120" placeholder="Ex.: empresa cliente"></label><label>Seu e-mail · opcional<input type="email" name="seller_email" maxlength="160" placeholder="voce@empresa.com"></label><label>E-mail do cliente · opcional<input type="email" name="client_email" maxlength="160" placeholder="cliente@empresa.com"></label></div><div class="proposal-step-actions"><span></span><button class="submit-button" type="button" data-proposal-next>Continuar para o escopo</button></div></fieldset>
+        <fieldset class="proposal-step" data-proposal-step="1" hidden><legend>O que será entregue</legend><div class="section-title"><h2>Escopo e itens</h2><p>Descreva o projeto e liste cada serviço ou produto com quantidade e preço.</p></div><div class="fields"><label>Título da proposta *<input name="title" required maxlength="160" placeholder="Ex.: Estratégia de marca e identidade visual"></label><label>Resumo do projeto · opcional<textarea name="summary" rows="3" maxlength="2000" placeholder="Contexto, objetivos e resultados esperados"></textarea></label></div><div class="items-heading"><span>Itens e investimento</span><button class="text-button" type="button" id="add-item">Adicionar item</button></div><div id="items" class="items"><div class="item-row"><label>Descrição<input name="item_description" required maxlength="180" placeholder="Serviço ou produto"></label><label class="quantity">Quantidade<input name="item_quantity" required type="number" min="1" step="1" value="1"></label><label class="price">Preço unitário<input name="item_price" required type="number" min="0" step="0.01" placeholder="0,00"></label><button class="remove-item" type="button" aria-label="Remover item" title="Remover item">Remover</button></div></div><div class="proposal-step-actions"><button class="text-button" type="button" data-proposal-back>Voltar</button><button class="submit-button" type="button" data-proposal-next>Continuar para as condições</button></div></fieldset>
+        <fieldset class="proposal-step" data-proposal-step="2" hidden><legend>Preço, validade e condições</legend><div class="section-title"><h2>Condições comerciais</h2><p>Defina os valores finais, a validade e as condições combinadas.</p></div><div class="fields three-col fee-fields"><label>Desconto (%)<input name="discount" type="number" min="0" max="100" step="0.01" value="0"></label><label>Imposto (%)<input name="tax" type="number" min="0" max="100" step="0.01" value="0"></label><label>Moeda<select name="currency"><option value="BRL">BRL — Real</option><option value="USD">USD — Dólar</option><option value="EUR">EUR — Euro</option></select></label><label>Proposta válida até *<input name="valid_until" type="date" required></label></div><label>Condições comerciais · opcional<textarea name="terms" rows="3" maxlength="2000" placeholder="Pagamento, prazos, escopo e observações"></textarea></label><div class="proposal-step-actions"><button class="text-button" type="button" data-proposal-back>Voltar</button><button class="submit-button" type="button" data-proposal-next>Revisar proposta</button></div></fieldset>
+        <fieldset class="proposal-step" data-proposal-step="3" hidden><legend>Revisão e geração do documento</legend><div class="section-title"><h2>Revise antes de gerar</h2><p>O documento será aberto para revisão, impressão ou salvamento em PDF. O Kit não o envia ao cliente.</p></div><div id="proposal-save-options" hidden><p>Opcional: guarde uma cópia no histórico compartilhado da organização.</p><label><input type="checkbox" name="save_proposal" value="yes" id="proposal-save"> Salvar também no histórico da equipe</label><label>Organização<select name="save_organization_id" id="proposal-organization"></select></label><input type="hidden" name="request_key" id="proposal-request-key"></div><div class="proposal-step-actions"><button class="text-button" type="button" data-proposal-back>Voltar</button><button class="submit-button" type="submit">Gerar documento da proposta</button></div></fieldset>
+        <p class="form-foot">Você pode usar a proposta sem entrar na conta. O histórico da equipe exige login e salvamento opcional.</p>
       </form>
+    </section>
+    <section class="form-card" id="proposal-history" hidden aria-labelledby="proposal-history-title">
+      <h2 id="proposal-history-title">Propostas salvas</h2>
+      <label>Organização do histórico<select id="proposal-history-org"></select></label>
+      <p id="proposal-history-status" role="status"></p>
+      <ul id="proposal-history-list"></ul>
+      <button type="button" id="proposal-history-more" hidden>Carregar mais</button>
     </section>
   </main>
   <footer class="footer"><span>Ferramentas comerciais open source da Volup AI.</span><a href="/privacidade/">Privacidade</a><a href="/termos/">Termos</a><a href="mailto:contato@volupai.com">Suporte</a></footer>
-  <script src="/static/proposal-form.js" defer></script>
+  <script src="/static/proposal-flow.js?v=1" defer></script><script src="/static/proposal-form.js?v=4" defer></script><script src="/static/tool-quotas.js?v=7" defer></script>
 </body>
 </html>

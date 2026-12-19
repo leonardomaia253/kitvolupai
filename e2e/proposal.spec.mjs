@@ -1,0 +1,53 @@
+import { test, expect } from '@playwright/test';
+
+test('proposal is validated and rendered by the Worker', async ({ page }) => {
+  await page.addInitScript(() => { window.print = () => { window.printRequested = true; }; });
+  await page.goto('/proposta/');
+  await page.getByLabel('Empresa proponente').fill('Equipe comercial');
+  await page.getByLabel('Nome do cliente').fill('Cliente de teste');
+  await page.getByRole('button', { name: 'Continuar para o escopo' }).click();
+  await page.getByLabel('Título da proposta').fill('Projeto de teste');
+  await page.getByLabel('Descrição', { exact: true }).fill('Consultoria');
+  await page.getByLabel('Preço unitário').fill('1000');
+  await page.getByRole('button', { name: 'Continuar para as condições' }).click();
+  await page.getByLabel('Desconto (%)').fill('10');
+  await page.getByLabel('Proposta válida até').fill('2028-01-01');
+  await page.getByRole('button', { name: 'Revisar proposta' }).click();
+  const response = page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/proposta');
+  await page.getByRole('button', { name: 'Gerar documento da proposta' }).click();
+  expect((await response).status()).toBe(200);
+  await expect(page.getByText('Projeto de teste').first()).toBeVisible();
+  const logo = page.locator('.document-actions a.volup-brand img');
+  await expect(logo).toBeVisible();
+  await expect.poll(() => logo.evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
+  await expect(page.getByText(/900,00/).first()).toBeVisible();
+  await page.getByRole('button', { name: 'Imprimir ou salvar PDF' }).click();
+  await expect.poll(() => page.evaluate(() => window.printRequested)).toBe(true);
+});
+
+test('organization history can be selected and proposals explicitly saved', async ({ page }) => {
+  await page.route('**/api/workspace', route => route.fulfill({ json: { organizations: [{ id: 'org-test', name: 'Equipe' }] } }));
+  await page.route('**/api/proposals?**', route => route.fulfill({ json: { proposals: [{ id: '00000000-0000-4000-8000-000000000001', title: 'Proposta anterior', client: 'Cliente' }], nextOffset: null } }));
+  await page.goto('/proposta/');
+  await expect(page.getByText('Proposta anterior · Cliente')).toBeVisible();
+  await page.getByLabel('Empresa proponente').fill('Equipe');
+  await page.getByLabel('Nome do cliente').fill('Cliente');
+  await page.getByRole('button', { name: 'Continuar para o escopo' }).click();
+  await page.getByLabel('Título da proposta').fill('Nova proposta');
+  await page.getByLabel('Descrição', { exact: true }).fill('Serviço');
+  await page.getByLabel('Preço unitário').fill('100');
+  await page.getByRole('button', { name: 'Continuar para as condições' }).click();
+  await page.getByLabel('Proposta válida até').fill('2028-01-01');
+  await page.getByRole('button', { name: 'Revisar proposta' }).click();
+  await page.getByLabel('Salvar também no histórico da equipe').check();
+  let submitted;
+  await page.route('**/proposta', async route => {
+    submitted = new URLSearchParams(route.request().postData());
+    await route.fulfill({ contentType: 'text/html', body: '<h1>Salvo</h1>' });
+  });
+  await page.getByRole('button', { name: 'Gerar documento da proposta' }).click();
+  await expect(page.getByRole('heading', { name: 'Salvo' })).toBeVisible();
+  expect(submitted.get('save_proposal')).toBe('yes');
+  expect(submitted.get('save_organization_id')).toBe('org-test');
+  expect(submitted.get('request_key')).toMatch(/^[0-9a-f-]{36}$/);
+});

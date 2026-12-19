@@ -1,0 +1,55 @@
+<details class="tool-card" id="tool-play">
+  <summary><span><b>Publicação no Google Play</b><small>Audite o repositório e revise a declaração de dados</small></span></summary>
+  <div class="tool-content play-tool">
+    <p class="tool-help">Analise arquivos Android e dependências de um repositório GitHub. Permissões e bibliotecas são indícios. Confirme as práticas reais do aplicativo e dos serviços conectados.</p>
+    <form id="play-scan-form">
+      <div class="tool-fields">
+        <label class="wide">Repositório GitHub<input id="play-repo" required maxlength="140" placeholder="organização/aplicativo" autocomplete="off"></label>
+      </div>
+      <details class="play-private-access"><summary>Precisa analisar um repositório privado?</summary><div><p>Entre na conta do Kit e informe um token GitHub fine-grained com <strong>Contents: Read</strong>, restrito ao repositório. O token é enviado ao GitHub somente durante esta análise.</p><label>Token de leitura GitHub<input id="play-token" type="password" maxlength="256" autocomplete="off" placeholder="github_pat_…"></label></div></details>
+      <button class="tool-button" id="play-scan" type="submit">Analisar repositório</button>
+      <p id="play-status" role="status" aria-live="polite" hidden></p><p id="play-quota-status" class="tool-help" role="status" aria-live="polite">Gratuito: 3 análises por mês por equipe ou por IP sem equipe. Pro: 30 por mês por organização.</p>
+    </form>
+    <section id="play-findings" hidden aria-live="polite"></section>
+    <form id="play-review" hidden>
+      <h2>Revisar práticas do aplicativo</h2>
+      <p>Confirme também os dados tratados pelo backend e pelos SDKs.</p>
+      <div class="tool-fields">
+        <label>Nome do aplicativo<input id="play-app" required maxlength="120"></label>
+        <label>Desenvolvedor ou empresa<input id="play-developer" required maxlength="160"></label>
+        <label class="wide">O que o aplicativo faz?<textarea id="play-function" required maxlength="1200" placeholder="Funcionalidades e como a pessoa usa o aplicativo"></textarea></label>
+        <label>E-mail de privacidade<input id="play-contact" type="email" required maxlength="254"></label>
+        <label>URL da política publicada<input id="play-policy-url" type="url" placeholder="https://" maxlength="500"></label>
+        <label class="wide">Política existente · opcional<textarea id="play-existing-policy" maxlength="30000" placeholder="Cole o texto para verificar se menciona os dados e canais informados"></textarea></label>
+        <label>Distribuição<select id="play-platform"><option value="phone">Celular e tablet</option><option value="wear">Wear OS</option><option value="auto">Android Automotive</option><option value="tv">Android TV</option><option value="xr">Android XR</option></select></label>
+        <label>O app permite criar conta?<select id="play-account" required><option value="">Selecione</option><option value="yes">Sim</option><option value="no">Não</option></select></label>
+        <label class="wide">Retenção dos dados<textarea id="play-retention" required maxlength="1500" placeholder="Prazos reais por tipo de dado e motivo"></textarea></label>
+        <label class="wide">Exclusão e solicitações<textarea id="play-deletion" required maxlength="1500" placeholder="Como solicitar exclusão, prazo e exceções legais"></textarea></label>
+        <label>Dados coletados ou compartilhados?<select id="play-collect" required><option value="">Selecione</option><option value="yes">Sim</option><option value="no">Não</option></select></label>
+        <label>Todos os dados são criptografados em trânsito?<select id="play-encryption"><option value="">Selecione</option><option value="yes">Sim</option><option value="no">Não</option></select></label>
+        <label>Usuários podem solicitar exclusão?<select id="play-delete"><option value="">Selecione</option><option value="yes">Sim</option><option value="no">Não</option></select></label>
+      </div>
+      <div class="tool-fields">
+        <label class="wide">Modelo CSV do Play Console · opcional<input id="play-template-file" type="file" accept=".csv,text/csv"></label>
+      </div>
+      <p class="tool-help">Use o CSV em branco exportado do Play Console para preservar a versão do seu modelo. O arquivo é processado neste navegador.</p>
+      <button class="tool-button secondary" id="play-template-reset" type="button" hidden>Usar modelo incluído</button>
+      <p id="play-template-status" role="status">Modelo incluído.</p>
+      <div id="play-data-review" hidden><h3>Tipos de dados e finalidades</h3><p>Selecione todos os tipos aplicáveis e informe como são tratados.</p><div id="play-types"></div></div>
+      <label class="account-legal-check"><input id="play-confirm" type="checkbox" required><span>Revisei as práticas reais, incluindo backend e terceiros, e quero gerar os rascunhos.</span></label>
+      <button class="tool-button" type="submit">Gerar materiais revisáveis</button>
+      <p id="play-review-status" role="status"></p>
+    </form>
+    <section id="play-output" hidden>
+      <h2>Materiais para revisão</h2>
+      <p>Confira os arquivos antes de importar ou publicar. O CSV substitui respostas existentes no Play Console.</p>
+      <div class="row-actions">
+        <button class="tool-button" id="play-download-csv" type="button">Baixar CSV do Google</button>
+        <button class="tool-button secondary" id="play-download-policy" type="button">Baixar política</button>
+        <button class="tool-button secondary" id="play-download-checklist" type="button">Baixar checklist</button>
+      </div>
+      <pre id="play-preview"></pre>
+    </section>
+    <nav class="play-guides" aria-label="Referências oficiais"><span>Referências oficiais</span><a href="https://support.google.com/googleplay/android-developer/answer/10787469" target="_blank" rel="noopener noreferrer">Segurança de dados</a><a href="https://support.google.com/googleplay/android-developer/answer/9859455" target="_blank" rel="noopener noreferrer">Requisitos de publicação</a></nav>
+  </div>
+</details>

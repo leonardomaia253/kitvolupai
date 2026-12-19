@@ -1,0 +1,739 @@
+[
+  {
+    "title": "Menu",
+    "links": [
+      {
+        "title": "Home",
+        "href": "/"
+      },
+      {
+        "title": "Docs",
+        "href": "/docs/installation"
+      },
+      {
+        "title": "Components",
+        "href": "/docs/components"
+      },
+      {
+        "title": "Blocks",
+        "href": "/blocks"
+      },
+      {
+        "title": "Charts",
+        "href": "/charts/area"
+      },
+      {
+        "title": "Directory",
+        "href": "/docs/directory"
+      },
+      {
+        "title": "Typeset",
+        "href": "/typeset"
+      },
+      {
+        "title": "Create",
+        "href": "/create"
+      }
+    ]
+  },
+  {
+    "title": "Sections",
+    "links": [
+      {
+        "title": "Introduction",
+        "href": "/docs"
+      },
+      {
+        "title": "Components",
+        "href": "/docs/components"
+      },
+      {
+        "title": "AI Elements",
+        "href": "/docs/ai-elements"
+      },
+      {
+        "title": "Installation",
+        "href": "/docs/installation"
+      },
+      {
+        "title": "Theming",
+        "href": "/docs/theming"
+      },
+      {
+        "title": "CLI",
+        "href": "/docs/cli"
+      },
+      {
+        "title": "RTL",
+        "href": "/docs/rtl"
+      },
+      {
+        "title": "Skills",
+        "href": "/docs/skills"
+      },
+      {
+        "title": "MCP Server",
+        "href": "/docs/mcp"
+      },
+      {
+        "title": "Registry",
+        "href": "/docs/registry"
+      },
+      {
+        "title": "Forms",
+        "href": "/docs/forms"
+      },
+      {
+        "title": "Changelog",
+        "href": "/docs/changelog"
+      }
+    ]
+  },
+  {
+    "title": "Components",
+    "links": [
+      {
+        "title": "Accordion",
+        "href": "/docs/components/base/accordion"
+      },
+      {
+        "title": "Alert",
+        "href": "/docs/components/base/alert"
+      },
+      {
+        "title": "Alert Dialog",
+        "href": "/docs/components/base/alert-dialog"
+      },
+      {
+        "title": "Aspect Ratio",
+        "href": "/docs/components/base/aspect-ratio"
+      },
+      {
+        "title": "Attachment",
+        "href": "/docs/components/base/attachment"
+      },
+      {
+        "title": "Avatar",
+        "href": "/docs/components/base/avatar"
+      },
+      {
+        "title": "Badge",
+        "href": "/docs/components/base/badge"
+      },
+      {
+        "title": "Breadcrumb",
+        "href": "/docs/components/base/breadcrumb"
+      },
+      {
+        "title": "Bubble",
+        "href": "/docs/components/base/bubble"
+      },
+      {
+        "title": "Button",
+        "href": "/docs/components/base/button"
+      },
+      {
+        "title": "Button Group",
+        "href": "/docs/components/base/button-group"
+      },
+      {
+        "title": "Calendar",
+        "href": "/docs/components/base/calendar"
+      },
+      {
+        "title": "Card",
+        "href": "/docs/components/base/card"
+      },
+      {
+        "title": "Carousel",
+        "href": "/docs/components/base/carousel"
+      },
+      {
+        "title": "Chart",
+        "href": "/docs/components/base/chart"
+      },
+      {
+        "title": "Checkbox",
+        "href": "/docs/components/base/checkbox"
+      },
+      {
+        "title": "Code Block",
+        "href": "/docs/components/base/code-block"
+      },
+      {
+        "title": "Collapsible",
+        "href": "/docs/components/base/collapsible"
+      },
+      {
+        "title": "Combobox",
+        "href": "/docs/components/base/combobox"
+      },
+      {
+        "title": "Command",
+        "href": "/docs/components/base/command"
+      },
+      {
+        "title": "Context Menu",
+        "href": "/docs/components/base/context-menu"
+      },
+      {
+        "title": "Data Table",
+        "href": "/docs/components/base/data-table"
+      },
+      {
+        "title": "Date Picker",
+        "href": "/docs/components/base/date-picker"
+      },
+      {
+        "title": "Dialog",
+        "href": "/docs/components/base/dialog"
+      },
+      {
+        "title": "Direction",
+        "href": "/docs/components/base/direction"
+      },
+      {
+        "title": "Drawer",
+        "href": "/docs/components/base/drawer"
+      },
+      {
+        "title": "Dropdown Menu",
+        "href": "/docs/components/base/dropdown-menu"
+      },
+      {
+        "title": "Empty",
+        "href": "/docs/components/base/empty"
+      },
+      {
+        "title": "Field",
+        "href": "/docs/components/base/field"
+      },
+      {
+        "title": "Hover Card",
+        "href": "/docs/components/base/hover-card"
+      },
+      {
+        "title": "Input",
+        "href": "/docs/components/base/input"
+      },
+      {
+        "title": "Input Group",
+        "href": "/docs/components/base/input-group"
+      },
+      {
+        "title": "Input OTP",
+        "href": "/docs/components/base/input-otp"
+      },
+      {
+        "title": "Item",
+        "href": "/docs/components/base/item"
+      },
+      {
+        "title": "Kbd",
+        "href": "/docs/components/base/kbd"
+      },
+      {
+        "title": "Label",
+        "href": "/docs/components/base/label"
+      },
+      {
+        "title": "Marker",
+        "href": "/docs/components/base/marker"
+      },
+      {
+        "title": "Menubar",
+        "href": "/docs/components/base/menubar"
+      },
+      {
+        "title": "Message",
+        "href": "/docs/components/base/message"
+      },
+      {
+        "title": "Message Scroller",
+        "href": "/docs/components/base/message-scroller"
+      },
+      {
+        "title": "Native Select",
+        "href": "/docs/components/base/native-select"
+      },
+      {
+        "title": "Navigation Menu",
+        "href": "/docs/components/base/navigation-menu"
+      },
+      {
+        "title": "Pagination",
+        "href": "/docs/components/base/pagination"
+      },
+      {
+        "title": "Popover",
+        "href": "/docs/components/base/popover"
+      },
+      {
+        "title": "Progress",
+        "href": "/docs/components/base/progress"
+      },
+      {
+        "title": "Questionnaire",
+        "href": "/docs/components/base/questionnaire"
+      },
+      {
+        "title": "Radio Group",
+        "href": "/docs/components/base/radio-group"
+      },
+      {
+        "title": "Resizable",
+        "href": "/docs/components/base/resizable"
+      },
+      {
+        "title": "Scroll Area",
+        "href": "/docs/components/base/scroll-area"
+      },
+      {
+        "title": "Select",
+        "href": "/docs/components/base/select"
+      },
+      {
+        "title": "Separator",
+        "href": "/docs/components/base/separator"
+      },
+      {
+        "title": "Sheet",
+        "href": "/docs/components/base/sheet"
+      },
+      {
+        "title": "Sidebar",
+        "href": "/docs/components/base/sidebar"
+      },
+      {
+        "title": "Skeleton",
+        "href": "/docs/components/base/skeleton"
+      },
+      {
+        "title": "Slider",
+        "href": "/docs/components/base/slider"
+      },
+      {
+        "title": "Spinner",
+        "href": "/docs/components/base/spinner"
+      },
+      {
+        "title": "Switch",
+        "href": "/docs/components/base/switch"
+      },
+      {
+        "title": "Table",
+        "href": "/docs/components/base/table"
+      },
+      {
+        "title": "Tabs",
+        "href": "/docs/components/base/tabs"
+      },
+      {
+        "title": "Textarea",
+        "href": "/docs/components/base/textarea"
+      },
+      {
+        "title": "Toast",
+        "href": "/docs/components/base/toast"
+      },
+      {
+        "title": "Toggle",
+        "href": "/docs/components/base/toggle"
+      },
+      {
+        "title": "Toggle Group",
+        "href": "/docs/components/base/toggle-group"
+      },
+      {
+        "title": "Tooltip",
+        "href": "/docs/components/base/tooltip"
+      },
+      {
+        "title": "Trace",
+        "href": "/docs/components/base/trace"
+      },
+      {
+        "title": "Typography",
+        "href": "/docs/components/base/typography"
+      }
+    ]
+  },
+  {
+    "title": "AI Elements",
+    "links": [
+      {
+        "title": "Introduction",
+        "href": "/docs/ai-elements"
+      },
+      {
+        "title": "Chain of Thought",
+        "href": "/docs/ai-elements/base/chain-of-thought"
+      },
+      {
+        "title": "Chat",
+        "href": "/docs/ai-elements/base/chat"
+      },
+      {
+        "title": "Checkpoint",
+        "href": "/docs/ai-elements/base/checkpoint"
+      },
+      {
+        "title": "Confirmation",
+        "href": "/docs/ai-elements/base/confirmation"
+      },
+      {
+        "title": "Context",
+        "href": "/docs/ai-elements/base/context"
+      },
+      {
+        "title": "File Tree",
+        "href": "/docs/ai-elements/base/file-tree"
+      },
+      {
+        "title": "Inline Citation",
+        "href": "/docs/ai-elements/base/inline-citation"
+      },
+      {
+        "title": "Message",
+        "href": "/docs/ai-elements/base/message"
+      },
+      {
+        "title": "Model Selector",
+        "href": "/docs/ai-elements/base/model-selector"
+      },
+      {
+        "title": "Plan",
+        "href": "/docs/ai-elements/base/plan"
+      },
+      {
+        "title": "Prompt Input",
+        "href": "/docs/ai-elements/base/prompt-input"
+      },
+      {
+        "title": "Queue",
+        "href": "/docs/ai-elements/base/queue"
+      },
+      {
+        "title": "Reasoning",
+        "href": "/docs/ai-elements/base/reasoning"
+      },
+      {
+        "title": "Sources",
+        "href": "/docs/ai-elements/base/sources"
+      },
+      {
+        "title": "Stack Trace",
+        "href": "/docs/ai-elements/base/stack-trace"
+      },
+      {
+        "title": "Subagent",
+        "href": "/docs/ai-elements/base/subagent"
+      },
+      {
+        "title": "Suggestion",
+        "href": "/docs/ai-elements/base/suggestion"
+      },
+      {
+        "title": "Task",
+        "href": "/docs/ai-elements/base/task"
+      },
+      {
+        "title": "Terminal",
+        "href": "/docs/ai-elements/base/terminal"
+      },
+      {
+        "title": "Test Results",
+        "href": "/docs/ai-elements/base/test-results"
+      },
+      {
+        "title": "Tool",
+        "href": "/docs/ai-elements/base/tool"
+      }
+    ]
+  },
+  {
+    "title": "Get Started",
+    "links": [
+      {
+        "title": "Introduction",
+        "href": "/docs"
+      },
+      {
+        "title": "Installation",
+        "href": "/docs/installation"
+      },
+      {
+        "title": "components.json",
+        "href": "/docs/components-json"
+      },
+      {
+        "title": "Package Imports",
+        "href": "/docs/package-imports"
+      },
+      {
+        "title": "Theming",
+        "href": "/docs/theming"
+      },
+      {
+        "title": "Typeset",
+        "href": "/docs/typeset"
+      },
+      {
+        "title": "Dark Mode",
+        "href": "/docs/dark-mode"
+      },
+      {
+        "title": "RTL",
+        "href": "/docs/rtl"
+      },
+      {
+        "title": "CLI",
+        "href": "/docs/cli"
+      },
+      {
+        "title": "Monorepo",
+        "href": "/docs/monorepo"
+      },
+      {
+        "title": "Skills",
+        "href": "/docs/skills"
+      },
+      {
+        "title": "JavaScript",
+        "href": "/docs/javascript"
+      },
+      {
+        "title": "Figma",
+        "href": "/docs/figma"
+      },
+      {
+        "title": "Changelog",
+        "href": "/docs/changelog"
+      },
+      {
+        "title": "llms.txt",
+        "href": "/llms.txt"
+      },
+      {
+        "title": "Legacy Docs",
+        "href": "/docs/legacy"
+      }
+    ]
+  },
+  {
+    "title": "Changelog",
+    "links": []
+  },
+  {
+    "title": "@shadcn/react",
+    "links": [
+      {
+        "title": "Message Scroller",
+        "href": "/docs/react/message-scroller"
+      },
+      {
+        "title": "Questionnaire",
+        "href": "/docs/react/questionnaire"
+      }
+    ]
+  },
+  {
+    "title": "@shadcn/helpers",
+    "links": [
+      {
+        "title": "AI SDK",
+        "href": "/docs/helpers/ai-sdk"
+      },
+      {
+        "title": "TanStack AI",
+        "href": "/docs/helpers/tanstack-ai"
+      }
+    ]
+  },
+  {
+    "title": "Forms",
+    "links": [
+      {
+        "title": "React Hook Form",
+        "href": "/docs/forms/react-hook-form"
+      },
+      {
+        "title": "TanStack Form",
+        "href": "/docs/forms/tanstack-form"
+      },
+      {
+        "title": "Formisch",
+        "href": "/docs/forms/formisch"
+      }
+    ]
+  },
+  {
+    "title": "Installation",
+    "links": [
+      {
+        "title": "Next.js",
+        "href": "/docs/installation/next"
+      },
+      {
+        "title": "Vite",
+        "href": "/docs/installation/vite"
+      },
+      {
+        "title": "Laravel",
+        "href": "/docs/installation/laravel"
+      },
+      {
+        "title": "React Router",
+        "href": "/docs/installation/react-router"
+      },
+      {
+        "title": "Remix",
+        "href": "/docs/installation/remix"
+      },
+      {
+        "title": "Astro",
+        "href": "/docs/installation/astro"
+      },
+      {
+        "title": "TanStack Start",
+        "href": "/docs/installation/tanstack"
+      },
+      {
+        "title": "TanStack Router",
+        "href": "/docs/installation/tanstack-router"
+      },
+      {
+        "title": "Manual Installation",
+        "href": "/docs/installation/manual"
+      }
+    ]
+  },
+  {
+    "title": "Dark mode",
+    "links": [
+      {
+        "title": "Dark Mode",
+        "href": "/docs/dark-mode"
+      },
+      {
+        "title": "Next.js",
+        "href": "/docs/dark-mode/next"
+      },
+      {
+        "title": "Vite",
+        "href": "/docs/dark-mode/vite"
+      },
+      {
+        "title": "Astro",
+        "href": "/docs/dark-mode/astro"
+      },
+      {
+        "title": "Remix",
+        "href": "/docs/dark-mode/remix"
+      },
+      {
+        "title": "TanStack Start",
+        "href": "/docs/dark-mode/tanstack-start"
+      }
+    ]
+  },
+  {
+    "title": "RTL",
+    "links": [
+      {
+        "title": "RTL",
+        "href": "/docs/rtl"
+      },
+      {
+        "title": "Next.js",
+        "href": "/docs/rtl/next"
+      },
+      {
+        "title": "Vite",
+        "href": "/docs/rtl/vite"
+      },
+      {
+        "title": "TanStack Start",
+        "href": "/docs/rtl/start"
+      }
+    ]
+  },
+  {
+    "title": "Utilities",
+    "links": [
+      {
+        "title": "scroll-fade",
+        "href": "/docs/utils/scroll-fade"
+      },
+      {
+        "title": "shimmer",
+        "href": "/docs/utils/shimmer"
+      }
+    ]
+  },
+  {
+    "title": "Registry",
+    "links": [
+      {
+        "title": "Introduction",
+        "href": "/docs/registry"
+      },
+      {
+        "title": "Getting Started",
+        "href": "/docs/registry/getting-started"
+      },
+      {
+        "title": "GitHub Registries",
+        "href": "/docs/registry/github"
+      },
+      {
+        "title": "Registry Directory",
+        "href": "/docs/registry/registry-index"
+      },
+      {
+        "title": "Registry Health",
+        "href": "/docs/registry/health"
+      },
+      {
+        "title": "Examples",
+        "href": "/docs/registry/examples"
+      },
+      {
+        "title": "Namespaces",
+        "href": "/docs/registry/namespace"
+      },
+      {
+        "title": "Authentication",
+        "href": "/docs/registry/authentication"
+      },
+      {
+        "title": "Dynamic Search",
+        "href": "/docs/registry/dynamic-search"
+      },
+      {
+        "title": "MCP Server",
+        "href": "/docs/registry/mcp"
+      },
+      {
+        "title": "Open in v0",
+        "href": "/docs/registry/open-in-v0"
+      },
+      {
+        "title": "FAQ",
+        "href": "/docs/registry/faq"
+      },
+      {
+        "title": "API Reference",
+        "href": "/docs/registry/api-reference"
+      },
+      {
+        "title": "registry.json",
+        "href": "/docs/registry/registry-json"
+      },
+      {
+        "title": "registry-item.json",
+        "href": "/docs/registry/registry-item-json"
+      }
+    ]
+  }
+]

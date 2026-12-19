@@ -3,9 +3,12 @@
 /node_modules/
 /frontend/dist/
 /.astro/
+/.wrangler/
 /.wrangler-dryrun/
 /.wrangler-abacatepay/
 /.wrangler-observability-check/
 /.worker-assets.mjs
 .DS_Store
 Thumbs.db
+/playwright-report/
+/test-results/

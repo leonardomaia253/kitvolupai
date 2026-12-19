@@ -1,9 +1,27 @@
-import { assets as bundledAssets } from "./.worker-assets.mjs";
-import { createAuth } from "./auth.mjs";
-import { abacateWebhook, billingConfigured, cancelSubscription, createCheckout } from "./billing.mjs";
+import { findEntitlement } from './entitlements.mjs';
+import { createAuth, verifiedSession } from "./auth.mjs";
+import { abacateWebhook, billingConfigured, cancelSubscription, getBillingMode, reconcileBilling } from "./billing.mjs";
+import { platformBillingMode } from "./platform-admin.mjs";
 import { aiFeature } from "./ai.mjs";
 import { acceptCurrentLegal, hasCurrentLegalAcceptance, PRIVACY_VERSION, TERMS_VERSION } from "./legal.mjs";
 import { readBoundedBytes, readBoundedText } from "./request-body.mjs";
+import { integrationApi, materialsApi } from "./integrations.mjs";
+import { documentUsage } from "./documents.mjs";
+import { signupConfigured, verifySignup } from "./signup-protection.mjs";
+import { refundPayment } from "./refunds.mjs";
+import { reconcileScheduled, recordBillingSchedulerHealth } from "./billing-scheduler.mjs";
+import { scheduleTransparentSubscriptions } from './transparent-subscription-scheduler.mjs';
+import { transparentBillingApi, transparentCheckoutAvailable } from './transparent-billing-api.mjs';
+import { refreshBillingHealth, registerMissingProductionWebhook } from "./billing-health.mjs";
+import { reserveSeoQuota } from "./seo-quota.mjs";
+import { needsLighthouseReview } from "./lighthouse-audits.mjs";
+import { scanPlayRepository, validPlayInput } from "./play-audit.mjs";
+import { signPlayCursor, readPlayCursor } from "./play-cursor.mjs";
+import { cleanDurableRateLimits } from "./durable-rate-cleanup.mjs";
+import { saveProposal, savedProposalApi } from "./saved-proposals.mjs";
+
+import { validWorkspaceTimestamp, upsertWorkspaceChange, upsertWorkspaceDeletion } from './workspace-records.mjs';
+import { funnelMetricsApi } from './funnel-metrics.mjs';
 
 const encoder = new TextEncoder();
 const memory = new Map();
@@ -17,9 +35,9 @@ function clientKey(request) {
   return request.headers.get("CF-Connecting-IP") || "unknown";
 }
 
-function allow(request, key, max, windowMs) {
+function allow(request, key, max, windowMs, subject = clientKey(request)) {
   const now = Date.now();
-  const id = `${key}:${clientKey(request)}`;
+  const id = `${key}:${subject}`;
   const kept = (windows.get(id) || []).filter(at => now - at < windowMs);
   if (kept.length >= max) return false;
   kept.push(now);
@@ -27,13 +45,13 @@ function allow(request, key, max, windowMs) {
   return true;
 }
 
-async function allowDurable(env, request, key, max, windowMs) {
-  if (!env.LINKS) return allow(request, key, max, windowMs);
-  const now = Date.now(), id = `${key}:${clientKey(request)}`;
+async function allowDurable(env, request, key, max, windowMs, subject = clientKey(request)) {
+  if (!env.LINKS) return allow(request, key, max, windowMs, subject);
+  const now = Date.now(), id = `${key}:${subject}`;
   const row = await env.LINKS.prepare(
     "INSERT INTO durable_rate_limits (key, window_start, hits) VALUES (?, ?, 1) ON CONFLICT(key) DO UPDATE SET hits = CASE WHEN excluded.window_start - durable_rate_limits.window_start >= ? THEN 1 ELSE MIN(durable_rate_limits.hits + 1, ?) END, window_start = CASE WHEN excluded.window_start - durable_rate_limits.window_start >= ? THEN excluded.window_start ELSE durable_rate_limits.window_start END RETURNING hits",
   ).bind(id, now, windowMs, max + 1, windowMs).first();
-  if (Math.random() < 0.01) await env.LINKS.prepare("DELETE FROM durable_rate_limits WHERE window_start < ?").bind(now - 86400000).run();
+  if (Math.random() < 0.01) await cleanDurableRateLimits(env.LINKS, now).catch(() => {});
   return Number(row?.hits || 0) <= max;
 }
 
@@ -86,13 +104,19 @@ function safeSameOrigin(request, url) {
 function headersFor(request, contentType) {
   const headers = {
     "X-Content-Type-Options": "nosniff",
-    "Referrer-Policy": "no-referrer",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
     "X-Frame-Options": "DENY",
-    "Content-Security-Policy": "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; font-src 'self'",
+    "Content-Security-Policy": "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' https://challenges.cloudflare.com https://static.cloudflareinsights.com; style-src 'self'; img-src 'self'; connect-src 'self' https://challenges.cloudflare.com https://cloudflareinsights.com; frame-src https://challenges.cloudflare.com; font-src 'self'",
     "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
     "Content-Type": contentType,
   };
   if (new URL(request.url).protocol === "https:") headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains";
+  if (new URL(request.url).pathname === '/conta/' || new URL(request.url).pathname === '/conta') {
+    headers['Content-Security-Policy']=headers['Content-Security-Policy']
+      .replace("script-src 'self'", "script-src 'self' https://abacatepay.com https://*.abacatepay.com")
+      .replace("connect-src 'self'", "connect-src 'self' https://abacatepay.com https://*.abacatepay.com")
+      .replace('frame-src https://challenges.cloudflare.com', 'frame-src https://challenges.cloudflare.com https://abacatepay.com https://*.abacatepay.com');
+  }
   return headers;
 }
 
@@ -100,12 +124,12 @@ function error(message, status) {
   return new Response(message, { status, headers: { "Content-Type": "text/plain; charset=utf-8" } });
 }
 
-function noStoreJson(data, status = 200) {
-  return json(data, status, { "Cache-Control": "no-store", "Vary": "Cookie" });
+function noStoreJson(data, status = 200, headers = {}) {
+  return json(data, status, { "Cache-Control": "no-store", "Vary": "Cookie", ...headers });
 }
 
-async function currentSession(auth, request) {
-  try { return await auth.api.getSession({ headers: request.headers }); }
+async function currentSession(auth, request, env) {
+  try { return await verifiedSession(auth, env, request.headers); }
   catch { return null; }
 }
 
@@ -116,10 +140,19 @@ async function organizationMembership(env, organizationId, userId) {
   ).bind(organizationId, userId).first();
 }
 
+async function proposalAccess(request, env, organizationId) {
+  if (!env.APP || !env.AUTH_SECRET) return noStoreJson({ error: "Contas indisponíveis." }, 503);
+  if (request.method !== "GET" && !safeSameOrigin(request, new URL(request.url))) return error("Origem inválida.", 403);
+  const current = await currentSession(createAuth(env), request, env);
+  if (!current?.user?.id) return noStoreJson({ error: "Entre na conta para acessar propostas salvas." }, 401);
+  if (!await organizationMembership(env, organizationId, current.user.id)) return noStoreJson({ error: "Organização inválida." }, 403);
+  return { userId: current.user.id };
+}
+
 async function linksOwner(request, env) {
   const cookie = request.headers.get("Cookie") || "";
   if (env.APP && env.AUTH_SECRET && /(?:^|;\s*)(?:__Secure-)?better-auth\.session_token=/.test(cookie)) {
-    const auth = createAuth(env), current = await currentSession(auth, request);
+    const auth = createAuth(env), current = await currentSession(auth, request, env);
     const organizationId = current?.session?.activeOrganizationId;
     if (current?.user?.id && organizationId && await organizationMembership(env, organizationId, current.user.id)) {
       return { value: `org_${organizationId}`, cookie: null, shared: true };
@@ -128,31 +161,54 @@ async function linksOwner(request, env) {
   return { ...owner(request), shared: false };
 }
 
-const workspaceCollections = new Set(["companies", "followups", "goal-scenarios", "leads", "stale"]);
+const workspaceCollections = new Set(["companies", "followups", "goal-scenarios", "leads", "stale", "tool-history"]);
 
 async function workspaceApi(request, env, url) {
   if (!env.APP || !env.AUTH_SECRET) return error("Contas ainda não estão configuradas neste ambiente.", 503);
   const auth = createAuth(env);
-  const current = await currentSession(auth, request);
+  const current = await currentSession(auth, request, env);
   if (!current?.user?.id) return noStoreJson({ error: "Entre na sua conta para continuar." }, 401);
 
   if (url.pathname === "/api/workspace" && request.method === "GET") {
-    const { results = [] } = await env.APP.prepare(
-      "SELECT o.id, o.name, o.slug, m.role FROM organization o JOIN member m ON m.organizationId = o.id WHERE m.userId = ? ORDER BY o.createdAt ASC LIMIT 100",
-    ).bind(current.user.id).all();
-    const organizations = [];
-    for (const org of results) {
-      const subscriptions = await env.APP.prepare(
-        "SELECT plan, status, current_period_start AS currentPeriodStart, period_end AS periodEnd, cancel_at_period_end AS cancelAtPeriodEnd FROM abacate_subscription WHERE organization_id = ? ORDER BY created_at DESC LIMIT 1",
-      ).bind(org.id).first();
-      const aiUsed = subscriptions?.status === "active" && subscriptions?.currentPeriodStart
-        ? await env.APP.prepare("SELECT COUNT(*) AS used FROM usage_ledger WHERE organization_id = ? AND feature = 'ai' AND created_at >= ?").bind(org.id, subscriptions.currentPeriodStart).first()
-        : null;
-      organizations.push({ ...org, subscription: subscriptions || { plan: "free", status: "free" }, aiUsage: { used: Number(aiUsed?.used || 0), limit: 100, remaining: Math.max(0, 100 - Number(aiUsed?.used || 0)) } });
+    const [billingMode, organizationQuery, legalAccepted] = await Promise.all([
+      getBillingMode(env),
+      env.APP.prepare("SELECT o.id, o.name, o.slug, m.role FROM organization o JOIN member m ON m.organizationId = o.id WHERE m.userId = ? ORDER BY o.createdAt ASC LIMIT 100").bind(current.user.id).all(),
+      hasCurrentLegalAcceptance(env, current.user.id),
+    ]);
+    const devMode = billingMode === "sandbox" ? 1 : 0;
+    const { results = [] } = organizationQuery;
+    const subscriptionByOrg = new Map();
+    if (results.length) {
+      const subscriptions = await env.APP.prepare(`
+        WITH ranked AS (
+          SELECT b.organization_id, b.id, b.plan, b.status, b.current_period_start, b.period_end, b.cancel_at_period_end, b.dev_mode, b.created_at, b.provider, e.access_until,
+            ROW_NUMBER() OVER (PARTITION BY b.organization_id ORDER BY CASE WHEN e.access_until > ? THEN 0 ELSE 1 END, b.dev_mode ASC, b.created_at DESC) AS position
+          FROM billing_subscription b LEFT JOIN billing_entitlement e ON e.id=b.id AND e.provider=b.provider
+          WHERE b.organization_id IN (SELECT value FROM json_each(?)) AND (b.status IN ('creating','pending','active','past_due') OR (b.status='cancelled' AND e.access_until>?))
+            AND (b.dev_mode = 0 OR (b.dev_mode = 1 AND ? = 1))
+        )
+        SELECT s.organization_id, s.plan, s.status, s.current_period_start AS currentPeriodStart,
+          s.period_end AS periodEnd, s.access_until AS accessUntil, s.cancel_at_period_end AS cancelAtPeriodEnd, s.dev_mode AS devMode, s.provider,
+          CASE WHEN s.access_until > ? AND s.current_period_start IS NOT NULL THEN COUNT(u.id) ELSE 0 END AS aiUsed
+        FROM ranked s
+        LEFT JOIN usage_ledger u ON u.organization_id = s.organization_id AND u.feature = 'ai'
+          AND u.dev_mode = s.dev_mode AND u.created_at >= s.current_period_start
+        WHERE s.position = 1
+        GROUP BY s.id
+      `).bind(new Date().toISOString(), JSON.stringify(results.map((org) => org.id)), new Date().toISOString(), devMode, new Date().toISOString()).all();
+      for (const subscription of subscriptions.results || []) subscriptionByOrg.set(subscription.organization_id, subscription);
     }
-    const billingEnabled = billingConfigured(env);
-    const legalAccepted = await hasCurrentLegalAcceptance(env, current.user.id);
-    return noStoreJson({ user: { id: current.user.id, name: current.user.name, email: current.user.email }, organizations, billingEnabled, legalAccepted, termsVersion: TERMS_VERSION, privacyVersion: PRIVACY_VERSION });
+    const organizations = results.map((org) => {
+      const subscription = subscriptionByOrg.get(org.id);
+      const used = subscription?.accessUntil > new Date().toISOString() ? Number(subscription.aiUsed || 0) : 0;
+      if (subscription) delete subscription.organization_id;
+      return { ...org, subscription: subscription || { plan: "free", status: "free" }, aiUsage: { used, limit: 100, remaining: Math.max(0, 100 - used) } };
+    });
+    const checkoutAllowed = await transparentCheckoutAvailable(env, billingMode);
+    const billingProviders = { abacatepay: billingConfigured(env, billingMode) };
+    const billingEnabled = Object.values(billingProviders).some(Boolean);
+    const platformAdmin = String(current.user.email || "").toLowerCase() === String(env.PLATFORM_ADMIN_EMAIL || "").toLowerCase();
+    return noStoreJson({ user: { id: current.user.id, name: current.user.name, email: current.user.email }, organizations, billingEnabled, billingProviders, checkoutAllowed, billingMode, platformAdmin, accountEmailEnabled: Boolean(env.EMAIL && env.AUTH_EMAIL_FROM && env.ACCOUNT_EMAIL_ENABLED === "true"), legalAccepted, termsVersion: TERMS_VERSION, privacyVersion: PRIVACY_VERSION });
   }
 
   if (url.pathname !== "/api/workspace/data" || !["GET", "PUT"].includes(request.method)) return error("Método não permitido.", 405);
@@ -186,9 +242,10 @@ async function workspaceApi(request, env, url) {
       } catch { return error("Cursor de leitura inválido.", 400); }
     }
     const pageSize = 250;
-    const { results = [] } = await env.APP.prepare(
+    const [recordResult, state] = await Promise.all([env.APP.prepare(
       "SELECT collection, record_id, payload, updated_at, deleted FROM commercial_record WHERE organization_id = ? AND (collection > ? OR (collection = ? AND record_id > ?)) ORDER BY collection, record_id LIMIT ?",
-    ).bind(member.id, cursorCollection, cursorCollection, cursorRecordId, pageSize + 1).all();
+    ).bind(member.id, cursorCollection, cursorCollection, cursorRecordId, pageSize + 1).all(), env.APP.prepare("SELECT initialized FROM workspace_state WHERE organization_id = ?").bind(member.id).first()]);
+    const { results = [] } = recordResult;
     const hasMore = results.length > pageSize;
     const page = hasMore ? results.slice(0, pageSize) : results;
     const stores = Object.fromEntries([...workspaceCollections].map(key => [key, []]));
@@ -196,7 +253,6 @@ async function workspaceApi(request, env, url) {
       if (!workspaceCollections.has(row.collection)) continue;
       try { stores[row.collection].push({ id: row.record_id, record: JSON.parse(row.payload), updatedAt: row.updated_at, deleted: Boolean(row.deleted) }); } catch { /* Ignore a corrupt row without exposing SQL details. */ }
     }
-    const state = await env.APP.prepare("SELECT initialized FROM workspace_state WHERE organization_id = ?").bind(member.id).first();
     const last = page.at(-1);
     const nextCursor = hasMore && last ? btoa(JSON.stringify([last.collection, last.record_id])).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "") : null;
     return noStoreJson({ organizationId: member.id, initialized: Boolean(state?.initialized), stores, nextCursor });
@@ -211,46 +267,243 @@ async function workspaceApi(request, env, url) {
     for (const item of records.changes) {
       if (!item || Array.isArray(item) || typeof item !== "object" || Object.keys(item).some(key => !["id", "record", "updatedAt"].includes(key)) || !item.record || Array.isArray(item.record) || typeof item.record !== "object") return error("Há um registro com formato inválido.", 400);
       const id = String(item.id || ""), updatedAt = String(item.updatedAt || "");
-      if (!/^[A-Za-z0-9_-]{1,120}$/.test(id) || seen.has(id) || !Number.isFinite(Date.parse(updatedAt))) return error("Cada registro precisa ter identificador e data de atualização válidos.", 400);
+      if (!/^[A-Za-z0-9_-]{1,120}$/.test(id) || seen.has(id) || !validWorkspaceTimestamp(updatedAt)) return error("Cada registro precisa ter identificador e data de atualização válidos.", 400);
       const serialized = JSON.stringify(item.record);
       if (encoder.encode(serialized).length > 65536) return error("Um registro excede 64 KB.", 413);
       seen.add(id);
-      statements.push(env.APP.prepare(
-        "INSERT INTO commercial_record (organization_id, collection, record_id, user_id, payload, updated_at, deleted) VALUES (?, ?, ?, ?, ?, ?, 0) ON CONFLICT(organization_id, collection, record_id) DO UPDATE SET user_id = excluded.user_id, payload = excluded.payload, updated_at = excluded.updated_at, deleted = 0 WHERE excluded.updated_at >= commercial_record.updated_at",
-      ).bind(member.id, collection, id, current.user.id, serialized, updatedAt));
     }
     for (const item of records.deletedIds) {
       if (!item || Array.isArray(item) || typeof item !== "object" || Object.keys(item).some(key => !["id", "updatedAt"].includes(key))) return error("Há uma exclusão com formato inválido.", 400);
       const id = String(item.id || ""), updatedAt = String(item.updatedAt || "");
-      if (!/^[A-Za-z0-9_-]{1,120}$/.test(id) || seen.has(id) || !Number.isFinite(Date.parse(updatedAt))) return error("Cada exclusão precisa ter identificador e data de atualização válidos.", 400);
+      if (!/^[A-Za-z0-9_-]{1,120}$/.test(id) || seen.has(id) || !validWorkspaceTimestamp(updatedAt)) return error("Cada exclusão precisa ter identificador e data de atualização válidos.", 400);
       seen.add(id);
-      statements.push(env.APP.prepare(
-        "INSERT INTO commercial_record (organization_id, collection, record_id, user_id, payload, updated_at, deleted) VALUES (?, ?, ?, ?, '{}', ?, 1) ON CONFLICT(organization_id, collection, record_id) DO UPDATE SET user_id = excluded.user_id, payload = '{}', updated_at = excluded.updated_at, deleted = 1 WHERE excluded.updated_at >= commercial_record.updated_at",
-      ).bind(member.id, collection, id, current.user.id, updatedAt));
     }
+    if (records.changes.length) statements.push(env.APP.prepare(
+      upsertWorkspaceChange,
+    ).bind(member.id, collection, current.user.id, JSON.stringify(records.changes)));
+    if (records.deletedIds.length) statements.push(env.APP.prepare(
+      upsertWorkspaceDeletion,
+    ).bind(member.id, collection, current.user.id, JSON.stringify(records.deletedIds)));
   }
   statements.push(env.APP.prepare(
     "INSERT INTO workspace_state (organization_id, initialized, updated_at) VALUES (?, 1, ?) ON CONFLICT(organization_id) DO UPDATE SET initialized = 1, updated_at = excluded.updated_at",
   ).bind(member.id, now));
-  for (let index = 0; index < statements.length; index += 100) await env.APP.batch(statements.slice(index, index + 100));
+  await env.APP.batch(statements);
   return noStoreJson({ ok: true, updatedAt: now });
 }
 
-function bundledAssetResponse(request) {
+const toolQuotas = {
+  pricing: [100, 1000], cnpj: [20, 200], leads: [50, 500], csv: [10, 100],
+  followups: [50, 500], meetings: [20, 200], messages: [20, 200], goals: [20, 200],
+  materials: [20, 200], links: [20, 500], commission: [50, 500],
+  calendar: [5, 100], crm: [20, 200], duns: [20, 200], proposal: [10, 100], play: [3, 30],
+};
+
+async function playAudit(request, env, url) {
+  if (request.method !== 'POST' || !safeSameOrigin(request, url) || request.headers.get('Content-Type') !== 'application/json')
+    return noStoreJson({ error: 'Origem ou formato inválido.' }, 403);
+  let input;
+  try {
+    input = JSON.parse(await readBoundedText(request, 8192));
+    if (!input || Array.isArray(input) || Object.keys(input).some(k => !['repository', 'token', 'organizationId', 'cursor'].includes(k))) throw new Error();
+  } catch { return noStoreJson({ error: 'Solicitação inválida.' }, 400); }
+  if (!validPlayInput(input)) return noStoreJson({ error: 'Informe owner/repositório e um token GitHub válido.' }, 400);
+  if (input.token) {
+    const current = env.APP && env.AUTH_SECRET ? await currentSession(createAuth(env, request), request, env) : null;
+    if (!current?.user?.id) return noStoreJson({ error: 'Entre na conta do Kit para usar um token GitHub.' }, 401);
+  }
+  const continuation = input.cursor ? await readPlayCursor(env.AUTH_SECRET, input.repository, input.cursor) : null;
+  if (input.cursor && !continuation) return noStoreJson({ error: 'Continuação inválida ou expirada. Inicie outra análise.' }, 400);
+  if (!await allowDurable(env, request, continuation ? 'play-continue' : 'play-scan', continuation ? 120 : 30, 3600000)) return noStoreJson({ error: 'Limite de análises por hora atingido.' }, 429);
+  if (continuation) {
+    try {
+      const { next, ...report } = await scanPlayRepository({ repository: input.repository, token: input.token, continuation });
+      return noStoreJson({ ...report, nextCursor: next ? await signPlayCursor(env.AUTH_SECRET, input.repository, next, continuation.expires) : null });
+    } catch { return noStoreJson({ error: 'Não foi possível continuar a leitura do repositório.' }, 502); }
+  }
+  const quotaRequest = new Request(url.origin + '/api/tools/usage', { method: 'POST', headers: request.headers,
+    body: JSON.stringify({ tool: 'play', ...(input.organizationId ? { organizationId: input.organizationId } : {}) }) });
+  const reservation = {};
+  const quota = await toolUsage(quotaRequest, env, new URL(quotaRequest.url), reservation);
+  if (!quota.ok) { if (reservation.release) await reservation.release().catch(() => {}); return quota; }
+  try {
+    const { next, ...report } = await scanPlayRepository(input);
+    const nextCursor = next && env.AUTH_SECRET ? await signPlayCursor(env.AUTH_SECRET, input.repository, next) : null;
+    return noStoreJson({ ...report, nextCursor, coverageLimited: report.coverageLimited || Boolean(next && !nextCursor), quota: await quota.json() });
+  } catch (error) {
+    if (reservation.release) await reservation.release().catch(() => console.error('Play audit quota release failed.'));
+    const messages = { invalid_input: 'Informe owner/repositório e um token GitHub válido.', github_rate_limited: 'GitHub limitou as consultas. Tente mais tarde.', github_access_denied: 'Repositório indisponível ou sem permissão de leitura.' };
+    return noStoreJson({ error: messages[error.message] || 'Não foi possível concluir a leitura do repositório.' }, error.message === 'invalid_input' ? 400 : error.message === 'github_rate_limited' ? 429 : 502);
+  }
+}
+
+async function toolUsage(request, env, url, reservation = null) {
+  if (request.method !== "POST" || !safeSameOrigin(request, url) || request.headers.get("Content-Type") !== "application/json") return error("Origem ou formato inválido.", 403);
+  if (!env.LINKS) return noStoreJson({ code: "quota_unavailable", error: "Não foi possível validar a cota agora." }, 503);
+  let body;
+  try { body = JSON.parse(await readBoundedText(request, 4096)); } catch { return error("Solicitação inválida.", 400); }
+  const tool = String(body?.tool || ""), policy = Object.hasOwn(toolQuotas, tool) ? toolQuotas[tool] : null;
+  if (!policy || Object.keys(body).some((key) => key !== "tool" && key !== "organizationId")) return error("Ferramenta inválida.", 400);
+  const current = env.APP && env.AUTH_SECRET ? await currentSession(createAuth(env, request), request, env) : null;
+  const calendarStart = new Date();
+  let organizationId = "", tier = "free", limit = policy[0], periodStart = new Date(Date.UTC(calendarStart.getUTCFullYear(), calendarStart.getUTCMonth(), 1)), devMode = 0;
+  if (current?.user?.id && body.organizationId) {
+    const member = await organizationMembership(env, String(body.organizationId), current.user.id);
+    if (!member) return noStoreJson({ error: "Organização inválida." }, 403);
+    organizationId = member.id;
+    const mode = await getBillingMode(env);
+    const subscription = await findEntitlement(env, organizationId, mode);
+    devMode = subscription?.dev_mode ?? 0;
+    if (subscription) { tier = "pro"; limit = policy[1]; periodStart = new Date(subscription.current_period_start); }
+  }
+  const now = new Date();
+  if (organizationId) {
+    try {
+      const usageId = crypto.randomUUID();
+      const result = await env.APP.prepare("INSERT INTO usage_ledger (id,organization_id,user_id,feature,units,idempotency_key,created_at,dev_mode) SELECT ?,?,?,?,1,?,?,? WHERE COALESCE((SELECT SUM(units) FROM usage_ledger WHERE organization_id=? AND feature=? AND dev_mode=? AND created_at>=?),0)<?")
+        .bind(usageId, organizationId, current.user.id, `tool:${tool}`, crypto.randomUUID(), now.toISOString(), devMode, organizationId, `tool:${tool}`, devMode, periodStart.toISOString(), limit).run();
+      if (Number(result?.meta?.changes || 0) !== 1) {
+        const count = await env.APP.prepare("SELECT COALESCE(SUM(units),0) AS used FROM usage_ledger WHERE organization_id=? AND feature=? AND dev_mode=? AND created_at>=?").bind(organizationId, `tool:${tool}`, devMode, periodStart.toISOString()).first();
+        const used = Number(count?.used || limit);
+        return noStoreJson({ code: "usage_limit_reached", error: tier === "free" ? "A cota gratuita desta ferramenta acabou. O plano Pro amplia seu limite." : "A cota Pro desta ferramenta foi atingida neste ciclo.", tier, used, limit, remaining: 0, upgradeRequired: tier === "free", planUrl: "/conta/" }, 429);
+      }
+      if (reservation) reservation.release = () => env.APP.prepare("DELETE FROM usage_ledger WHERE id=? AND organization_id=? AND feature=?").bind(usageId, organizationId, `tool:${tool}`).run();
+      const count = await env.APP.prepare("SELECT COALESCE(SUM(units),0) AS used FROM usage_ledger WHERE organization_id=? AND feature=? AND dev_mode=? AND created_at>=?").bind(organizationId, `tool:${tool}`, devMode, periodStart.toISOString()).first();
+      const used = Number(count?.used || 0);
+      return noStoreJson({ tier, used, limit, remaining: Math.max(0, limit - used) });
+    } catch { return noStoreJson({ code: "quota_unavailable", error: "Não foi possível reservar o uso agora." }, 503); }
+  }
+  const ip = request.headers.get("CF-Connecting-IP") || "unknown", digest = new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(ip)));
+  const ipHash = [...digest.slice(0, 16)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  const key = `tool-quota:${tool}:${ipHash}`, windowStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).getTime();
+  try {
+    const row = await env.LINKS.prepare("INSERT INTO durable_rate_limits (key,window_start,hits) VALUES (?, ?, 1) ON CONFLICT(key) DO UPDATE SET hits=CASE WHEN durable_rate_limits.window_start<? THEN 1 ELSE MIN(durable_rate_limits.hits+1,?) END, window_start=CASE WHEN durable_rate_limits.window_start<? THEN excluded.window_start ELSE durable_rate_limits.window_start END RETURNING hits")
+      .bind(key, windowStart, windowStart, limit + 1, windowStart).first();
+    const used = Number(row?.hits || 0);
+    if (used > limit) return noStoreJson({ code: "usage_limit_reached", error: "A cota gratuita desta ferramenta neste mês foi atingida. Entre na conta e assine o Pro para ampliar o limite.", tier: "free", used: limit, limit, remaining: 0, upgradeRequired: true, planUrl: "/conta/" }, 429);
+    if (reservation) reservation.release = () => env.LINKS.prepare("UPDATE durable_rate_limits SET hits=MAX(0,MIN(hits,?)-1) WHERE key=? AND window_start=?").bind(limit, key, windowStart).run();
+    return noStoreJson({ tier: "free", used, limit, remaining: limit - used });
+  } catch { return noStoreJson({ code: "quota_unavailable", error: "Não foi possível validar a cota agora." }, 503); }
+}
+
+async function staticAssetResponse(request, env) {
+  if (!env.ASSETS) return new Response("Assets unavailable", { status: 503 });
   const url = new URL(request.url);
-  let path = decodeURIComponent(url.pathname).replace(/\/+$/, "") || "/";
-  if (path === "/") path = "/index.html";
-  else if (!path.split("/").at(-1).includes(".")) path += "/index.html";
-  const directToolPages = new Set(["precos-e-descontos","consulta-cnpj","qualificar-leads","limpar-planilha","follow-ups","notas-de-reuniao","mensagens","metas","propostas-paradas","materiais","links-rastreaveis","comissoes","demonstracoes","pipeline-crm"]);
   const parts = url.pathname.split("/").filter(Boolean);
-  if (parts.length === 2 && parts[0] === "ferramentas" && directToolPages.has(parts[1])) path = "/ferramentas/index.html";
-  const asset = bundledAssets[path];
-  if (!asset) return new Response("Not Found", { status: 404 });
-  const bytes = Uint8Array.from(atob(asset.data), character => character.charCodeAt(0));
-  const headers = new Headers({ "Content-Type": asset.contentType });
-  if (path.endsWith(".html")) headers.set("Cache-Control", "public, max-age=300");
-  else headers.set("Cache-Control", "public, max-age=3600");
-  return new Response(request.method === "HEAD" ? null : bytes, { headers });
+  if (parts.length === 2 && parts[0] === "ferramentas" && parts[1] === "propostas-paradas") {
+    url.pathname = "/ferramentas/follow-ups/";
+    return Response.redirect(url.href, 301);
+  }
+  return env.ASSETS.fetch(request);
+}
+
+function publicPageUrl(value) {
+  if (typeof value !== "string" || value.length > 2048) return null;
+  let target;
+  try { target = new URL(value); } catch { return null; }
+  if (!["https:", "http:"].includes(target.protocol) || target.username || target.password || target.port || target.hostname.includes(":")) return null;
+  const hostname = target.hostname.toLowerCase().replace(/\.$/, "");
+  if (!hostname.includes(".") || /^[\d.]+$/.test(hostname) || /\.(?:localhost|local|internal|test|invalid|example)$/i.test(hostname)) return null;
+  if (!/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i.test(hostname)) return null;
+  target.hash = "";
+  return target;
+}
+
+async function pagespeedApi(request, env, url) {
+  if (request.method !== "GET") return noStoreJson({ code: "method_not_allowed", error: "Método não permitido." }, 405);
+  const target = publicPageUrl(url.searchParams.get("url"));
+  const strategy = url.searchParams.get("strategy") || "mobile";
+  if (!target || !["mobile", "desktop"].includes(strategy)) return noStoreJson({ code: "invalid_input", error: "Informe uma URL pública HTTP ou HTTPS e escolha mobile ou desktop." }, 400);
+  const reply = (data, status = 200, headers = {}) => noStoreJson(data, status, headers);
+  const cache = caches.default;
+  const cacheDigest = new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(`v2\n${target.href}\n${strategy}`)));
+  const cacheId = [...cacheDigest].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  const cacheKey = new Request(`${url.origin}/__internal/pagespeed-cache/${cacheId}`);
+  let paid = false;
+  try {
+    if (env.APP && env.AUTH_SECRET) {
+      const session = await currentSession(createAuth(env, request), request, env);
+      const organizationId = session?.session?.activeOrganizationId;
+      if (session?.user?.id && organizationId && await organizationMembership(env, organizationId, session.user.id)) {
+        const billingMode = await getBillingMode(env);
+        const subscription = await findEntitlement(env, organizationId, billingMode);
+        paid = Boolean(subscription);
+      }
+    }
+  } catch { /* Billing/session lookup failure must retain the free quota. */ }
+  const ipDigest = new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(clientKey(request))));
+  const ipKey = [...ipDigest.slice(0, 16)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  const hourlyLimit = paid ? 10 : 3, dailyLimit = paid ? 30 : 10;
+  let reservation;
+  try {
+    if (!await allowDurable(env, request, "pagespeed-ip-hour", 60, 3600000) || !await allowDurable(env, request, "pagespeed-ip-day", 300, 86400000)) {
+      return reply({ code: "network_rate_limited", error: "Esta rede atingiu o limite temporário de análises. Aguarde antes de tentar novamente." }, 429, { "Retry-After": "3600" });
+    }
+    reservation = await reserveSeoQuota(env.LINKS, `ip-v1:${paid ? "pro" : "free"}:${ipKey}`, hourlyLimit, dailyLimit);
+    if (!reservation) {
+      return reply({ code: "rate_limited", error: paid ? "Este endereço IP atingiu o limite Pro de análises. Aguarde a renovação da cota." : "Este endereço IP atingiu o limite gratuito de 3 análises por hora e 10 por dia. Pessoas na mesma rede compartilham a cota.", upgradeRequired: !paid, planUrl: "/conta/", tier: paid ? "pro" : "free", hourlyLimit, dailyLimit }, 429);
+    }
+  } catch {
+    return reply({ code: "rate_limit_unavailable", error: "Não foi possível validar o limite de análises agora." }, 503);
+  }
+
+  const failed = async (data, status, headers = {}) => {
+    try { await reservation.release(); } catch { console.error("SEO quota release failed."); }
+    return reply(data, status, headers);
+  };
+
+  try {
+    const cached = await cache.match(cacheKey);
+    if (cached) return reply(await cached.json());
+  } catch { /* Cache failures must not prevent a fresh PageSpeed analysis. */ }
+
+  const endpoint = new URL("https://www.googleapis.com/pagespeedonline/v5/runPagespeed");
+  endpoint.searchParams.set("url", target.href);
+  endpoint.searchParams.set("strategy", strategy);
+  endpoint.searchParams.set("locale", "pt_BR");
+  for (const category of ["SEO", "PERFORMANCE", "ACCESSIBILITY", "BEST_PRACTICES"]) endpoint.searchParams.append("category", category);
+  const apiKey = env.GOOGLE_PAGESPEED_API_KEY || env.PAGESPEED_API_KEY;
+  if (apiKey) endpoint.searchParams.set("key", apiKey);
+
+  try {
+    const response = await fetch(endpoint, { signal: AbortSignal.timeout(45000), redirect: "error", headers: { Accept: "application/json" } });
+    let raw;
+    try { raw = await readBoundedText(response, 8 * 1024 * 1024); }
+    catch (error) {
+      if (error?.code === "body_too_large") return await failed({ code: "response_too_large", error: "O relatório do Google excedeu o tamanho esperado." }, 502);
+      throw error;
+    }
+    let data;
+    try { data = JSON.parse(raw); } catch { return await failed({ code: "provider_unavailable", error: "O Google retornou uma resposta que não pôde ser lida." }, 502); }
+    if (!response.ok || !data.lighthouseResult) {
+      if (response.status === 429) {
+        const retryAfter = response.headers.get("Retry-After");
+        const headers = retryAfter && /^\d{1,5}$/.test(retryAfter) ? { "Retry-After": retryAfter } : {};
+        return await failed({ code: "provider_rate_limited", error: "O Google PageSpeed limitou temporariamente as análises. Sua cota pessoal foi preservada. Tente novamente mais tarde." }, 503, headers);
+      }
+      if (response.status === 400) return await failed({ code: "page_unavailable", error: "O Google não conseguiu analisar esta página. Confira se a URL está pública e acessível." }, 422);
+      return await failed({ code: "provider_unavailable", error: "A análise do Google está temporariamente indisponível." }, 502);
+    }
+    const lighthouse = data.lighthouseResult, audits = lighthouse.audits || {};
+    const categories = Object.values(lighthouse.categories || {}).map((category) => ({
+      id: category.id,
+      title: String(category.title || ""),
+      score: Number.isFinite(category.score) ? Math.round(category.score * 100) : null,
+      reviewCount: (category.auditRefs || []).filter((ref) => needsLighthouseReview(audits[ref.id])).length,
+      unavailableCount: (category.auditRefs || []).filter((ref) => audits[ref.id]?.scoreDisplayMode === "error" || !audits[ref.id]).length,
+      issues: (category.auditRefs || []).map((ref) => ({ ref, audit: audits[ref.id] })).filter(({ audit }) => needsLighthouseReview(audit))
+        .sort((a, b) => (b.ref.weight || 0) - (a.ref.weight || 0)).slice(0, 20)
+        .map(({ ref, audit }) => ({ id: ref.id, title: String(audit.title || ref.id).slice(0, 180), score: Number.isFinite(audit.score) ? Math.round(audit.score * 100) : null, displayValue: String(audit.displayValue || "").slice(0, 120), mode: audit.scoreDisplayMode, helpUrl: typeof audit.helpUrl === "string" ? audit.helpUrl.slice(0, 500) : "", weight: Number(ref.weight) || 0, examples: (audit.details?.items || []).slice(0, 6).map((item) => ({ selector: String(item.node?.selector || "").slice(0, 240), snippet: String(item.node?.snippet || "").slice(0, 360) })).filter((item) => item.selector || item.snippet) }))
+    }));
+    const finalUrl = publicPageUrl(String(lighthouse.finalDisplayedUrl || target.href))?.href || target.href;
+    const result = { requestedUrl: target.href, finalUrl: finalUrl.slice(0, 2048), strategy, fetchTime: lighthouse.fetchTime || data.analysisUTCTimestamp || null, categories, fieldData: data.loadingExperience?.metrics || null, originFieldData: data.originLoadingExperience?.metrics || null };
+    try {
+      await cache.put(cacheKey, new Response(JSON.stringify(result), { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=3600" } }));
+    } catch { /* Cache is an optimization; return the successful report regardless. */ }
+    return reply(result);
+  } catch {
+    return await failed({ code: "provider_unavailable", error: "Não foi possível obter a análise. Confira sua conexão e tente novamente." }, 502);
+  }
 }
 
 function enc(value) {
@@ -260,7 +513,7 @@ function enc(value) {
 async function cnpj(request, url, env) {
   if (!await allowDurable(env, request, "cnpj", 30, 3600000)) return error("Limite de consultas atingido. Tente novamente mais tarde.", 429);
   const value = url.pathname.slice("/api/cnpj/".length).trim().toUpperCase();
-  if (!/^[A-Z0-9]{14}$/.test(value)) return error("CNPJ inválido.", 400);
+  if (!validCnpj(value)) return error("CNPJ inválido.", 400);
   try {
     const response = await fetch(`https://brasilapi.com.br/api/cnpj/v1/${value}`, { signal: AbortSignal.timeout(8000), redirect: "manual" }).catch(() => null);
     if (response?.ok) {
@@ -305,6 +558,19 @@ async function cnpj(request, url, env) {
   }
 }
 
+function validCnpj(value) {
+  const digits = String(value || "").toUpperCase();
+  if (!/^[A-Z0-9]{12}[0-9]{2}$/.test(digits) || /^([A-Z0-9])\1{13}$/.test(digits)) return false;
+  const numeric = [...digits.slice(0, 12)].map(char => /^[0-9]$/.test(char) ? Number(char) : char.charCodeAt(0) - 48);
+  const check = (sequence, weights) => {
+    const remainder = sequence.reduce((sum, digit, index) => sum + digit * weights[index], 0) % 11;
+    return remainder < 2 ? 0 : 11 - remainder;
+  };
+  const first = check(numeric, [5,4,3,2,9,8,7,6,5,4,3,2]);
+  const second = check([...numeric, first], [6,5,4,3,2,9,8,7,6,5,4,3,2]);
+  return Number(digits[12]) === first && Number(digits[13]) === second;
+}
+
 async function createLink(request, env, url) {
   if (!safeSameOrigin(request, url)) return error("Origem da requisição inválida.", 403);
   if (!await allowDurable(env, request, "links", 20, 3600000)) return error("Limite de consultas atingido. Tente novamente mais tarde.", 429);
@@ -320,7 +586,7 @@ async function createLink(request, env, url) {
   }
   let target;
   try { target = new URL(payload.url.trim()); } catch { return error("Use uma URL http ou https válida, sem credenciais embutidas.", 400); }
-  if (payload.url.length > 2048 || !["http:", "https:"].includes(target.protocol) || !target.hostname || target.username || target.password) return error("Use uma URL http ou https válida, sem credenciais embutidas.", 400);
+  if (payload.url.length > 2048 || target.protocol !== "https:" || !target.hostname || target.username || target.password) return error("Use uma URL HTTPS válida, sem credenciais embutidas.", 400);
   const own = await linksOwner(request, env);
   const existing = await readLinks(env, own.value);
   if (existing.length >= 1000 || (!env.LINKS && memory.size >= 10000)) return error("Limite de links atingido.", 429);
@@ -333,7 +599,7 @@ async function createLink(request, env, url) {
 
 function proposalData(form) {
   const get = key => String(form.get(key) || "").trim();
-  const proposal = { number: `PROP-${new Date().getFullYear()}-${String(Date.now() % 10000).padStart(4, "0")}`, date: new Date().toISOString().slice(0, 10), validUntil: get("valid_until"), seller: get("seller"), sellerEmail: get("seller_email"), client: get("client"), clientEmail: get("client_email"), title: get("title"), summary: get("summary"), terms: get("terms"), currency: get("currency") || "BRL", items: [] };
+  const proposal = { number: `PROP-${new Date().getFullYear()}-${crypto.randomUUID().replaceAll("-", "").slice(0, 12).toUpperCase()}`, date: new Date().toISOString().slice(0, 10), validUntil: get("valid_until"), seller: get("seller"), sellerEmail: get("seller_email"), client: get("client"), clientEmail: get("client_email"), title: get("title"), summary: get("summary"), terms: get("terms"), currency: get("currency") || "BRL", items: [] };
   if (!proposal.client || !proposal.seller || !proposal.title) throw new Error("Preencha o nome da empresa, o nome do cliente e o título da proposta.");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(proposal.validUntil) || Number.isNaN(Date.parse(proposal.validUntil))) throw new Error("Informe uma data de validade válida para a proposta.");
   if (!["BRL", "USD", "EUR"].includes(proposal.currency)) throw new Error("Selecione uma moeda válida.");
@@ -358,23 +624,113 @@ function proposalData(form) {
 function proposalHtml(p) {
   const money = value => new Intl.NumberFormat("pt-BR", { style: "currency", currency: p.currency }).format(value);
   const rows = p.items.map(item => `<tr><td>${enc(item.description)}</td><td>${item.quantity}</td><td>${money(item.unitPrice)}</td><td>${money(item.total)}</td></tr>`).join("");
-  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Proposta ${enc(p.number)}</title><link rel="stylesheet" href="/static/style.css?v=2"><link rel="stylesheet" href="/static/volup-brand.css?v=2"></head><body><main class="proposal-document"><header><p>VOLUP AI · PROPOSTA COMERCIAL</p><h1>${enc(p.title)}</h1><p>${enc(p.number)} · Emitida em ${enc(p.date)} · Válida até ${enc(p.validUntil)}</p></header><section><h2>Apresentada para ${enc(p.client)}</h2><p>${enc(p.clientEmail)}</p><p>Por ${enc(p.seller)} · ${enc(p.sellerEmail)}</p>${p.summary ? `<p>${enc(p.summary).replace(/\n/g,"<br>")}</p>` : ""}</section><table><thead><tr><th>Descrição</th><th>Qtd.</th><th>Valor unitário</th><th>Total</th></tr></thead><tbody>${rows}</tbody></table><section class="totals"><p>Subtotal: ${money(p.subtotal)}</p><p>Desconto: ${p.discount}%</p><p>Impostos: ${p.tax}%</p><h2>Total: ${money(p.grandTotal)}</h2></section>${p.terms ? `<section><h2>Condições comerciais</h2><p>${enc(p.terms).replace(/\n/g,"<br>")}</p></section>` : ""}<footer><button onclick="window.print()">Imprimir / Salvar PDF</button><p>Volup AI · Kit Comercial</p></footer></main></body></html>`;
+  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#f7f6f2"><title>Proposta ${enc(p.number)}</title><script src="/static/proposal-print.js" defer></script><link rel="stylesheet" href="/static/style.css?v=3"><link rel="stylesheet" href="/static/volup-brand.css?v=6"></head><body class="document-body"><nav class="document-actions no-print" aria-label="Ações da proposta"><a class="volup-brand" href="/ferramentas/" aria-label="Volup AI — ferramentas"><img src="/static/volup-logo-cropped.png" width="401" height="144" alt=""></a><button class="print-button" type="button" id="print-proposal">Imprimir ou salvar PDF</button></nav><main class="proposal-document"><header class="doc-header"><div><h1>${enc(p.title)}</h1></div><p class="doc-number">${enc(p.number)}<br><span>Emitida em ${enc(p.date)}<br>Válida até ${enc(p.validUntil)}</span></p></header><div class="accent-rule" aria-hidden="true"></div><section class="parties" aria-label="Partes da proposta"><div><p class="label-small">Cliente</p><h2>${enc(p.client)}</h2><p>${enc(p.clientEmail)}</p></div><div><p class="label-small">Proponente</p><h2>${enc(p.seller)}</h2><p>${enc(p.sellerEmail)}</p></div></section>${p.summary ? `<section class="doc-section"><h2>Resumo</h2><p class="doc-copy">${enc(p.summary).replace(/\n/g,"<br>")}</p></section>` : ""}<section class="doc-section"><h2>Itens da proposta</h2><div class="proposal-table-wrap"><table><thead><tr><th scope="col">Descrição</th><th scope="col">Qtd.</th><th scope="col">Valor unitário</th><th scope="col">Total</th></tr></thead><tbody>${rows}</tbody></table></div><div class="totals"><div><span>Subtotal</span><strong>${money(p.subtotal)}</strong></div><div><span>Desconto</span><strong>${p.discount}%</strong></div><div><span>Impostos</span><strong>${p.tax}%</strong></div><div class="grand-total"><span>Total</span><strong>${money(p.grandTotal)}</strong></div></div></section>${p.terms ? `<section class="doc-section"><h2>Condições comerciais</h2><p class="doc-copy">${enc(p.terms).replace(/\n/g,"<br>")}</p></section>` : ""}<footer class="doc-footer"><span>Volup AI · Kit Comercial</span><span>${enc(p.number)}</span></footer></main></body></html>`;
+}
+
+function restoreProposalForm(html, form) {
+  if (!form?.getAll) return html;
+  const first = key => String(form.get(key) ?? "");
+  const attr = value => enc(value);
+  const inputs = ["seller", "client", "seller_email", "client_email", "title", "discount", "tax", "valid_until"];
+  for (const name of inputs) {
+    const pattern = new RegExp(`(<input\\b(?=[^>]*\\bname="${name}")[^>]*)(>)`);
+    html = html.replace(pattern, (_, start, end) => `${start.replace(/\svalue="[^"]*"/, "")} value="${attr(first(name))}"${end}`);
+  }
+  for (const name of ["summary", "terms"]) {
+    const pattern = new RegExp(`(<textarea\\b(?=[^>]*\\bname="${name}")[^>]*>)[\\s\\S]*?(<\\/textarea>)`);
+    html = html.replace(pattern, (_, start, end) => `${start}${enc(first(name))}${end}`);
+  }
+  const currency = first("currency");
+  html = html.replace(/(<select\b(?=[^>]*\bname="currency")[^>]*>[\s\S]*?<option\b[^>]*\bvalue="BRL"[^>]*)(>)/, (_, start, end) => `${start}${currency === "BRL" ? " selected" : ""}${end}`);
+  html = html.replace(/(<select\b(?=[^>]*\bname="currency")[^>]*>[\s\S]*?<option\b[^>]*\bvalue="USD"[^>]*)(>)/, (_, start, end) => `${start}${currency === "USD" ? " selected" : ""}${end}`);
+  html = html.replace(/(<select\b(?=[^>]*\bname="currency")[^>]*>[\s\S]*?<option\b[^>]*\bvalue="EUR"[^>]*)(>)/, (_, start, end) => `${start}${currency === "EUR" ? " selected" : ""}${end}`);
+  const descriptions = form.getAll("item_description").map(String);
+  const quantities = form.getAll("item_quantity").map(String);
+  const prices = form.getAll("item_price").map(String);
+  if (descriptions.length || quantities.length || prices.length) {
+    const count = Math.max(descriptions.length, quantities.length, prices.length, 1);
+    const rows = Array.from({ length: count }, (_, index) => `<div class="item-row"><label>Descrição<input name="item_description" required maxlength="180" placeholder="Serviço ou produto" value="${attr(descriptions[index] ?? "")}"></label><label class="quantity">Qtd.<input name="item_quantity" required type="number" min="1" step="1" value="${attr(quantities[index] ?? "1")}"></label><label class="price">Preço unitário<input name="item_price" required type="number" min="0" step="0.01" placeholder="0,00" value="${attr(prices[index] ?? "")}"></label><button class="remove-item" type="button" aria-label="Remover item" title="Remover item">×</button></div>`).join("");
+    html = html.replace(/<div\s+id="items"\s+class="items">[\s\S]*?<\/div>\s*<\/div>/, `<div id="items" class="items">${rows}</div>`);
+  }
+  return html;
 }
 
 export default {
+  async scheduled(_event, env, ctx) {
+    ctx.waitUntil(scheduleTransparentSubscriptions(env).catch(() => console.error('Transparent billing scheduler requires review.')));
+    const scheduledTime = _event.scheduledTime || Date.now();
+    const maintenance = new Date(scheduledTime).getUTCMinutes() % 15 === 0;
+    ctx.waitUntil(reconcileScheduled(env, { includeRefunds: maintenance }).then(stats => recordBillingSchedulerHealth(env, scheduledTime, stats)));
+    if (maintenance) ctx.waitUntil(refreshBillingHealth(env).catch(() => console.error('Billing provider health check failed.')));
+    if (maintenance && env.APP) ctx.waitUntil(env.APP.prepare(
+      "DELETE FROM funnel_event_dedupe WHERE event_id IN (SELECT event_id FROM funnel_event_dedupe WHERE created_at<? LIMIT 1000)"
+    ).bind(new Date(Date.now()-2*86400000).toISOString()).run().catch(()=>{}));
+    if (env.REGISTER_KIT_PRODUCTION_WEBHOOK_ONCE === 'true') {
+      ctx.waitUntil(registerMissingProductionWebhook(env).catch(() => console.error('Webhook registration requires review.')));
+    }
+  },
   async fetch(request, env) {
     const url = new URL(request.url);
     try {
+      if ((request.method === "GET" || request.method === "HEAD") && url.pathname === "/") {
+        const destination = new URL("/ferramentas/", url);
+        destination.search = url.search;
+        return new Response(null, {
+          status: 308,
+          headers: { "Location": destination.toString(), "Cache-Control": "no-store" },
+        });
+      }
+      if ((request.method === "GET" || request.method === "HEAD") && url.pathname === "/index.html") {
+        const destination = new URL("/ferramentas/", url);
+        destination.search = url.search;
+        return new Response(null, {
+          status: 308,
+          headers: { "Location": destination.toString(), "Cache-Control": "no-store" },
+        });
+      }
+      if (url.pathname === "/api/auth-config" && request.method === "GET") {
+        return json({ signupEnabled: signupConfigured(env), siteKey: signupConfigured(env) ? env.TURNSTILE_SITE_KEY : null }, 200, { "Cache-Control": "no-store" });
+      }
+      if (url.pathname === '/api/funnel') return await funnelMetricsApi(request,env,url,async()=>{
+        const subject=await crypto.subtle.digest('SHA-256',encoder.encode((env.AUTH_SECRET || 'funnel')+new Date().toISOString().slice(0,10)+clientKey(request)));
+        return allowDurable(env,request,'funnel',120,60000,Array.from(new Uint8Array(subject),n=>n.toString(16).padStart(2,'0')).join(''));
+      });
+      if (/^\/api\/auth\/sign-up\/email\/?$/.test(url.pathname) && request.method === "POST") {
+        if (!signupConfigured(env)) return error("Cadastro público temporariamente indisponível.", 503);
+        if (!safeSameOrigin(request, url) || !await verifySignup(request, env, url.hostname)) return error("Confirme a verificação de segurança e tente novamente.", 403);
+      }
       if (url.pathname.startsWith("/api/auth/")) {
         if (!env.APP || !env.AUTH_SECRET) return error("Autenticação ainda não configurada.", 503);
-        return createAuth(env).handler(request);
+        if (/^\/api\/auth\/organization\//.test(url.pathname) || /^\/api\/auth\/passkey\/(generate-register-options|verify-registration|list-user-passkeys|delete-passkey|update-passkey|register)\/?$/.test(url.pathname)) {
+          const session = await currentSession(createAuth(env, request), request, env);
+          if (!session?.user?.id) return error("Confirme seu e-mail e entre na conta.", 401);
+        }
+        return createAuth(env, request).handler(request);
       }
+      if (url.pathname === "/api/integrations" || url.pathname.startsWith("/api/integrations/")) return await integrationApi(request, env, url);
+      if (url.pathname === "/api/proposals" || url.pathname.startsWith("/api/proposals/")) {
+        return await savedProposalApi(request, env, url, async (req, org) => {
+          const access = await proposalAccess(req, env, org);
+          return access instanceof Response ? access : null;
+        }, proposalHtml, headersFor(request, "text/html; charset=utf-8"));
+      }
+      if (url.pathname === "/api/materials" || url.pathname.startsWith("/api/materials/")) return await materialsApi(request, env, url);
       if (url.pathname === "/api/legal/accept") return await acceptCurrentLegal(request, env, url);
+      if (url.pathname === "/api/admin/billing-mode") return await platformBillingMode(request, env, url);
+      if (url.pathname === "/api/admin/refunds") return await refundPayment(request, env, url);
       if (url.pathname === "/api/webhooks/abacatepay") return await abacateWebhook(request, env, url);
-      if (url.pathname === "/api/billing/checkout" && request.method === "POST") return await createCheckout(request, env, url);
+      if (url.pathname === "/api/webhooks/stripe" || url.pathname.startsWith("/api/billing/stripe/")) return error("Provedor indisponível.", 404);
+      if (url.pathname === "/api/billing/checkout" && request.method === "POST") return noStoreJson({error:"Checkout hospedado desativado. Use o checkout transparente."}, 410);
+      if (url.pathname === '/api/billing/transparent/config' && request.method === 'POST') return await transparentBillingApi(request,env,url);
+      if (url.pathname === '/api/billing/transparent/submit' && request.method === 'POST') return await transparentBillingApi(request,env,url,true);
       if (url.pathname === "/api/billing/cancel" && request.method === "POST") return await cancelSubscription(request, env, url);
+      if (url.pathname === "/api/billing/reconcile" && request.method === "POST") return await reconcileBilling(request, env, url);
       if (url.pathname === "/api/ai/meeting-summary") return await aiFeature(request, env, url, "meeting-summary");
       if (url.pathname === "/api/ai/message-draft") return await aiFeature(request, env, url, "message-draft");
+      if (url.pathname === "/api/documents/usage") return await documentUsage(request, env, url);
+      if (url.pathname === "/api/tools/usage") return await toolUsage(request, env, url);
+      if (url.pathname === "/api/play/audit") return await playAudit(request, env, url);
+      if (url.pathname === "/api/seo/pagespeed") return await pagespeedApi(request, env, url);
       if (url.pathname === "/api/workspace" || url.pathname === "/api/workspace/data") {
         return await workspaceApi(request, env, url);
       }
@@ -399,16 +755,16 @@ export default {
         const item = await getLink(env, short[1], Boolean(short[2]));
         if (!item) return new Response("Not Found", { status: 404 });
         if (short[2]) return Response.redirect(item.url, 302);
-        return new Response(`<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Abrir link</title><link rel="stylesheet" href="/static/style.css?v=2"><link rel="stylesheet" href="/static/volup-brand.css?v=2"><main><h1>Você está saindo do Kit Comercial</h1><p>O destino é <strong>${enc(new URL(item.url).hostname)}</strong>.</p><p>O link foi criado por um usuário e não é verificado pela Volup AI.</p><a href="/r/${item.code}/open" rel="nofollow noopener noreferrer">Continuar para o destino</a></main></html>`, { headers: headersFor(request, "text/html; charset=utf-8") });
+        return new Response(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#f7f6f2"><title>Abrir link · Kit Comercial</title><link rel="stylesheet" href="/static/style.css?v=3"><link rel="stylesheet" href="/static/volup-brand.css?v=6"></head><body class="document-body"><main class="redirect-layout"><p class="doc-kicker">LINK EXTERNO</p><h1>Você está saindo do Kit Comercial</h1><p>O destino deste link é</p><p class="redirect-url"><strong>${enc(new URL(item.url).hostname)}</strong></p><p class="redirect-disclosure">O link foi criado por um usuário e o destino não é verificado pela Volup AI.</p><a class="redirect-confirm print-button" href="/r/${item.code}/open" rel="nofollow noopener noreferrer">Continuar para o destino</a><a class="redirect-back" href="/ferramentas/">Voltar às ferramentas</a></main></body></html>`, { headers: headersFor(request, "text/html; charset=utf-8") });
       }
       if (url.pathname === "/proposta" && request.method === "POST") {
         if (!safeSameOrigin(request, url)) return error("Origem da requisição inválida.", 403);
         const type = request.headers.get("Content-Type") || "";
         if (!type.startsWith("application/x-www-form-urlencoded") && !type.startsWith("multipart/form-data;")) return error("Formato de formulário inválido.", 415);
+        let form;
         try {
           const bytes = await readBoundedBytes(request, 1048576);
           const raw = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-          let form;
           if (type.startsWith("multipart/form-data;")) {
             const headers = new Headers(request.headers);
             headers.delete("content-length");
@@ -417,21 +773,48 @@ export default {
           }
           else form = new URLSearchParams(raw);
           const p = proposalData(form);
-          return new Response(proposalHtml(p), { headers: { ...headersFor(request, "text/html; charset=utf-8"), "Content-Disposition": `inline; filename=proposta-${p.number}.html` } });
+          if (form.get("save_proposal") === "yes") {
+            const organizationId = String(form.get("save_organization_id") || "");
+            const access = await proposalAccess(request, env, organizationId);
+            if (access instanceof Response) throw Object.assign(new Error("Entre na conta e selecione uma organização válida para salvar."), { status: access.status });
+            const saved = await saveProposal(env, access.userId, organizationId, String(form.get("request_key") || ""), p);
+            const document = proposalHtml(saved.proposal).replace("</main>", `<p class="no-print"><a class="print-button" href="/proposta/">Voltar às propostas</a> Proposta salva na organização.</p></main>`);
+            return new Response(document, { headers: { ...headersFor(request, "text/html; charset=utf-8"), "Cache-Control": "no-store" } });
+          }
+          const quotaHeaders = new Headers(request.headers);
+          quotaHeaders.set("Content-Type", "application/json");
+          quotaHeaders.delete("Content-Length");
+          const quotaRequest = new Request(new URL("/api/tools/usage", url), {
+            method: "POST", headers: quotaHeaders,
+            body: JSON.stringify({ tool: "proposal", ...(form.get("organization_id") ? { organizationId: String(form.get("organization_id")) } : {}) }),
+          });
+          const quota = await toolUsage(quotaRequest, env, new URL(quotaRequest.url));
+          if (!quota.ok) {
+            const detail = await quota.json().catch(() => ({}));
+            throw Object.assign(new Error(detail.error || "Não foi possível validar a cota."), { status: quota.status });
+          }
+          return new Response(proposalHtml(p), { headers: { ...headersFor(request, "text/html; charset=utf-8"), "Cache-Control": "no-store", "Content-Disposition": `inline; filename=proposta-${p.number}.html` } });
         } catch (e) {
           if (e?.code === "body_too_large") return error("Formulário muito grande.", 413);
           const escaped = enc(e.message || "Confira os dados da proposta.");
           const formUrl = new URL("/proposta/", url);
-          const asset = env.ASSETS ? await env.ASSETS.fetch(new Request(formUrl)) : bundledAssetResponse(new Request(formUrl));
+          const asset = await staticAssetResponse(new Request(formUrl), env);
           const html = await asset.text();
-          const formPage = html.replace("</body>", `<div class="form-error" role="alert">${escaped}</div></body>`);
-          return new Response(formPage, { status: 422, headers: headersFor(request, "text/html; charset=utf-8") });
+          const restored = restoreProposalForm(html, form);
+          const alert = `<div class="form-error" role="alert" tabindex="-1">${escaped}</div>`;
+          const formPage = restored.replace('<form action="/proposta"', `${alert}<form action="/proposta"`);
+          return new Response(formPage, { status: e.status || 422, headers: headersFor(request, "text/html; charset=utf-8") });
         }
       }
       if (request.method !== "GET" && request.method !== "HEAD") return error("Método não permitido.", 405);
-      const asset = env.ASSETS ? await env.ASSETS.fetch(request) : bundledAssetResponse(request);
+      const asset = await staticAssetResponse(request, env);
       const headers = new Headers(asset.headers);
       for (const [key, value] of Object.entries(headersFor(request, headers.get("Content-Type") || "application/octet-stream"))) headers.set(key, value);
+      if ((headers.get("Content-Type") || "").toLowerCase().includes("text/html")) {
+        headers.set("Cache-Control", "no-store");
+        headers.set("CDN-Cache-Control", "no-store");
+        headers.set("Cloudflare-CDN-Cache-Control", "no-store");
+      }
       return new Response(asset.body, { status: asset.status, statusText: asset.statusText, headers });
     } catch (e) {
       if (String(e?.message || e).includes("MAX_ACTIVE_RECORDS_PER_COLLECTION")) return error("Cada ferramenta pode manter até 1.000 registros ativos por organização. Exclua ou arquive registros antes de adicionar outros.", 409);

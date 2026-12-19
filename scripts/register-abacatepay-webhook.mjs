@@ -1,13 +1,15 @@
-const apiKey = process.env.ABACATEPAY_API_KEY;
-const webhookSecret = process.env.ABACATEPAY_WEBHOOK_SECRET;
-const endpoint = `${(process.env.APP_ORIGIN || "https://kitvolupai.volup-gerencia.workers.dev").replace(/\/$/, "")}/api/webhooks/abacatepay`;
+const mode = process.env.ABACATEPAY_MODE === "sandbox" ? "sandbox" : "production";
+const apiKey = mode === "sandbox" ? process.env.ABACATEPAY_API_KEY_SANDBOX : process.env.ABACATEPAY_API_KEY;
+const webhookSecret = mode === "sandbox" ? process.env.ABACATEPAY_WEBHOOK_SECRET_SANDBOX : process.env.ABACATEPAY_WEBHOOK_SECRET;
+const origin = new URL(process.env.APP_ORIGIN || "https://kit.volupai.com");
+const endpoint = `${origin.origin}/api/webhooks/abacatepay`;
 
 if (!apiKey || !webhookSecret) {
-  console.error("Defina ABACATEPAY_API_KEY e ABACATEPAY_WEBHOOK_SECRET no ambiente.");
+  console.error(`Defina as credenciais AbacatePay de ${mode} no ambiente.`);
   process.exit(1);
 }
-if (!/^https:\/\/[a-z0-9.-]+\.workers\.dev\/api\/webhooks\/abacatepay$/i.test(endpoint)) {
-  console.error("APP_ORIGIN deve ser o domínio HTTPS workers.dev usado pelo Worker.");
+if (origin.protocol !== "https:" || !["kit.volupai.com", "kitvolupai.volup-gerencia.workers.dev"].includes(origin.hostname) || origin.port || origin.username || origin.password || origin.pathname !== "/" || origin.search || origin.hash) {
+  console.error("APP_ORIGIN deve ser a origem HTTPS autorizada do Kit.");
   process.exit(1);
 }
 if (webhookSecret.length < 32) {
@@ -29,6 +31,10 @@ const response = await fetch("https://api.abacatepay.com/v2/webhooks/create", {
       "subscription.payment_failed",
       "subscription.plan_changed",
       "subscription.cancelled",
+      "transparent.completed",
+      "transparent.refunded",
+      "transparent.disputed",
+      "transparent.lost",
     ],
   }),
   signal: AbortSignal.timeout(15000),

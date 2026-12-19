@@ -1,0 +1,19 @@
+.document-tool{max-width:820px}
+.document-file-list{display:grid;gap:0;border-block:1px solid #e2e7df}
+.document-file-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:12px;padding:9px 0;border-bottom:1px solid #edf0eb}
+.document-file-row:last-child{border-bottom:0}
+.document-file-name{min-width:0;overflow-wrap:anywhere;color:#35453a;font-size:12px;font-weight:600}
+.document-file-size{white-space:nowrap;color:#77837a;font-size:11px}
+.document-file-order{display:flex;gap:4px}
+.document-file-order button{width:44px;height:44px;border:1px solid #dce2da;background:#fff;color:#345640;font-size:16px;cursor:pointer}
+.document-file-order button:disabled{opacity:.4;cursor:not-allowed}
+.document-file-order button:focus-visible,.document-tool :focus-visible{outline:2px solid #315e42;outline-offset:2px}
+.document-tool .file-drop{min-height:112px}
+.document-output-note{margin:0;color:#405448;font-size:13px;line-height:1.65}
+.document-quota-link{color:#315e42;font-weight:650;text-underline-offset:3px}
+@media(max-width:520px){
+ .document-file-row{grid-template-columns:minmax(0,1fr) auto;gap:4px 10px}
+ .document-file-size{grid-column:1}
+ .document-file-order{grid-column:2;grid-row:1 / span 2}
+ .document-tool .file-drop{min-height:96px}
+}
