@@ -41,6 +41,7 @@ export async function platformBillingMode(request, env, url) {
       return [row.mode, { checkedAt: row.checked_at, product: result.product, webhook: result.webhook }];
     }));
     const schedulerHealth = await env.APP.prepare("SELECT scheduled_at,completed_at,processed,review_required FROM billing_scheduler_health WHERE id='billing'").first();
+    const ledger = await env.APP.prepare(`SELECT organization_id,dev_mode,kind,operation_id,charge_id,previous_status,status,amount_delta_brl_cents,recorded_at FROM billing_transition ORDER BY seq DESC LIMIT 100`).all();
     const funnel = (await env.APP.prepare("SELECT event,tool,SUM(total) AS total FROM funnel_daily WHERE day>=? GROUP BY event,tool ORDER BY event,tool")
       .bind(new Date(Date.now()-29*86400000).toISOString().slice(0,10)).all()).results || [];
     return response({
@@ -52,6 +53,7 @@ export async function platformBillingMode(request, env, url) {
       integrations: integrationReadiness(env),
       providerHealth,
       schedulerHealth,
+      billingTransitions: ledger.results || [],
       funnel,
     });
   }

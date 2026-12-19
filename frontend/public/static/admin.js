@@ -28,6 +28,15 @@ const status = document.getElementById("admin-status");
           label.textContent=(labels[row.event]||row.event)+(row.tool?' · '+row.tool:'');value.textContent=String(row.total);
           item.append(label,value);return item;
         }) : [Object.assign(document.createElement('li'),{textContent:'Ainda não há eventos registrados.'})]));
+        const ledger=document.getElementById('ledger-list');
+        const money=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'});
+        ledger.replaceChildren(...(data.billingTransitions?.length ? data.billingTransitions.map(row=>{
+          const item=document.createElement('li'),label=document.createElement('span'),value=document.createElement('span');
+          const date=Number.isFinite(Date.parse(row.recorded_at))?new Date(row.recorded_at).toLocaleString('pt-BR'):'Data indisponível';
+          label.textContent=`${row.kind} · ${row.status} · ${row.organization_id} · ${date}`;
+          value.textContent=money.format(Number(row.amount_delta_brl_cents||0)/100);
+          item.append(label,value);return item;
+        }) : [Object.assign(document.createElement('li'),{textContent:'Ainda não há transições financeiras registradas.'})]));
         const rows = [
           ["AbacatePay sandbox", configured.sandbox ? "Configurado" : "Pendente"],
           ["AbacatePay produção", configured.production ? "Configurado" : "Pendente"],

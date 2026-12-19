@@ -43,7 +43,7 @@ export async function refundPayment(request, env, url) {
     if(operation.status==='succeeded') return reply({status:'succeeded'});
     try {
       const status=await reconcileTransparentRefund(env,operation,Boolean(inserted.meta?.changes) || operation.status==='requested');
-      if(status==='succeeded') await env.APP.prepare("UPDATE financial_refund SET status='succeeded',updated_at=? WHERE operation_id=?")
+      if(status==='succeeded') await env.APP.prepare("UPDATE financial_refund SET status='succeeded',updated_at=? WHERE operation_id=? AND status!='succeeded'")
         .bind(new Date().toISOString(),operation.operation_id).run();
       return reply({status},status==='succeeded'?200:202);
     } catch { return reply({error:'Estorno em conciliação. Confira o provedor antes de tentar novamente.'},503); }
