@@ -229,7 +229,7 @@ if (status && loadButton && sendButton) {
       const candidate = collectForImport(key);
       const changes = candidate.rows.map((record) => { const updatedAt = record.updatedAt || new Date().toISOString(); return { id: idOf(record), record: { ...record, updatedAt }, updatedAt }; });
       const tombstones = { ...candidate.tombstones };
-      for (const record of changes) if ((Date.parse(tombstones[record.id] || "") || 0) < (Date.parse(record.updatedAt) || 0)) delete tombstones[record.id];
+      for (const record of changes) if ((Date.parse(tombstones[record.id] || "") || 0) <= (Date.parse(record.updatedAt) || 0)) delete tombstones[record.id];
       return [key, { changes: changes.filter(row=>!Object.hasOwn(tombstones,row.id)), deletedIds: Object.entries(tombstones).map(([id, updatedAt]) => ({ id, updatedAt })) }];
     }));
     const batches=Object.values(stores);
