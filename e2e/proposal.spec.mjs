@@ -25,6 +25,32 @@ test('proposal is validated and rendered by the Worker', async ({ page }) => {
   await expect.poll(() => page.evaluate(() => window.printRequested)).toBe(true);
 });
 
+test('proposal totals round per line and match the generated document',async({page})=>{
+  await page.goto('/proposta/');
+  await page.getByLabel('Empresa proponente').fill('Equipe');
+  await page.getByLabel('Nome do cliente').fill('Cliente');
+  await page.getByRole('button',{name:'Continuar para o escopo'}).click();
+  await page.getByLabel('Título da proposta').fill('Itens calculados');
+  await page.getByLabel('Descrição',{exact:true}).fill('Serviço A');
+  await page.getByLabel('Preço unitário').fill('10.01');
+  await page.locator('[name="item_quantity"]').first().fill('3');
+  await page.getByRole('button',{name:'Adicionar item'}).click();
+  await page.getByLabel('Descrição').nth(1).fill('Serviço B');
+  await page.getByLabel('Preço unitário').nth(1).fill('4.99');
+  await page.locator('[name="item_quantity"]').nth(1).fill('2');
+  await page.getByRole('button',{name:'Continuar para as condições'}).click();
+  await page.getByLabel('Desconto (%)').fill('12.5');
+  await page.getByLabel('Imposto (%)').fill('7.25');
+  await page.getByLabel('Proposta válida até').fill('2028-01-01');
+  await page.getByRole('button',{name:'Revisar proposta'}).click();
+  const response=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/proposta');
+  await page.getByRole('button',{name:'Gerar documento da proposta'}).click();
+  expect((await response).status()).toBe(200);
+  await expect(page.locator('.proposal-document .totals')).toContainText('R$ 40,01');
+  await expect(page.locator('.proposal-document .grand-total')).toContainText('R$ 37,55');
+  await expect(page.locator('.proposal-document')).toContainText('Válida até 2028-01-01');
+});
+
 test('organization history can be selected and proposals explicitly saved', async ({ page }) => {
   await page.route('**/api/workspace', route => route.fulfill({ json: { organizations: [{ id: 'org-test', name: 'Equipe' }] } }));
   await page.route('**/api/proposals?**', route => route.fulfill({ json: { proposals: [{ id: '00000000-0000-4000-8000-000000000001', title: 'Proposta anterior', client: 'Cliente' }], nextOffset: null } }));
