@@ -41,15 +41,16 @@ test('commission calculates net sales and accelerator', async ({ page }) => {
 test('CSV import separates duplicate contacts', async ({ page }) => {
   await openTool(page, 'csv');
   await page.locator('#csv-file').setInputFiles({ name: 'contacts.csv', mimeType: 'text/csv', buffer: Buffer.from('Nome;Email\nAna;ana@example.com\nAna;ana@example.com\nBia;bia@example.com') });
-  await expect(page.locator('#csv-result')).toContainText('duplicados separados');
+  await expect(page.locator('#csv-result')).toContainText('1 duplicado separado');
   await expect(page.locator('#csv-result')).toContainText('2 contatos');
+  await expect(page.locator('#csv-result')).toContainText('1 duplicado separado');
 });
 
 test('CSV export neutralizes invisible formula prefixes and rejects unidentified contacts',async({page})=>{
   await openTool(page,'csv');
   const data='Nome;Email;CNPJ\n\u200b=1+1;ana@example.com;12ABC345000167\nSem identificador;;\n';
   await page.locator('#csv-file').setInputFiles({name:'contacts.csv',mimeType:'text/csv',buffer:Buffer.from(data)});
-  await expect(page.locator('#csv-result')).toContainText('1 contatos');
+  await expect(page.locator('#csv-result')).toContainText('1 contato no arquivo limpo');
   const pending=page.waitForEvent('download');
   await page.locator('#csv-download').click();
   const download=await pending, output=await readFile(await download.path(),'utf8');

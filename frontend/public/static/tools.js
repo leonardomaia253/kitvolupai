@@ -585,7 +585,8 @@ $('csv-file').addEventListener('change', async (event) => {
   const body = document.createElement('tbody');
   for (const row of cleaned.slice(1, 7)) { const tr = document.createElement('tr'); for (const value of row.slice(0, 6)) { const td = document.createElement('td'); td.textContent = value; tr.append(td); } body.append(tr); }
   table.append(body); preview.append(table);
-  say('csv-result', `${file.name}\n${cleaned.length - 1} contatos no arquivo limpo · ${duplicateCount} duplicados separados · ${invalidCount} e-mails inválidos · ${inconsistent} linhas com colunas desalinhadas · ${empty} linhas vazias ignoradas${cleaned[0].length > 6 ? '\nA prévia mostra as 6 primeiras colunas; o arquivo baixado mantém todas.' : ''}`);
+  const cleanCount=cleaned.length-1;
+  say('csv-result', `${file.name}\n${cleanCount} ${cleanCount===1?'contato':'contatos'} no arquivo limpo · ${duplicateCount} ${duplicateCount===1?'duplicado separado':'duplicados separados'} · ${invalidCount} ${invalidCount===1?'e-mail inválido':'e-mails inválidos'} · ${inconsistent} ${inconsistent===1?'linha com colunas desalinhadas':'linhas com colunas desalinhadas'} · ${empty} ${empty===1?'linha vazia ignorada':'linhas vazias ignoradas'}${cleaned[0].length > 6 ? '\nA prévia mostra as 6 primeiras colunas; o arquivo baixado mantém todas.' : ''}`);
 });
 $('csv-download').addEventListener('click', () => { if (importRows) downloadCSV(importRows, 'contatos-limpos.csv'); });
 $('csv-download-rejected').addEventListener('click', () => { if (rejectedRows) downloadCSV(rejectedRows, 'contatos-para-revisar.csv'); });
