@@ -26,8 +26,8 @@ const structuredData = seo
   <meta name="twitter:card" content="summary"><meta name="twitter:title" content={pageTitle}><meta name="twitter:description" content={pageDescription}>
   <script type="application/ld+json" set:html={JSON.stringify(structuredData)} />{selectedTool && <script is:inline src="/static/account-cache-guard.js?v=2"></script>}<link rel="stylesheet" href="/static/style.css?v=3"><link rel="stylesheet" href="/static/tools.css?v=30"><link rel="stylesheet" href="/static/volup-brand.css?v=6"><link rel="stylesheet" href="/static/ux-fixes.css?v=4">{selectedTool && <><link rel="stylesheet" href="/static/document-tools.css?v=1"><link rel="stylesheet" href="/static/seo-tool.css?v=2"></>}<link rel="stylesheet" href="/static/product-ui.css?v=3">
   <link rel="stylesheet" href="/static/ui-foundation.css?v=2">
-  <link rel="stylesheet" href="/static/shadcn-foundation.css?v=7">
-  {selectedTool?.id === "tool-play" && <link rel="stylesheet" href="/static/play-tool.css?v=2">}
+  <link rel="stylesheet" href="/static/shadcn-foundation.css?v=8">
+  {selectedTool?.id === "tool-play" && <link rel="stylesheet" href="/static/play-tool.css?v=3">}
 </head>
 <body class:list={["tools-page", { "focused-tool-page": Boolean(selectedTool) }]} data-tool-slug={selectedTool?.slug}>
   <header class="topbar"><VolupBrand /><nav class="top-nav"><a class="nav-active" href="/ferramentas/">Ferramentas</a><a href="/proposta/">Criar proposta</a><a href="/conta/">Minha conta</a></nav></header>
@@ -82,8 +82,8 @@ const structuredData = seo
     <footer class="tools-bottom">
       <section class="workspace-card" aria-labelledby="workspace-title">
         <div class="workspace-copy"><h2 id="workspace-title">Seus dados</h2><p id="workspace-description">Os registros ficam neste navegador. Conecte uma organização para sincronizá-los com sua equipe.</p></div>
-        <div class="workspace-actions"><a class="workspace-account-link" href="/conta/">Conectar organização</a><div class="workspace-sync-actions"><button class="workspace-sync-button" id="workspace-load" hidden>Usar dados da equipe neste navegador</button><button class="workspace-sync-button" id="workspace-send" hidden>Adicionar dados locais à equipe</button></div><span class="workspace-status" id="workspace-status" role="status" aria-live="polite"></span></div>
-        <details class="backup-panel"><summary>Backup local</summary><div class="backup-content"><p>Baixe ou importe um arquivo. Importar mescla registros pelo identificador e não envia dados à equipe.</p><div class="backup-actions"><button class="backup-action" id="backup-export">Baixar backup</button><label class="backup-action backup-import">Importar backup<input id="backup-file" type="file" accept="application/json,.json"></label></div></div></details>
+        <div class="workspace-actions"><a class="workspace-account-link" href="/conta/">Conectar organização</a><div class="workspace-sync-actions"><button class="workspace-sync-button" id="workspace-load" hidden>Substituir dados locais pelos da equipe</button><button class="workspace-sync-button" id="workspace-send" hidden>Adicionar dados locais à equipe</button></div><span class="workspace-status" id="workspace-status" role="status" aria-live="polite"></span></div>
+        <details class="backup-panel"><summary>Backup local</summary><div class="backup-content"><p>A importação atualiza registros existentes. Com sincronização ativa, a equipe também recebe as alterações.</p><div class="backup-actions"><button class="backup-action" id="backup-export">Baixar backup</button><label class="backup-action backup-import">Importar backup<input id="backup-file" type="file" accept="application/json,.json"></label></div></div></details>
       </section>
       <p class="backup-status" id="backup-status" role="status" aria-live="polite"></p>
     </footer></Fragment>}

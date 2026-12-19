@@ -260,3 +260,39 @@
   .tools-page .backup-actions { display: grid; grid-template-columns: 1fr 1fr; }
   .tools-page .backup-action { min-width: 0; padding-inline: 8px; text-align: center; }
 }
+
+/* Keep controls next to the information they act on. */
+.tools-page.focused-tool-page .tools-wrap { max-width: 1280px; }
+.tools-page .focus-stage .tool-panel,
+.tools-page .focus-stage .tool-content,
+.tools-page .tools-bottom { width: 100%; max-width: none; min-width: 0; }
+.tools-page .focus-stage .tool-content { gap: 18px; grid-template-columns: minmax(0,1fr); }
+.tools-page .focus-stage .flow-step:not([hidden]) { display: grid; gap: 16px; grid-template-columns: minmax(0,1fr); }
+.tools-page .flow-step-heading { margin: 0; }
+.tools-page .focus-stage :is(.row-actions,.tool-list-heading,.saved-row,.task-row,.opportunity-row) {
+  gap: 12px 16px; flex-wrap: wrap; align-items: center; overflow-wrap: anywhere;
+}
+.tools-page .focus-stage .row-actions:not([hidden]) { display: flex; }
+.tools-page .focus-stage :is(.tool-result,.tool-help,.field-hint) { line-height: 1.55; overflow-wrap: anywhere; }
+.tools-page .focus-stage .tool-result:empty { display: none; }
+.tools-page .focus-stage :is(.tool-result,.saved-row,.task-row,.opportunity-row) button {
+  min-height: 44px; padding-inline: 12px; margin-block: 4px;
+}
+.tools-page .focus-stage .tool-result > p { margin: 0 0 12px; }
+.tools-page .focus-stage .tool-result > button + button { margin-inline-start: 8px; }
+.tools-page .tool-focus { padding-bottom: 8px; }
+.tools-page .history-panel > summary, .tools-page .backup-panel > summary,
+.tools-page .play-private-access > summary {
+  display: flex; gap: 8px; align-items: center; cursor: pointer; min-height: 48px; font-size: 15px;
+}
+.tools-page :is(.history-panel,.backup-panel,.play-private-access) > summary::after {
+  content: '+'; margin-left: auto; font: 400 20px/1 system-ui;
+}
+.tools-page :is(.history-panel,.backup-panel,.play-private-access)[open] > summary::after { content: '−'; }
+.tools-page .backup-action, .tools-page .workspace-account-link { min-height: 44px; font-size: 14px; }
+.tools-page .backup-import:focus-within { outline: 2px solid currentColor; outline-offset: 3px; }
+@media (max-width: 600px) {
+  .tools-page .focus-stage .row-actions:not([hidden]) { display: grid; grid-template-columns: minmax(0,1fr); gap: 10px; }
+  .tools-page .focus-stage .tool-result > button { width: 100%; }
+  .tools-page .focus-stage .tool-result > button + button { margin-inline-start: 0; }
+}

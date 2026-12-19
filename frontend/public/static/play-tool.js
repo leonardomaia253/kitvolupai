@@ -45,7 +45,7 @@ function initialize() {
     if (!quota) return;
     const mode = quota.tier === 'pro' ? 'Plano Pro' : 'Plano gratuito';
     const period = quota.tier === 'pro' ? 'neste ciclo' : 'neste mês';
-    const scope = quota.tier === 'pro' ? 'para a organização' : 'por endereço IP';
+    const scope = quota.tier === 'pro' || sessionStorage.getItem('kit:active-organization') ? 'para a organização' : 'por endereço IP';
     document.getElementById('play-quota-status').textContent = `${mode}: ${quota.remaining} de ${quota.limit} análises restantes ${period}, ${scope}.`;
   };
   const upgradeLink = () => {
@@ -142,7 +142,7 @@ function initialize() {
     status('status','Lendo arquivos do repositório…');
     try {
       const repository=el('repo').value.trim().replace(/^https:\/\/github\.com\//i,'').replace(/\/$/,'').replace(/\.git$/,'');
-      const response=await fetch('/api/play/audit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({repository,token:el('token').value.trim(),organizationId:sessionStorage.getItem('kit:active-organization') || undefined})});
+      const response=await fetch('/api/play/audit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({repository,token:(el('token').closest('details').open ? el('token').value.trim() : ''),organizationId:sessionStorage.getItem('kit:active-organization') || undefined})});
       const data=await response.json(); if(!response.ok) { status('status',data.error || 'Falha na análise.'); if(data.upgradeRequired) upgradeLink(); throw new Error('__status_already_shown__'); }
       report=data; quotaText(data.quota); await loaded; renderTypes(); renderReport(); el('review').hidden=!template || Boolean(report.nextCursor);
       status('status',report.nextCursor?'Primeiro lote concluído. Continue para analisar os demais arquivos.':'Análise concluída. Revise os indícios e confirme as práticas reais.'); quotaText(report.quota);
@@ -162,7 +162,7 @@ function initialize() {
       const next=node('button','Continuar varredura'); next.type='button'; next.className='tool-button';
       next.addEventListener('click',async()=>{
         next.disabled=true; el('scan').disabled=true; invalidate(); el('review').hidden=true;
-        let token=el('token').value.trim(), stop=false;
+        let token=(el('token').closest('details').open ? el('token').value.trim() : ''), stop=false;
         el('token').value='';
         const pause=node('button','Pausar após este lote'); pause.type='button'; pause.className='tool-button secondary';
         pause.addEventListener('click',()=>{stop=true; pause.disabled=true;}); next.after(pause);

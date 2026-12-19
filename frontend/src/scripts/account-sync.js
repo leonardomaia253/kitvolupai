@@ -223,7 +223,7 @@ if (status && loadButton && sendButton) {
   }
 
   async function sendLocal() {
-    if (!confirm("Os registros salvos neste navegador serão mesclados aos da organização. Alterações mais recentes prevalecem; nenhum dado da organização será apagado. Continuar?")) return;
+    if (!confirm("Os registros salvos neste navegador serão mesclados aos da organização. Alterações mais recentes prevalecem; exclusões recentes também podem ser aplicadas à equipe. Continuar?")) return;
     const stores = Object.fromEntries(collections.map((key) => {
       const candidate = collectForImport(key);
       const changes = candidate.rows.map((record) => { const updatedAt = record.updatedAt || new Date().toISOString(); return { id: idOf(record), record: { ...record, updatedAt }, updatedAt }; });
@@ -305,7 +305,7 @@ if (status && loadButton && sendButton) {
       }
       sessionStorage.setItem("kit:active-organization", organizationId);
       const activeOrganization = workspace.organizations.find((org) => org.id === organizationId);
-      if (description) description.textContent = `Organização conectada${activeOrganization?.name ? `: ${activeOrganization.name}` : ""}. Alterações sincronizam com a equipe.`;
+      if (description) description.textContent = `Organização conectada${activeOrganization?.name ? `: ${activeOrganization.name}` : ""}. Confira o estado da sincronização.`;
       if (accountLink) accountLink.textContent = "Gerenciar organização";
       membershipVerified = true;
       window.kitWorkspaceVerified=true;

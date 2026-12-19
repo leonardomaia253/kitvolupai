@@ -389,15 +389,38 @@ $('cnpj-fill-lead').addEventListener('click', () => {
   const companies = readStore('companies');
   if (!companies.some((x) => x.cnpj === queriedCompany.cnpj)) companies.unshift({ ...queriedCompany, checkedAt: new Date().toISOString() });
   writeStore('companies', companies.slice(0, 1000)); renderCompanies();
-  $('l-name').value = ''; $('l-company').value = queriedCompany.tradeName || queriedCompany.legalName;
-  $('l-source').value = 'Prospecção da equipe'; $('l-result').textContent = `Empresa ${formatCnpj(queriedCompany.cnpj)} salva ${storageDescription()}. O cadastro não identifica uma pessoa de contato: preencha os dados da conversa antes de avaliar o lead.`;
-  window.kitNavigateToTool?.('tool-lead'); $('l-name').focus();
+  qualifyCompany(queriedCompany);
 });
+const transferKey = localStoreKey('company-for-lead');
+function qualifyCompany(company) {
+  try {
+    sessionStorage.setItem(transferKey, JSON.stringify({cnpj:company.cnpj, time:Date.now()}));
+    window.kitNavigateToTool('tool-lead');
+  } catch {
+    say('cnpj-result','Não foi possível abrir o qualificador. Copie o cadastro para continuar.');
+  }
+}
+if (document.body.dataset.toolSlug === 'qualificar-leads') {
+  try {
+    const transfer = JSON.parse(sessionStorage.getItem(transferKey));
+    sessionStorage.removeItem(transferKey);
+    if (transfer && Date.now()-transfer.time < 60000) {
+      const company = readStore('companies').find(row=>row.cnpj===transfer.cnpj);
+      if (company) {
+        $('l-company').value = company.tradeName || company.legalName;
+        $('l-source').value = 'Prospecção da equipe';
+      }
+    }
+  } catch { /* Manual entry is still available. */ }
+}
 $('cnpj-saved').addEventListener('click', (event) => {
   const cnpj = event.target.dataset.companyDelete;
   if (cnpj) { writeStore('companies', readStore('companies').filter((item) => item.cnpj !== cnpj)); renderCompanies(); return; }
   const useCnpj = event.target.dataset.companyUse;
-  if (useCnpj) { const company = readStore('companies').find((item) => item.cnpj === useCnpj); if (!company) return; $('l-name').value = ''; $('l-company').value = company.tradeName || company.legalName; $('l-source').value = 'Prospecção da equipe'; $('l-result').textContent = `Cadastro ${formatCnpj(company.cnpj)} carregado. Identifique uma pessoa de contato e valide o contexto comercial antes de avaliar o lead.`; window.kitNavigateToTool?.('tool-lead'); $('l-name').focus(); }
+  if (useCnpj) {
+    const company = readStore('companies').find(item => item.cnpj === useCnpj);
+    if (company) qualifyCompany(company);
+  }
 });
 $('cnpj-copy').addEventListener('click', async () => {
   if (!queriedCompany) return;
@@ -1252,7 +1275,7 @@ $('backup-file').addEventListener('change', async (event) => {
   if (backup?.format !== 'kitvolupai-backup' || ![1,2].includes(backup?.version) || !backup.data || !backupKeys.filter((key) => key !== 'tool-history' || backup.version === 2).every((key) => Array.isArray(backup.data[key]) && backup.data[key].length <= 1000)) return say('backup-status', 'Formato de backup incompatível ou dados incompletos.');
   backup.data['tool-history'] ||= [];
   for (const key of backupKeys) if (!backup.data[key].every((item) => validBackupRecord(key, item))) return say('backup-status', `O backup contém um registro inválido em “${key}”; nenhum dado foi alterado.`);
-  if (!confirm('Os registros do arquivo serão mesclados com os deste navegador. Registros com o mesmo ID serão atualizados. Continuar?')) return;
+  if (!confirm('Os registros do arquivo serão mesclados com os deste navegador. O arquivo substitui versões do mesmo registro. Com sincronização ativa, a equipe também recebe as alterações. Continuar?')) return;
   const previous = Object.fromEntries(backupKeys.map((key) => [key, localStorage.getItem(localStoreKey(key))]));
   const previousTombstones = Object.fromEntries(backupKeys.map((key) => [key, localStorage.getItem(localTombstoneKey(key))]));
   try {

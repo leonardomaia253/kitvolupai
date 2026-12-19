@@ -26,3 +26,14 @@
 .play-guides a { color: #404040; text-decoration: underline; text-decoration-color: #c4c4c4; text-underline-offset: 3px; }
 .play-guides a:hover { color: #171717; }
 @media (max-width: 600px) { .play-tool .tool-fields { grid-template-columns: 1fr; } .play-tool .play-type > div { padding-left: 8px; } }
+
+.play-tool .play-guides a { display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; }
+.play-tool .play-guides { align-items: center; gap: 0 20px; }
+@media (min-width: 900px) {
+  .play-tool #play-scan-form { grid-template-columns: minmax(0,1fr) auto; align-items: end; }
+  #play-scan { grid-area: 1 / 2; min-height: 46px; }
+  #play-scan-form > :is(details,p) { grid-column: 1/-1; }
+}
+@media (max-width: 600px) {
+  .play-tool .play-guides { display: grid; }
+}

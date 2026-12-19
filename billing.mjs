@@ -523,6 +523,9 @@ export async function abacateWebhook(request, env, url) {
     try {
       const {recordTransparentIncident}=await import('./transparent-payment-incidents.mjs');
       const result=await recordTransparentIncident(env.APP,event);
+      if (!result.matched && event.data?.transparent?.metadata?.billingReference) {
+        return failure("Ocorrência pendente de conciliação.",503);
+      }
       return json({received:true,matched:result.matched});
     } catch {
       return failure("Não foi possível registrar a ocorrência financeira.",503);

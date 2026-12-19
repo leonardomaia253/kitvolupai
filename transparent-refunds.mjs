@@ -21,11 +21,14 @@ export async function reconcileTransparentRefund(env,row,execute=false,fetcher=f
       charge.metadata?.billingReference!==op.reference) throw Error('provider_payment_mismatch');
     return charge;
   };
-  let charge=await inspect();
-  if(charge.status==='REFUNDED') {
-    await recordTransparentIncident(env.APP,{event:'transparent.refunded',devMode:Boolean(row.dev_mode),data:{transparent:charge}});
-    return 'succeeded';
+  async function confirmRefund(charge) {
+    const result=await recordTransparentIncident(env.APP,{
+      event:'transparent.refunded',devMode:Boolean(row.dev_mode),data:{transparent:charge}
+    });
+    return result.matched ? 'succeeded' : 'unknown';
   }
+  let charge=await inspect();
+  if(charge.status==='REFUNDED') return confirmRefund(charge);
   if(!execute || !['APPROVED','PAID'].includes(charge.status)) return 'unknown';
   // Claim before POST. A timeout is reconciled through GET, never a second POST.
   const claim=await env.APP.prepare(`UPDATE financial_refund SET status='unknown',updated_at=?
@@ -37,6 +40,5 @@ export async function reconcileTransparentRefund(env,row,execute=false,fetcher=f
   } catch { return 'unknown'; }
   charge=await inspect();
   if(charge.status!=='REFUNDED') return 'unknown';
-  await recordTransparentIncident(env.APP,{event:'transparent.refunded',devMode:Boolean(row.dev_mode),data:{transparent:charge}});
-  return 'succeeded';
+  return confirmRefund(charge);
 }

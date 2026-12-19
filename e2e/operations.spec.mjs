@@ -141,8 +141,8 @@ test('goal projection calculates weighted pipeline', async ({ page }) => {
   await page.locator('#g-calc').click();
   await expect(page.locator('#g-result')).toContainText('60.0%');
   await expect(page.locator('#g-save')).toBeVisible();
-  await page.locator('.tool-panel:not([hidden]) .flow-back').last().click();
-  await page.locator('#g-sold').fill('7000');
+  while (!await page.locator('#g-sold').isVisible()) await page.locator('.tool-panel:not([hidden]) .flow-prev').click();
+  await completeSteps(page, { '#g-sold': '7000' });
   await expect(page.locator('#g-save')).toBeHidden();
   await expect(page.locator('#g-result')).toContainText('Dados alterados');
   await page.locator('#g-calc').click();
