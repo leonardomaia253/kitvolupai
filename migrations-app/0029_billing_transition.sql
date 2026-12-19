@@ -4,7 +4,6 @@ CREATE TABLE billing_transition (
   organization_id TEXT NOT NULL, dev_mode INTEGER NOT NULL,
   kind TEXT NOT NULL, operation_id TEXT NOT NULL, charge_id TEXT,
   previous_status TEXT, status TEXT NOT NULL, amount_delta_brl_cents INTEGER NOT NULL,
-  provider_refund_total_brl_cents INTEGER NOT NULL DEFAULT 0,
   recorded_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 CREATE INDEX billing_transition_org ON billing_transition(organization_id,dev_mode,seq);

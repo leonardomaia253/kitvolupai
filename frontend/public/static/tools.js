@@ -779,6 +779,7 @@ const monthStart = `${todayISO().slice(0, 7)}-01`;
 const monthEndDate = new Date(`${monthStart}T00:00:00Z`); monthEndDate.setUTCMonth(monthEndDate.getUTCMonth() + 1, 0);
 $('g-start').value = monthStart; $('g-end').value = monthEndDate.toISOString().slice(0, 10);
 function calculateGoal() {
+  if ($('g-result').dataset.calculated === 'true') $('g-result').dataset.calculated = 'false';
   const [goal, sold, pipeline, conversion] = readNumbers(['g-goal', 'g-sold', 'g-pipe', 'g-conversion']) || [];
   const start = $('g-start').value, end = $('g-end').value;
   if (![goal, sold, pipeline, conversion].every(Number.isFinite) || goal <= 0 || [goal, sold, pipeline].some((v) => v < 0 || v > 1e12) || conversion < 0 || conversion > 100 || !validISODate(start) || !validISODate(end) || end < start) return say('g-result', 'Informe uma meta positiva, valores válidos, conversão de 0 a 100% e um período coerente.');
@@ -793,15 +794,13 @@ function calculateGoal() {
   $('g-save').hidden = false;
   $('g-progress').querySelector('span').style.width = `${Math.min(100, Math.max(0, percent))}%`;
   $('g-progress').setAttribute('aria-valuenow', String(Math.min(100, Math.max(0, percent))));
+  $('g-result').dataset.calculated = 'true';
   say('g-result', `Atingimento ${percent.toFixed(1)}% · ${brl(sold)} de ${brl(goal)}\nGap ${brl(remaining)} · Projeção simples ${brl(forecast)} (${forecast >= goal ? 'acima' : 'abaixo'} da meta)\nPipeline ponderado ${brl(weighted)} · Cobertura do gap ${Number.isFinite(coverage) ? `${coverage.toFixed(2)}×` : 'meta atingida'}\nRitmo esperado hoje ${brl(expected)} · Ritmo diário necessário daqui até o fim ${brl(neededPerDay)}\n\n${status}`);
   return { goal, sold, pipeline, conversion, percent, remaining, weighted, coverage: Number.isFinite(coverage) ? coverage : 0, forecast, start, end, daysLeft };
 }
 $('g-calc').addEventListener('click', calculateGoal);
-for (const fieldId of ['g-goal','g-sold','g-pipe','g-conversion','g-start','g-end']) document.getElementById(fieldId).addEventListener('input', () => {
-  $('g-save').hidden = true;
-  $('g-result').textContent = 'Dados alterados. Calcule novamente para salvar o cenário atualizado.';
-});
 $('g-save').addEventListener('click', () => {
+  if ($('g-result').dataset.calculated !== 'true') return say('g-result', 'Recalcule antes de salvar o cenário.');
   const result = calculateGoal(); if (!result) return;
   const label = $('g-name').value.trim().slice(0, 100);
   if (!label) return say('g-result', 'Informe o nome do time ou da pessoa antes de salvar o cenário.');
@@ -815,6 +814,11 @@ $('g-scenarios').addEventListener('click', (event) => {
   if (id) { writeStore('goal-scenarios', readStore('goal-scenarios').filter((x) => x.id !== id)); renderGoalScenarios(); return; }
   const loadId = event.target.dataset.goalLoad;
   if (loadId) { const x = readStore('goal-scenarios').find((item) => item.id === loadId); if (x) { $('g-name').value = x.name; $('g-goal').value = x.goal; $('g-sold').value = x.sold; $('g-pipe').value = x.pipeline; $('g-conversion').value = x.conversion; $('g-start').value = x.start; $('g-end').value = x.end; calculateGoal(); } }
+});
+for (const id of ['g-goal','g-sold','g-pipe','g-conversion','g-start','g-end']) $(id).addEventListener('input', () => {
+  $('g-result').dataset.calculated = 'false';
+  $('g-save').hidden = true;
+  $('g-result').textContent = 'Dados alterados. Calcule novamente para salvar o cenário atualizado.';
 });
 $('g-export').addEventListener('click', () => {
   const rows = readStore('goal-scenarios');
