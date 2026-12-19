@@ -199,6 +199,23 @@ test('CRM CSV filters opportunities', async ({ page }) => {
   await expect(page.locator('#crm-result')).toContainText('Acme');
 });
 
+test('reimporting one CRM deal updates its agenda record without duplicates',async({page})=>{
+  await openTool(page,'crm');
+  const upload=()=>page.locator('#crm-file').setInputFiles({name:'deals.csv',mimeType:'text/csv',buffer:Buffer.from('Empresa;Contato;Etapa;Valor\nAcme;Ana;Aberta;1000')});
+  await upload();
+  await completeSteps(page,{'#crm-question':'Acme'});
+  await page.locator('#crm-ask').click();
+  await page.locator('[data-crm-followup]').click();
+  await expect(page.locator('.tool-panel:not([hidden])')).toHaveAttribute('data-tool-id','tool-followup');
+  await page.goto('/ferramentas/pipeline-crm/');
+  await upload();
+  await completeSteps(page,{'#crm-question':'Acme'});
+  await page.locator('#crm-ask').click();
+  await page.locator('[data-crm-followup]').click();
+  await expect(page.locator('#f-list')).toContainText('já está na agenda');
+  await expect(page.locator('#f-list .opportunity-row')).toHaveCount(1);
+});
+
 test('SEO translates technical findings and shows recommendations', async ({ page }) => {
   await page.route('**/api/seo/pagespeed?*', route => route.fulfill({ json: {
     requestedUrl: 'https://example.com/', strategy: 'mobile', categories: [
