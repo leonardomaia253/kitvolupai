@@ -11,6 +11,11 @@ export async function recordTransparentIncident(db,event) {
     status=charge.status==='UNDER_DISPUTE'?'disputed':charge.status==='PAID'?'resolved':charge.status==='REFUNDED'?'refunded':null;
   }
   const updated=charge.updatedAt;
+  if (charge.currency !== undefined && charge.currency !== 'BRL') return {matched:false};
+  // Never interpret an ambiguous refund as a full reversal.
+  if (status==='refunded' && ['refundedAmount','amountRefunded','refundAmount'].some(
+    key=>Object.hasOwn(charge,key) && charge[key]!==charge.amount
+  )) return {matched:false};
   if(!status || charge.devMode!==event.devMode || !Number.isSafeInteger(charge.amount) ||
     typeof updated!=='string' || !Number.isFinite(Date.parse(updated)) || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(updated)) return {matched:false};
   const op=await db.prepare(`SELECT id,organization_id FROM transparent_billing_operation WHERE reference=? AND dev_mode=?

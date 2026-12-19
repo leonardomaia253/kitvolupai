@@ -1,4 +1,6 @@
 import test from 'node:test';
+import {createHmac} from 'node:crypto';
+import {abacateWebhook} from './billing.mjs';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { readdirSync,readFileSync } from 'node:fs';
@@ -28,7 +30,21 @@ test('verified incidents pause charges, resolve disputes and revoke refunded acc
     assert.equal(await claimTransparentSubmission(APP,'next','sub'),false);
     await recordTransparentIncident(APP,event('transparent.disputed','PAID','2026-12-18T00:00:00.000Z'));
     assert.equal(await claimTransparentSubmission(APP,'next','sub'),true);
-    await recordTransparentIncident(APP,event('transparent.refunded','REFUNDED','2026-12-19T00:00:00.000Z'));
+    const url=new URL('https://example.test/api/webhooks/abacatepay');
+    const deliver=async payload=>{
+      const body=JSON.stringify({apiVersion:2,id:'evt_loss',...payload});
+      const signature=createHmac('sha256','t9dXRhHHo3yDEj5pVDYz0frf7q6bMKyMRmxxCPIPp3RCplBfXRxqlC6ZpiWmOqj4L63qEaeUOtrCI8P0VMUgo6iIga2ri9ogaHFs0WIIywSMg0q7RmBfybe1E5XJcfC4IW3alNqym0tXoAKkzvfEjZxV6bE0oG2zJrNNYmUCKZyV0KZ3JS8Votf9EAWWYdiDkMkpbMdPggfh1EqHlVkMiTady6jOR3hyzGEHrIz2Ret0xHKMbiqkr9HS1JhNHDX9').update(body).digest('base64');
+      const req=new Request(url,{method:'POST',body,headers:{'X-Webhook-Secret':'local-secret','X-Webhook-Signature':signature}});
+      return (await abacateWebhook(req,{APP,ABACATEPAY_API_KEY_SANDBOX:'abc_dev_test',ABACATEPAY_WEBHOOK_SECRET_SANDBOX:'local-secret'},url)).status;
+    };
+    const at='2026-12-19T00:00:00.000Z';
+    assert.equal(await deliver(event('transparent.refunded','REFUNDED',at,{refundedAmount:1200})),503);
+    const balance=()=>sql.prepare("SELECT SUM(amount_delta_brl_cents) AS total FROM billing_transition WHERE operation_id='op'").get().total;
+    assert.equal(balance(),9990);
+    for(const type of ['transparent.lost','transparent.lost','transparent.refunded'])
+      assert.equal(await deliver(event(type,'REFUNDED',at)),200);
+    assert.equal(balance(),0);
+    assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM billing_transition WHERE amount_delta_brl_cents=-9990").get().n,1);
     await recordTransparentIncident(APP,event('transparent.disputed','PAID','2026-12-18T00:00:00.000Z'));
     assert.equal(sql.prepare("SELECT status FROM transparent_payment_incident").get().status,'refunded');
     assert.equal(sql.prepare("SELECT status FROM abacate_subscription WHERE id='sub'").get().status,'cancelled');

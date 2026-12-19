@@ -12,6 +12,6 @@ export default defineConfig({
     command: 'node scripts/start-e2e-worker.mjs',
     url: 'http://127.0.0.1:4321/ferramentas/',
     reuseExistingServer: false,
-    timeout: 180000,
+    timeout: 600000,
   },
 });

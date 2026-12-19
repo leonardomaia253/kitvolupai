@@ -29,7 +29,8 @@ export async function reconcileTransparentRefund(env,row,execute=false,fetcher=f
   }
   let charge=await inspect();
   if(charge.status==='REFUNDED') return confirmRefund(charge);
-  if(!execute || !['APPROVED','PAID'].includes(charge.status)) return 'unknown';
+  if(!execute || !['APPROVED','PAID'].includes(charge.status) ||
+    ['refundedAmount','amountRefunded','refundAmount'].some(key=>Object.hasOwn(charge,key) && charge[key]!==0)) return 'unknown';
   // Claim before POST. A timeout is reconciled through GET, never a second POST.
   const claim=await env.APP.prepare(`UPDATE financial_refund SET status='unknown',updated_at=?
     WHERE provider='abacatepay' AND dev_mode=? AND payment_id=? AND operation_id=? AND status='requested'`)
