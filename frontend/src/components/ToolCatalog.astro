@@ -87,5 +87,11 @@ const structuredData = seo
       </section>
       <p class="backup-status" id="backup-status" role="status" aria-live="polite"></p>
     </footer></Fragment>}
-    </main>{selectedTool ? <ToolRuntime slug={selectedTool.slug} /> : <script is:inline src="/static/catalog-filter.js?v=2" defer></script>}
+    </main>{selectedTool ? <ToolRuntime slug={selectedTool.slug} /> : <script is:inline src="/static/catalog-filter.js?v=3" defer></script>}
+    <style is:global>
+      .catalog-shortcuts{display:flex;gap:12px;flex-wrap:wrap;margin:12px 0 20px}
+      .catalog-shortcuts :is(button,select){min-height:44px;max-width:100%;min-width:0;padding:8px 14px;border:1px solid #bac6c1;background:white;color:#203832;border-radius:8px;font:500 16px system-ui;cursor:pointer}
+      .catalog-shortcuts button[aria-pressed=true]{background:#15483c;color:white}
+      .catalog-shortcuts select{width:205px}
+    </style>
 </body></html>

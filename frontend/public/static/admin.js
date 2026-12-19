@@ -33,8 +33,11 @@ const status = document.getElementById("admin-status");
         ledger.replaceChildren(...(data.billingTransitions?.length ? data.billingTransitions.map(row=>{
           const item=document.createElement('li'),label=document.createElement('span'),value=document.createElement('span');
           const date=Number.isFinite(Date.parse(row.recorded_at))?new Date(row.recorded_at).toLocaleString('pt-BR'):'Data indisponível';
-          label.textContent=`${row.kind} · ${row.status} · ${row.organization_id} · ${date}`;
-          value.textContent=money.format(Number(row.amount_delta_brl_cents||0)/100);
+          const kinds={charge:'Cobrança',incident:'Ocorrência',refund_request:'Pedido de estorno'};
+          const states={reserved:'Reservada',submitted:'Enviada',unknown:'A conciliar',approved:'Aprovada',rejected:'Recusada',disputed:'Em disputa',resolved:'Disputa resolvida',refunded:'Estornada',requested:'Solicitado',pending:'Pendente',succeeded:'Confirmado',failed:'Falhou'};
+          label.textContent=[row.dev_mode?'Sandbox':'Produção',kinds[row.kind]||row.kind,states[row.status]||row.status,date,'Equipe '+row.organization_id,row.charge_id||row.operation_id].join(' · ');
+          label.style.overflowWrap='anywhere';
+          value.textContent=row.amount_delta_brl_cents===0?'Sem movimento':money.format(row.amount_delta_brl_cents/100);
           item.append(label,value);return item;
         }) : [Object.assign(document.createElement('li'),{textContent:'Ainda não há transições financeiras registradas.'})]));
         const rows = [

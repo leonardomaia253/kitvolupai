@@ -2,7 +2,7 @@ import { test, expect } from './fixtures.mjs';
 
 test('D-U-N-S preparation links to official channels and validates format', async ({ page }) => {
   await page.goto('/ferramentas/duns/');
-  await expect(page.getByRole('heading', { name: 'D-U-N-S da empresa' })).toBeVisible();
+  await expect(page.getByRole('heading', { level:1, name: 'Consulta e solicitação de número D-U-N-S' })).toBeVisible();
   await page.locator('#duns-name').fill('Empresa Exemplo Ltda');
   await page.locator('#duns-address').fill('Rua Exemplo, 10, São Paulo');
   await page.locator('#duns-phone').fill('+55 11 3333-4444');

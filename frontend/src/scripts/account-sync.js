@@ -208,9 +208,11 @@ if (status && loadButton && sendButton) {
       if (!sessionStorage.getItem(marker)) { sessionStorage.setItem(marker, "1"); location.reload(); }
       return;
     }
+    let merged;
     window.kitSyncSuspended = true;
-    const { changed, pending } = mergeRemote(remote);
-    window.kitSyncSuspended = false;
+    try { merged = mergeRemote(remote); }
+    finally { window.kitSyncSuspended = false; }
+    const {changed,pending}=merged;
     sessionStorage.setItem(syncKey(organizationId), "2");
     if (Object.keys(pending).length) {
       for (const [key, diff] of Object.entries(pending)) saveOutbox(organizationId, key, diff);
@@ -223,14 +225,15 @@ if (status && loadButton && sendButton) {
   }
 
   async function sendLocal() {
-    if (!confirm("Os registros salvos neste navegador serão mesclados aos da organização. Alterações mais recentes prevalecem; exclusões recentes também podem ser aplicadas à equipe. Continuar?")) return;
     const stores = Object.fromEntries(collections.map((key) => {
       const candidate = collectForImport(key);
       const changes = candidate.rows.map((record) => { const updatedAt = record.updatedAt || new Date().toISOString(); return { id: idOf(record), record: { ...record, updatedAt }, updatedAt }; });
       const tombstones = { ...candidate.tombstones };
-      for (const record of changes) if ((Date.parse(tombstones[record.id] || "") || 0) <= (Date.parse(record.updatedAt) || 0)) delete tombstones[record.id];
-      return [key, { changes, deletedIds: Object.entries(tombstones).map(([id, updatedAt]) => ({ id, updatedAt })) }];
+      for (const record of changes) if ((Date.parse(tombstones[record.id] || "") || 0) < (Date.parse(record.updatedAt) || 0)) delete tombstones[record.id];
+      return [key, { changes: changes.filter(row=>!Object.hasOwn(tombstones,row.id)), deletedIds: Object.entries(tombstones).map(([id, updatedAt]) => ({ id, updatedAt })) }];
     }));
+    const batches=Object.values(stores);
+    if(!confirm([description?.textContent,'Registros para mesclar: '+batches.reduce((n,b)=>n+b.changes.length,0),'Exclusões para sincronizar: '+batches.reduce((n,b)=>n+b.deletedIds.length,0),'A versão mais recente prevalece. Em caso de empate, a exclusão prevalece. Enviar à equipe?'].join('\n'))) return;
     await postStores(stores, true);
     clearLegacyData();
     sessionStorage.setItem(syncKey(organizationId), "2"); sessionStorage.removeItem(cacheKey(organizationId));
@@ -310,7 +313,7 @@ if (status && loadButton && sendButton) {
       membershipVerified = true;
       window.kitWorkspaceVerified=true;
       document.documentElement.classList.remove("workspace-auth-pending");
-      await flushOutbox();
+      if (!await flushOutbox()) return;
       const result = await fetchOrganizationData();
       const remote = result;
       const syncedHere = sessionStorage.getItem(syncKey(organizationId)) === "2";

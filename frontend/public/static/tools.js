@@ -13,7 +13,7 @@ const localTombstoneKey = (key, organizationId = activeOrganizationForStorage())
 const storageDescription = () => activeOrganizationForStorage() ? 'no espaço desta organização' : 'neste navegador';
 const readStore = (key) => { try { const value = JSON.parse(localStorage.getItem(localStoreKey(key)) || '[]'); return Array.isArray(value) ? value.filter((item) => item && typeof item === 'object' && !Array.isArray(item)).slice(0, 1000) : []; } catch { return []; } };
 const storeRecordId = (item) => String(item?.id || item?.cnpj || item?.code || '');
-const writeStore = (key, value) => {
+const writeStore = (key, value, pending = null) => {
   try {
     const now = new Date().toISOString(), before = readStore(key), beforeById = new Map(before.map((item) => [storeRecordId(item), item]));
     const stored = Array.isArray(value) ? value.map((item) => {
@@ -35,7 +35,8 @@ const writeStore = (key, value) => {
     for (const record of stored || []) delete tombstones[storeRecordId(record)];
     localStorage.setItem(tombstoneKey, JSON.stringify(tombstones));
     localStorage.setItem(storeKey, JSON.stringify(stored));
-    if (!window.kitSyncSuspended) window.kitSyncStore?.(key, { changes, deletedIds });
+    if (pending) pending.push([key,{changes,deletedIds}]);
+    else if (!window.kitSyncSuspended) window.kitSyncStore?.(key, { changes, deletedIds });
     return true;
   }
   catch { const status = $('backup-status'); if (status) status.textContent = 'Não foi possível salvar. Exporte os dados e libere espaço neste navegador.'; return false; }
@@ -601,7 +602,7 @@ function renderFollowups() {
     const days = daysSinceContact(x), stale = isStale(x), status = x.done ? (x.outcome === 'won' ? 'ganha' : x.outcome === 'lost' ? 'perdida' : 'concluída') : stale ? `sem retorno há ${days} dias` : x.date < today ? 'retorno atrasado' : x.date === today ? 'retorno hoje' : 'retorno agendado';
     const deal = x.opportunityValue ? `${brl(x.opportunityValue)} · ` : '';
     const isOpportunity = Boolean(x.stage || x.crmProvider || x.opportunityValue || x.leadId);
-    return `<div class="saved-row task-row opportunity-row ${x.done ? 'is-done' : stale || x.date < today ? 'is-overdue' : ''}"><span><b>${esc(x.name)}</b>${x.company ? ` · ${esc(x.company)}` : ''}<small>${deal}${esc(x.stage || 'Relacionamento')} · último contato ${esc(x.lastContactDate || 'não informado')} · ${status} · próximo passo: ${esc(x.action)} · ${esc(x.date)} · prioridade ${esc(x.priority || 'normal')}${Number.isFinite(Number(x.leadScore)) ? ` · qualificação ${Number(x.leadScore)}/100` : ''}${x.crmProvider ? ` · origem ${esc(x.crmProvider)}` : ''}</small></span><span class="row-actions">${x.done ? `<button class="text-button" data-followup-reopen="${esc(x.id)}">Reabrir</button>` : `<button class="text-button" data-contact-followup="${esc(x.id)}">Registrar contato</button><button class="text-button" data-complete-followup="${esc(x.id)}">Concluir</button>${isOpportunity ? `<button class="text-button" data-followup-outcome="won" data-followup-id="${esc(x.id)}">Marcar ganha</button><button class="text-button" data-followup-outcome="lost" data-followup-id="${esc(x.id)}">Marcar perdida</button>` : ''}` }<button class="text-button" data-delete-followup="${esc(x.id)}" aria-label="Excluir oportunidade">Excluir</button></span></div>`;
+    return `<div class="saved-row task-row opportunity-row ${x.done ? 'is-done' : stale || x.date < today ? 'is-overdue' : ''}"><span><b>${esc(x.name)}</b>${x.company ? ` · ${esc(x.company)}` : ''}<small>${deal}${esc(x.stage || 'Relacionamento')} · último contato ${esc(x.lastContactDate || 'não informado')} · ${status} · próximo passo: ${esc(x.action)} · ${esc(x.date)} · prioridade ${esc(x.priority || 'normal')}${Number.isFinite(Number(x.leadScore)) ? ` · qualificação ${Number(x.leadScore)}/100` : ''}${x.crmProvider ? ` · origem ${esc(x.crmProvider)}` : ''}</small></span><span class="row-actions">${x.done ? `<button class="text-button" data-followup-reopen="${esc(x.id)}">Reabrir</button>` : `<button class="text-button" data-contact-followup="${esc(x.id)}">Registrar contato</button><button class="text-button" data-postpone="${esc(x.id)}">Adiar 1 dia</button><button class="text-button" data-complete-followup="${esc(x.id)}">Concluir</button>${isOpportunity ? `<button class="text-button" data-followup-outcome="won" data-followup-id="${esc(x.id)}">Marcar ganha</button><button class="text-button" data-followup-outcome="lost" data-followup-id="${esc(x.id)}">Marcar perdida</button>` : ''}` }<button class="text-button" data-delete-followup="${esc(x.id)}" aria-label="Excluir oportunidade">Excluir</button></span></div>`;
   }).join('');
 }
 $('f-last-contact').value ||= todayISO();
@@ -642,6 +643,13 @@ $('f-add').addEventListener('click', () => {
   $('f-name').value = ''; $('f-company').value = ''; $('f-action').value = ''; $('f-value').value = ''; $('f-last-contact').value = todayISO(); $('f-filter').value = 'open'; renderFollowups();
 });
 $('f-list').addEventListener('click', (e) => {
+  const postpone=e.target.dataset.postpone;
+  if(postpone){
+    const entries=readStore('followups').map(row=>row.id===postpone && !row.done
+      ? {...row,date:addDaysISO(row.date>todayISO()?row.date:todayISO(),1)} : row);
+    if(writeStore('followups',entries)) renderFollowups();
+    return;
+  }
   const id = e.target.dataset.deleteFollowup;
   if (id) { writeStore('followups', readStore('followups').filter((x) => x.id !== id)); renderFollowups(); renderLeads(); return; }
   const contactId = e.target.dataset.contactFollowup;
@@ -1279,19 +1287,37 @@ $('backup-file').addEventListener('change', async (event) => {
   if (backup?.format !== 'kitvolupai-backup' || ![1,2].includes(backup?.version) || !backup.data || !backupKeys.filter((key) => key !== 'tool-history' || backup.version === 2).every((key) => Array.isArray(backup.data[key]) && backup.data[key].length <= 1000)) return say('backup-status', 'Formato de backup incompatível ou dados incompletos.');
   backup.data['tool-history'] ||= [];
   for (const key of backupKeys) if (!backup.data[key].every((item) => validBackupRecord(key, item))) return say('backup-status', `O backup contém um registro inválido em “${key}”; nenhum dado foi alterado.`);
-  if (!confirm('Os registros do arquivo serão mesclados com os deste navegador. O arquivo substitui versões do mesmo registro. Com sincronização ativa, a equipe também recebe as alterações. Continuar?')) return;
+  const plan = new Map(), pending = [];
+  let added=0, replaced=0;
+  for(const key of backupKeys) {
+    if(!backup.data[key].length) continue;
+    const rows=readStore(key), merged=new Map(rows.map(row=>[storeRecordId(row),row]));
+    const seen=new Set();
+    try {
+      if(JSON.parse(localStorage.getItem(localStoreKey(key)) ?? '[]').length!==merged.size) throw Error();
+    } catch { return say('backup-status','Há registros locais inconsistentes. Importação cancelada.'); }
+    for(const item of backup.data[key]) {
+      const id=storeRecordId(item);
+      if(!id || seen.has(id)) return say('backup-status','Identificador ausente ou repetido no arquivo. Nada foi alterado.');
+      seen.add(id);
+      if(merged.has(id)) replaced++; else added++;
+      merged.set(id,Object.fromEntries(backupFields[key].filter(field=>Object.hasOwn(item,field)).map(field=>[field,item[field]])));
+    }
+    if(merged.size>1000) return say('backup-status','A mescla ultrapassaria mil registros em uma lista. Nada foi alterado.');
+    plan.set(key,[...merged.values()]);
+  }
+  if(!plan.size) return say('backup-status','A cópia está vazia.');
+  if(window.kitSyncSuspended || (activeOrganizationForStorage() && !window.kitWorkspaceVerified)) return say('backup-status','Aguarde a confirmação da equipe antes de importar.');
+  if(!confirm(`Importar ${storageDescription()}?\nNovos registros: ${added}\nRegistros substituídos pelo arquivo: ${replaced}\nCom sincronização ativa, as alterações serão compartilhadas com a equipe.`)) return;
   const previous = Object.fromEntries(backupKeys.map((key) => [key, localStorage.getItem(localStoreKey(key))]));
   const previousTombstones = Object.fromEntries(backupKeys.map((key) => [key, localStorage.getItem(localTombstoneKey(key))]));
   try {
-    for (const key of backupKeys) {
-      const merged = new Map(readStore(key).map((item) => [item.id || item.cnpj, item]));
-      for (const item of backup.data[key]) merged.set(item.id || item.cnpj, Object.fromEntries(backupFields[key].filter((field) => Object.hasOwn(item, field)).map((field) => [field, item[field]])));
-      writeStore(key, [...merged.values()].slice(0, 1000));
-    }
-    migrateLegacyStaleOpportunities(); migrateLegacyLeads(); renderCompanies(); renderLeads(); renderFollowups(); renderGoalScenarios(); renderToolHistory();
-    say('backup-status', 'Backup importado e mesclado. Seus registros continuam armazenados neste navegador.');
+    for(const [key,rows] of plan) if(!writeStore(key,rows,pending)) throw Error();
   } catch {
     for (const key of backupKeys) { try { const value = previous[key], storageKey = localStoreKey(key), tombstones = previousTombstones[key], tombstoneStorageKey = localTombstoneKey(key); if (value === null) localStorage.removeItem(storageKey); else localStorage.setItem(storageKey, value); if (tombstones === null) localStorage.removeItem(tombstoneStorageKey); else localStorage.setItem(tombstoneStorageKey, tombstones); } catch { /* preserve other data when rollback itself cannot finish */ } }
-    say('backup-status', 'Não foi possível salvar o backup; a tentativa foi revertida. O armazenamento deste navegador pode estar cheio.');
+    return say('backup-status','Falha ao salvar. Confira os dados locais antes de tentar novamente. Nenhuma alteração foi enviada à equipe.');
   }
+  for(const [key,diff] of pending) window.kitSyncStore?.(key,diff);
+  migrateLegacyStaleOpportunities(); migrateLegacyLeads(); renderCompanies(); renderLeads(); renderFollowups(); renderGoalScenarios(); renderToolHistory();
+  say('backup-status', 'Backup importado e mesclado.');
 });
