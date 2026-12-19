@@ -212,8 +212,8 @@ test('reimporting one CRM deal updates its agenda record without duplicates',asy
   await completeSteps(page,{'#crm-question':'Acme'});
   await page.locator('#crm-ask').click();
   await page.locator('[data-crm-followup]').click();
-  await expect(page.locator('#f-list')).toContainText('já está na agenda');
   await expect(page.locator('#f-list .opportunity-row')).toHaveCount(1);
+  await expect(page.locator('#f-list')).toContainText('Retomar aberta');
 });
 
 test('SEO translates technical findings and shows recommendations', async ({ page }) => {
