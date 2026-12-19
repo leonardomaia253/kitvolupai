@@ -3,6 +3,7 @@ import { test, expect } from "@playwright/test";
 test("calendar retries reuse the same operation until explicitly reset", async ({ page }) => {
   const operations = [];
   await page.addInitScript(() => sessionStorage.setItem("kit:active-organization", "test-org"));
+  await page.route("**/api/tools/usage", route => route.fulfill({ json: { tier: "free", used: 1, limit: 100, remaining: 99 } }));
   await page.route("**/api/auth/get-session", route => route.fulfill({ json: { user: { id: "test-user" }, session: { activeOrganizationId: "test-org" } } }));
   await page.route("**/api/workspace", route => route.fulfill({ json: { organizations: [{ id: "test-org" }] } }));
   await page.route("**/api/workspace/data?*", route => route.fulfill({ json: { initialized: true, stores: {} } }));

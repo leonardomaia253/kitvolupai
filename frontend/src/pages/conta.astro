@@ -325,7 +325,7 @@ import VolupBrand from "../components/VolupBrand.astro";
       document.querySelectorAll("[data-signup-step]").forEach((step, i) => { step.hidden = i !== index; });
       document.querySelectorAll(".signup-progress li").forEach((step, i) => { if (i === index) step.setAttribute("aria-current", "step"); else step.removeAttribute("aria-current"); });
       const heading = document.querySelector(`[data-signup-step="${index}"] h2`);
-      heading?.setAttribute("tabindex", "-1"); heading?.focus();
+      heading?.setAttribute("tabindex", "-1");
       if (index === 2) prepareSignup();
     }
     document.querySelectorAll("[data-signup-next]").forEach((button) => button.addEventListener("click", () => {
@@ -356,6 +356,7 @@ import VolupBrand from "../components/VolupBrand.astro";
         $("login-form").hidden = signup; $("signup-form").hidden = !signup;
         $("signup-confirmation").hidden = true; $("password-reset-form").hidden = true; $("password-change-form").hidden = true; message("");
         if (signup) showSignupStep(0);
+        tab.focus();
     });
       document.querySelector(".account-tabs").addEventListener("keydown", (event) => {
         if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
