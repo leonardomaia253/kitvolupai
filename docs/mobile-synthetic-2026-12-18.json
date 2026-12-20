@@ -1,0 +1,159 @@
+{
+  "origin": "https://kit.volupai.com",
+  "measuredAt": "2026-12-18T02:46:57.728Z",
+  "scope": "Mobile viewport synthetic Chromium, unthrottled. Field LCP, CLS and INP require real-user data.",
+  "results": [
+    {
+      "path": "/ferramentas/",
+      "status": 200,
+      "lcp": 1252,
+      "cls": 0,
+      "navigationMs": 1582.1000000238419,
+      "transferBytes": 89150
+    },
+    {
+      "path": "/proposta/",
+      "status": 200,
+      "lcp": 748,
+      "cls": 0,
+      "navigationMs": 750.5,
+      "transferBytes": 59545
+    },
+    {
+      "path": "/ferramentas/precos-e-descontos/",
+      "status": 200,
+      "lcp": 1116,
+      "cls": 0,
+      "navigationMs": 1117.6000000238419,
+      "transferBytes": 143454
+    },
+    {
+      "path": "/ferramentas/consulta-cnpj/",
+      "status": 200,
+      "lcp": 780,
+      "cls": 0,
+      "navigationMs": 829.7999999523163,
+      "transferBytes": 143654
+    },
+    {
+      "path": "/ferramentas/qualificar-leads/",
+      "status": 200,
+      "lcp": 608,
+      "cls": 0,
+      "navigationMs": 609.6999999284744,
+      "transferBytes": 143595
+    },
+    {
+      "path": "/ferramentas/limpar-planilha/",
+      "status": 200,
+      "lcp": 860,
+      "cls": 0,
+      "navigationMs": 857.1000000238419,
+      "transferBytes": 143520
+    },
+    {
+      "path": "/ferramentas/follow-ups/",
+      "status": 200,
+      "lcp": 904,
+      "cls": 0,
+      "navigationMs": 947.8000000715256,
+      "transferBytes": 143518
+    },
+    {
+      "path": "/ferramentas/notas-de-reuniao/",
+      "status": 200,
+      "lcp": 2364,
+      "cls": 0,
+      "navigationMs": 2856.5,
+      "transferBytes": 143465
+    },
+    {
+      "path": "/ferramentas/mensagens/",
+      "status": 200,
+      "lcp": 1012,
+      "cls": 0,
+      "navigationMs": 1044.7000000476837,
+      "transferBytes": 143497
+    },
+    {
+      "path": "/ferramentas/metas/",
+      "status": 200,
+      "lcp": 976,
+      "cls": 0,
+      "navigationMs": 1087.8999999761581,
+      "transferBytes": 143573
+    },
+    {
+      "path": "/ferramentas/materiais/",
+      "status": 200,
+      "lcp": 1144,
+      "cls": 0,
+      "navigationMs": 1272.9000000953674,
+      "transferBytes": 146497
+    },
+    {
+      "path": "/ferramentas/links-rastreaveis/",
+      "status": 200,
+      "lcp": 1044,
+      "cls": 0,
+      "navigationMs": 1188,
+      "transferBytes": 143707
+    },
+    {
+      "path": "/ferramentas/comissoes/",
+      "status": 200,
+      "lcp": 692,
+      "cls": 0,
+      "navigationMs": 929.7000000476837,
+      "transferBytes": 143519
+    },
+    {
+      "path": "/ferramentas/demonstracoes/",
+      "status": 200,
+      "lcp": 616,
+      "cls": 0,
+      "navigationMs": 833.3000000715256,
+      "transferBytes": 143536
+    },
+    {
+      "path": "/ferramentas/pipeline-crm/",
+      "status": 200,
+      "lcp": 628,
+      "cls": 0,
+      "navigationMs": 660.5,
+      "transferBytes": 145760
+    },
+    {
+      "path": "/ferramentas/documentos/",
+      "status": 200,
+      "lcp": 900,
+      "cls": 0,
+      "navigationMs": 943.1000000238419,
+      "transferBytes": 156229
+    },
+    {
+      "path": "/ferramentas/auditoria-seo/",
+      "status": 200,
+      "lcp": 640,
+      "cls": 0,
+      "navigationMs": 846.7999999523163,
+      "transferBytes": 153690
+    },
+    {
+      "path": "/ferramentas/duns/",
+      "status": 200,
+      "lcp": 536,
+      "cls": 0,
+      "navigationMs": 782.2000000476837,
+      "transferBytes": 145130
+    },
+    {
+      "path": "/ferramentas/google-play/",
+      "status": 200,
+      "lcp": 708,
+      "cls": 0,
+      "navigationMs": 808.8999999761581,
+      "transferBytes": 330578
+    }
+  ]
+}

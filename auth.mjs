@@ -3,15 +3,32 @@ import { APIError } from "better-auth/api";
 import { organization } from "better-auth/plugins";
 import { passkey } from "@better-auth/passkey";
 
-export const APP_ORIGIN = "https://kitvolupai.volup-gerencia.workers.dev";
+export const APP_ORIGIN = "https://kit.volupai.com";
+const LEGACY_ORIGIN = "https://kitvolupai.volup-gerencia.workers.dev";
 
-export function createAuth(env) {
+export async function verifiedSession(auth, env, headers) {
+  const session = await auth.api.getSession({ headers });
+  if (env.ACCOUNT_EMAIL_ENABLED === "true" && !session?.user?.emailVerified) return null;
+  return session;
+}
+
+async function sendAccountEmail(env, { to, subject, text }) {
+  if (!env.EMAIL || !env.AUTH_EMAIL_FROM) throw new Error("Cloudflare Email Service is not configured.");
+  const safeText = text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+  const html = `<main style="font-family:Arial,sans-serif;line-height:1.6;max-width:600px;margin:auto"><p>${safeText.replace(/(https:\/\/[^\s]+)/g, '<a href="$1">Abrir link seguro</a>').replaceAll("\n", "<br>")}</p><p>Kit Comercial</p></main>`;
+  await env.EMAIL.send({ to, from: env.AUTH_EMAIL_FROM, subject, text, html });
+}
+
+export function createAuth(env, request) {
   const configuredOrigin = new URL(env.APP_ORIGIN || APP_ORIGIN);
   if ((configuredOrigin.protocol !== "https:" && !(configuredOrigin.protocol === "http:" && configuredOrigin.hostname === "localhost")) || configuredOrigin.username || configuredOrigin.password || configuredOrigin.pathname !== "/" || configuredOrigin.search || configuredOrigin.hash) {
     throw new Error("APP_ORIGIN must be an HTTPS origin without a path.");
   }
-  const appOrigin = configuredOrigin.origin;
-  const relyingPartyId = configuredOrigin.hostname;
+  const allowedOrigins = [...new Set([configuredOrigin.origin, LEGACY_ORIGIN])];
+  const requestOrigin = request ? new URL(request.url).origin : null;
+  const appOrigin = allowedOrigins.includes(requestOrigin) ? requestOrigin : configuredOrigin.origin;
+  const relyingPartyId = new URL(appOrigin).hostname;
+  const accountEmailConfigured = Boolean(env.EMAIL && env.AUTH_EMAIL_FROM && env.ACCOUNT_EMAIL_ENABLED === "true");
   const plugins = [
     organization({ allowUserToCreateOrganization: true, requireEmailVerificationOnInvitation: true }),
     passkey({
@@ -25,7 +42,7 @@ export function createAuth(env) {
     appName: "Kit Comercial Volup AI",
     baseURL: appOrigin,
     basePath: "/api/auth",
-    trustedOrigins: [appOrigin],
+    trustedOrigins: allowedOrigins,
     database: env.APP,
     secret: env.AUTH_SECRET,
     user: {
@@ -46,7 +63,7 @@ export function createAuth(env) {
                 "SELECT status FROM subscription WHERE referenceId = ?",
               ).bind(org.id).all();
               const { results: abacateSubscriptions = [] } = await env.APP.prepare(
-                "SELECT status FROM abacate_subscription WHERE organization_id = ?",
+                "SELECT status FROM billing_subscription WHERE organization_id = ?",
               ).bind(org.id).all();
               if (subscriptions.some((subscription) => ["active", "trialing", "past_due", "incomplete", "unpaid", "paused"].includes(subscription.status)) || abacateSubscriptions.some((subscription) => ["creating", "pending", "active", "past_due"].includes(subscription.status))) {
                 throw APIError.from("CONFLICT", { message: "Cancele a assinatura deste espaço antes de excluir a conta." });
@@ -88,11 +105,19 @@ export function createAuth(env) {
     },
     emailAndPassword: {
       enabled: true,
-      requireEmailVerification: false,
+      requireEmailVerification: accountEmailConfigured,
       minPasswordLength: 12,
       maxPasswordLength: 128,
       autoSignIn: true,
+      revokeSessionsOnPasswordReset: true,
+      ...(accountEmailConfigured ? { sendResetPassword: async ({ user, url }) => sendAccountEmail(env, { to: user.email, subject: "Recuperar acesso ao Kit Comercial", text: `Olá, ${user.name || ""}.\n\nUse este link para definir uma nova senha. Ele expira conforme as regras de segurança da sua conta:\n${url}\n\nSe você não solicitou a recuperação, ignore esta mensagem.` }) } : {}),
     },
+    emailVerification: accountEmailConfigured ? {
+      sendOnSignUp: true,
+      sendOnSignIn: true,
+      autoSignInAfterVerification: true,
+      sendVerificationEmail: async ({ user, url }) => sendAccountEmail(env, { to: user.email, subject: "Confirme seu e-mail do Kit Comercial", text: `Olá, ${user.name || ""}.\n\nConfirme seu endereço de e-mail para concluir o cadastro:\n${url}\n\nSe você não criou esta conta, ignore esta mensagem.` }),
+    } : { sendOnSignUp: false },
     rateLimit: {
       enabled: true,
       window: 60,

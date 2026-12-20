@@ -1,43 +1,146 @@
+---
+import VolupBrand from "../components/VolupBrand.astro";
+---
 <!doctype html>
 <html lang="pt-BR">
 <head>
+  <script is:inline src="/static/funnel.js?v=1" defer></script>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#f7f6f2">
-  <meta name="description" content="Entre no Kit Comercial Volup AI para compartilhar e sincronizar seu espaço de trabalho."><meta name="robots" content="noindex,nofollow"><link rel="canonical" href="https://kitvolupai.volup-gerencia.workers.dev/conta/"><title>Sua conta — Kit Comercial Volup AI</title>
-  <link rel="stylesheet" href="/static/style.css?v=2"><link rel="stylesheet" href="/static/volup-brand.css?v=2"><link rel="stylesheet" href="/static/account.css?v=1"><link rel="stylesheet" href="/static/account-danger.css?v=1"><link rel="stylesheet" href="/static/account-legal.css?v=1">
+  <meta name="description" content="Entre no Kit Comercial Volup AI para compartilhar e sincronizar seu espaço de trabalho."><meta name="robots" content="noindex,nofollow"><link rel="canonical" href="https://kit.volupai.com/conta/"><title>Sua conta — Kit Comercial Volup AI</title>
+  <link rel="stylesheet" href="/static/style.css?v=3"><link rel="stylesheet" href="/static/volup-brand.css?v=6"><link rel="stylesheet" href="/static/account.css?v=3"><link rel="stylesheet" href="/static/account-danger.css?v=1"><link rel="stylesheet" href="/static/account-legal.css?v=1"><link rel="stylesheet" href="/static/ux-fixes.css?v=4">
+  <style>
+    .account-page{min-height:100vh;background:var(--canvas);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+    .account-nav{min-height:68px;height:auto;padding:10px clamp(16px,6.5vw,88px);border-color:var(--line)}
+    .account-nav a{min-height:44px;color:var(--muted);font-size:15px;font-weight:550}
+    .account-brand{font-size:18px!important;font-weight:600;color:var(--green-dark)!important}
+    .account-shell{width:min(760px,calc(100% - 40px));min-height:0;grid-template-columns:1fr;gap:20px;padding:clamp(28px,5vw,48px) 0}
+    .account-intro h1{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-size:28px;font-weight:600;line-height:1.2;letter-spacing:-.025em;color:var(--ink);margin:0 0 6px}
+    .account-intro>p{font-size:15px;line-height:1.55;color:var(--muted);margin:0}
+    .account-card{background:var(--paper);border:1px solid var(--line);padding:clamp(22px,3vw,34px);box-shadow:none;border-radius:0}
+    .account-tabs{border-color:var(--line)}
+    .account-tab{font-family:inherit;font-size:14px;color:var(--muted)}
+    .account-tab.is-active{color:var(--green);border-color:var(--green)}
+    .account-form h2,#account-home h2{font-family:inherit;font-size:20px;font-weight:600;letter-spacing:-.02em;color:var(--ink)}
+    .account-form label,.account-card>section>label,.inline-form label{font-size:14px;color:var(--ink)}
+    .account-form input,.account-card select,.inline-form input,.account-danger-zone input{min-height:46px;border-color:var(--line);border-radius:2px;background:var(--paper);color:var(--ink);font-family:inherit;font-size:16px}
+    .account-form input:focus,.account-card select:focus,.inline-form input:focus,.account-danger-zone input:focus{outline:2px solid var(--green);outline-offset:2px;border-color:var(--green)}
+    .account-primary,.account-secondary,.account-logout,.account-danger{min-height:46px;border-radius:2px;font-family:inherit;font-size:14px;font-weight:600}
+    .account-primary{background:var(--green);border-color:var(--green)}
+    .account-primary:hover{background:var(--green-dark)}
+    .account-secondary{background:var(--paper);border-color:var(--green);color:var(--green)}
+    .account-logout{background:var(--paper);border-color:var(--line);color:var(--ink)}
+    .account-alert{font-size:13px;color:var(--green-dark)}
+    .account-muted{font-size:14px;line-height:1.6;color:var(--muted)}
+    .account-footnote{font-size:12px;line-height:1.6;color:var(--muted)}
+    .integration-settings{border-color:var(--line)}
+    .integration-settings h3{font-family:inherit;color:var(--ink);font-size:17px}
+    .integration-row{border-color:var(--line)}
+    .integration-copy strong{font-size:14px;color:var(--ink)}
+    .integration-copy small{font-size:12px;color:var(--muted)}
+    .account-danger-zone{border-radius:0}
+    .account-danger-zone h3{font-family:inherit;font-size:17px}
+    .account-danger-zone p,.account-danger-zone label{font-size:13px;line-height:1.6}
+    .account-danger{font-size:14px}
+    .account-legal-check{font-size:13px!important;color:var(--ink)!important}
+    .account-legal-check a{color:var(--green)}
+    .account-footer{min-height:68px;border-color:var(--line);padding:16px clamp(16px,6.5vw,88px);align-items:center;flex-wrap:wrap;font-size:13px;color:var(--muted)}
+    .account-footer a{color:var(--green);font-size:14px}
+    .account-page :focus-visible{outline:2px solid var(--green);outline-offset:3px}
+    .signup-progress{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0 0 24px;padding:0;list-style:none}
+    .signup-progress li{padding:10px 8px;border-bottom:2px solid var(--line);color:var(--muted);font-size:14px;text-align:center}
+    .signup-progress li[aria-current="step"]{border-color:var(--green);color:var(--green-dark);font-weight:600}
+    .signup-step h2{margin-bottom:8px}
+    .signup-step>p{margin:0 0 20px;color:var(--muted);font-size:14px;line-height:1.55}
+    .signup-step-actions{display:flex;gap:12px;margin-top:22px}
+    .signup-step-actions>*{flex:1}
+    .signup-confirmation{padding:8px 0}
+    .signup-confirmation h2{font-size:22px}
+    .signup-confirmation p{color:var(--muted);line-height:1.65}
+    .account-onboarding{margin:20px 0;padding:clamp(20px,4vw,32px);border:1px solid var(--line);background:var(--paper)}
+    .account-onboarding h3{margin:0 0 8px;font-size:20px;font-weight:600}
+    .account-onboarding>p{max-width:60ch;margin:0 0 20px;color:var(--muted);line-height:1.6}
+    .account-onboarding .inline-form{display:grid;grid-template-columns:1fr;gap:16px}
+    .account-onboarding .inline-form button{width:100%}
+    .account-plan{margin:22px 0;padding-top:18px;border-top:1px solid var(--line)}
+    .account-plan h3{margin:0 0 12px;font-size:17px;font-weight:600}
+    .account-plan-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+    .account-plan-option{padding:16px;border:1px solid var(--line);min-width:0}
+    .account-plan-option h4{margin:0 0 6px;font-size:15px;font-weight:600}
+    .account-plan-option p{margin:0;color:var(--muted);font-size:14px;line-height:1.55}
+    .account-plan-note{margin-top:9px!important;font-size:13px!important}
+    .account-plan-option .account-primary{margin:16px 0 0}
+    .visually-hidden{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+    #organization-select-wrap[hidden],#organization-form[hidden]{display:none}
+    @media(max-width:480px){.signup-step-actions{flex-direction:column}.signup-step-actions>*{width:100%}.signup-progress{gap:4px}.signup-progress li{padding:8px 3px;font-size:13px}}
+    @media(max-width:760px){
+      .account-nav{padding-inline:16px}
+      .account-shell{width:calc(100% - 32px);grid-template-columns:1fr;gap:18px;padding:24px 0}
+      .account-intro h1{font-size:26px}
+      .account-intro>p{font-size:15px}
+      .account-card{padding:22px 18px}
+      .inline-form{grid-template-columns:1fr;align-items:stretch}
+      .integration-row{align-items:flex-start;flex-wrap:wrap}
+      .integration-row button{width:100%}
+      .account-footer{gap:8px 18px;justify-content:flex-start}
+      .account-footer span{flex-basis:100%}
+    }
+    @media(max-width:560px){.account-plan-options{grid-template-columns:1fr}}
+  </style>
 </head>
 <body class="account-page">
-  <header class="account-nav"><a class="account-brand" href="/">v <span>VOLUP AI · KIT COMERCIAL</span></a><a href="/ferramentas/">Voltar às ferramentas</a></header>
+  <header class="account-nav"><VolupBrand /><a href="/ferramentas/">Ferramentas</a></header>
   <main class="account-shell">
-    <section class="account-intro"><p class="section-label">SEU ESPAÇO DE TRABALHO</p><h1>Seu time.<br>Seus dados.<br>No mesmo lugar.</h1><p>Crie uma conta para guardar contatos, oportunidades, metas e follow-ups da sua organização e acessar esses dados em outros dispositivos.</p></section>
-    <section class="account-card" aria-labelledby="account-title">
-      <div class="account-tabs" role="tablist"><button type="button" class="account-tab is-active" data-mode="login" role="tab" aria-selected="true">Entrar</button><button type="button" class="account-tab" data-mode="signup" role="tab" aria-selected="false">Criar conta</button></div>
+    <header class="account-intro"><h1 id="account-page-title">Entre ou crie sua conta</h1><p id="account-page-copy">Use as ferramentas à vontade. Uma conta permite sincronizar seus dados com um espaço de trabalho da sua empresa.</p></header>
+    <section class="account-card" aria-label="Conta">
+      <div class="account-tabs" role="tablist" aria-label="Acesso à conta"><button id="tab-login" type="button" class="account-tab is-active" data-mode="login" role="tab" aria-controls="account-forms" aria-selected="true" tabindex="0">Entrar</button><button id="tab-signup" type="button" class="account-tab" data-mode="signup" role="tab" aria-controls="account-forms" aria-selected="false" tabindex="-1">Criar conta</button></div>
       <div id="account-alert" class="account-alert" role="status" aria-live="polite"></div>
-      <section id="account-forms">
+      <section id="account-forms" role="tabpanel" aria-labelledby="tab-login" tabindex="0">
         <form id="login-form" class="account-form">
-          <h2 id="account-title">Acesse seu espaço</h2>
+          <h2 id="account-title">Entrar</h2>
           <label>E-mail<input name="email" type="email" autocomplete="username" maxlength="254" required></label>
           <label>Senha<input name="password" type="password" autocomplete="current-password" minlength="12" maxlength="128" required></label>
           <button class="account-primary" type="submit">Entrar</button>
           <button class="account-secondary" id="passkey-login" type="button">Entrar com chave de acesso</button>
+          <button class="text-button" id="password-reset-open" type="button">Esqueci minha senha</button>
         </form>
+        <form id="password-reset-form" class="account-form" hidden><h2>Recuperar acesso</h2><label>E-mail da conta<input name="email" type="email" autocomplete="email" maxlength="254" required></label><button class="account-primary" type="submit">Enviar link de recuperação</button></form>
+        <form id="password-change-form" class="account-form" hidden><h2>Definir nova senha</h2><label>Nova senha<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label><button class="account-primary" type="submit">Salvar nova senha</button></form>
         <form id="signup-form" class="account-form" hidden>
-          <h2>Crie sua conta</h2>
-          <label>Seu nome<input name="name" autocomplete="name" maxlength="120" required></label>
-          <label>Nome da empresa ou time<input name="organization" autocomplete="organization" maxlength="120" required></label>
-          <label>E-mail de acesso<input name="email" type="email" autocomplete="email" maxlength="254" required></label>
-          <label>Crie uma senha<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required><small>Use pelo menos 12 caracteres.</small></label>
-          <label class="account-legal-check"><input name="legalAcceptance" type="checkbox" required><span>Li e aceito os <a href="/termos/" target="_blank" rel="noopener noreferrer">Termos de Uso</a> e a <a href="/privacidade/" target="_blank" rel="noopener noreferrer">Política de Privacidade</a>.</span></label>
-          <button class="account-primary" type="submit">Criar espaço de trabalho</button>
+          <ol class="signup-progress" aria-label="Etapas do cadastro"><li aria-current="step">Seus dados</li><li>Senha</li><li>Confirmação</li></ol>
+          <fieldset class="signup-step" data-signup-step="0"><legend class="visually-hidden">Seus dados</legend><h2>Como podemos chamar você?</h2><p>Use seu nome e o e-mail onde você quer receber o link de confirmação.</p><label>Seu nome<input name="name" autocomplete="name" maxlength="120" required></label><label>E-mail de acesso<input name="email" type="email" autocomplete="email" maxlength="254" required></label><div class="signup-step-actions"><button class="account-primary" type="button" data-signup-next>Continuar</button></div></fieldset>
+          <fieldset class="signup-step" data-signup-step="1" hidden><legend class="visually-hidden">Senha</legend><h2>Proteja sua conta</h2><p>Crie uma senha exclusiva. Ela deve ter pelo menos 12 caracteres.</p><label>Senha<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label><div class="signup-step-actions"><button class="account-secondary" type="button" data-signup-back>Voltar</button><button class="account-primary" type="button" data-signup-next>Continuar</button></div></fieldset>
+          <fieldset class="signup-step" data-signup-step="2" hidden><legend class="visually-hidden">Confirmação</legend><h2>Confirme que é você</h2><p>Faça a verificação de segurança. Depois, enviaremos um link para confirmar seu e-mail antes do primeiro acesso.</p><div id="signup-challenge"></div><p id="signup-status" role="status" aria-live="polite"></p><div class="signup-step-actions"><button class="account-secondary" type="button" data-signup-back>Voltar</button><button class="account-primary" id="signup-submit" type="submit" disabled>Criar minha conta</button></div></fieldset>
         </form>
+        <section id="signup-confirmation" class="signup-confirmation" hidden aria-live="polite"><h2>Agora confirme seu e-mail</h2><p>Enviamos um link para <strong id="signup-confirmation-email"></strong>. Abra a mensagem e confirme o endereço. Se não chegar, confira a pasta de spam. Depois, volte aqui e entre para configurar seu espaço de trabalho.</p><button id="signup-confirmation-login" class="account-primary" type="button">Ir para entrar</button></section>
       </section>
       <section id="account-home" hidden>
         <h2>Seu espaço de trabalho</h2><p id="account-identity" class="account-muted"></p>
-        <label>Organização<select id="organization-select"></select></label>
-        <form id="organization-form" class="inline-form"><label>Adicionar organização<input name="organization" maxlength="120" placeholder="Empresa ou time" required></label><button class="account-secondary" type="submit">Criar</button></form>
-        <div class="account-action-list"><button id="add-passkey" class="account-secondary" type="button">Adicionar chave de acesso</button><button id="account-export" class="account-secondary" type="button">Baixar dados da organização</button><button id="billing-upgrade" class="account-secondary" type="button" hidden>Assinar Pro · R$ 99,90/mês</button><button id="billing-cancel" class="account-secondary" type="button" hidden>Cancelar assinatura</button><button id="account-logout" class="account-logout" type="button">Sair da conta</button></div>
+        <p id="platform-admin-link" hidden><a href="/admin/">Administração Volup · cobrança</a></p>
+        <label id="organization-select-wrap" hidden>Espaço de trabalho<select id="organization-select" aria-label="Escolher espaço de trabalho"></select></label>
+        <section id="integration-settings" class="integration-settings" aria-labelledby="integration-title">
+          <h3 id="integration-title">Serviços conectados</h3>
+          <p class="account-muted">Conecte um CRM para consultar negócios e registrar notas de qualificação, ou um calendário para criar convites. Conexões antigas exigem reconexão para registrar notas. Somente administradores podem gerenciar conexões.</p>
+          <div id="integration-list" aria-live="polite">Carregando conexões…</div>
+          <p id="integration-status" class="account-muted" aria-live="polite"></p>
+        </section>
+        <button id="add-workspace-open" class="account-secondary" type="button" hidden>Adicionar outro espaço</button>
+        <section id="workspace-onboarding" class="account-onboarding" hidden><h3 id="workspace-onboarding-title">Vamos preparar seu espaço de trabalho</h3><p id="workspace-onboarding-copy">É o espaço compartilhado pela sua empresa ou equipe. Os dados comerciais sincronizados ficam disponíveis para os membros que você convidar. Você pode usar as ferramentas sem conectar nenhum serviço agora.</p><form id="organization-form" class="inline-form"><label>Nome da empresa ou equipe<input name="organization" maxlength="120" placeholder="Ex.: Equipe Comercial" autocomplete="organization" required></label><label id="organization-legal" class="account-legal-check" hidden><input name="accept" type="checkbox"><span>Li e aceito os <a href="/termos/" target="_blank" rel="noopener noreferrer">Termos</a> e a <a href="/privacidade/" target="_blank" rel="noopener noreferrer">Política de Privacidade</a>.</span></label><button class="account-primary" type="submit">Criar meu espaço</button></form><p id="workspace-skip"><a href="/ferramentas/">Continuar para as ferramentas sem criar um espaço</a></p></section>
+        <section id="account-plan" class="account-plan" hidden aria-labelledby="account-plan-title">
+          <h3 id="account-plan-title">Planos para sua equipe</h3>
+          <div class="account-plan-options">
+            <div class="account-plan-option"><h4>Gratuito</h4><p>Ferramentas comerciais e cotas mensais para começar a trabalhar.</p><p>Resumos e mensagens podem ser preparados com os modelos locais.</p></div>
+            <div class="account-plan-option"><h4>Pro · <span id="plan-price">R$ 99,90</span> por mês</h4><p>Mais capacidade para a equipe e geração de resumos e mensagens com IA.</p><p>Até <span id="plan-ai-limit">100</span> gerações de IA por ciclo, compartilhadas pelo espaço.</p><p class="account-plan-note">Você confirma os dados e o valor antes de pagar.</p><button id="billing-upgrade" class="account-primary" type="button" hidden>Continuar para pagamento</button></div>
+          </div>
+          <details class="plan-comparison"><summary>Comparar cotas por ferramenta</summary><p>As cotas do espaço são compartilhadas pela equipe. Entre em um espaço para acompanhar o consumo da equipe. A cota Pro é renovada a cada ciclo pago.</p><div id="plan-comparison-data" role="status">Carregando comparação…</div></details>
+          <details class="plan-comparison"><summary>Consumo do espaço</summary><p>Uso registrado para o espaço selecionado. A cota de SEO não aparece nesta lista.</p><button id="plan-usage-refresh" type="button" class="account-secondary">Atualizar consumo</button><div id="plan-usage-data" role="status"></div></details>
+        </section>
+        <div class="account-action-list"><button id="add-passkey" class="account-secondary" type="button">Adicionar chave de acesso</button><button id="account-export" class="account-secondary" type="button">Baixar dados do espaço</button><button id="billing-cancel" class="account-secondary" type="button" hidden>Cancelar assinatura</button><button id="account-logout" class="account-logout" type="button">Sair da conta</button></div>
         <label id="billing-legal" class="account-legal-check" hidden><input id="billing-legal-checkbox" type="checkbox"><span>Para assinar, li e aceito os <a href="/termos/" target="_blank" rel="noopener noreferrer">Termos de Uso</a> e a <a href="/privacidade/" target="_blank" rel="noopener noreferrer">Política de Privacidade</a>.</span></label>
+        <section id="transparent-checkout" hidden aria-label="Pagamento da assinatura"></section>
         <p id="subscription-status" class="account-muted"></p>
+        <p id="billing-mode-notice" class="account-muted" hidden>Cobranças em sandbox: nenhuma cobrança real será processada. Este modo é global para todos os workspaces.</p>
         <p class="account-muted">A exportação inclui registros ativos e excluídos desta organização. Guarde o arquivo em local protegido: ele pode conter informações de clientes.</p>
+        <p class="account-muted">Este arquivo serve para consulta e inclui propostas. Para importar registros nas ferramentas, use uma cópia criada em Backup local. A sincronização da equipe também pode aplicar exclusões.</p>
         <section class="account-danger-zone" aria-labelledby="delete-account-title">
           <h3 id="delete-account-title">Excluir conta</h3>
           <p>O acesso e as chaves de acesso serão removidos. Espaços sem outros membros e seus dados serão apagados. Em espaços compartilhados, os dados permanecem e a propriedade é transferida se necessário. Assinaturas ativas em espaços individuais precisam ser canceladas antes.</p>
@@ -49,7 +152,7 @@
           </form>
         </section>
       </section>
-      <p class="account-footnote">Use duas chaves de acesso em dispositivos diferentes. O login por e-mail não está confirmado por remetente nesta implantação; se perder a senha e todas as chaves, não há recuperação automática.</p>
+      <p class="account-footnote">Adicione chaves de acesso em dois dispositivos. Confirmação de cadastro e recuperação por e-mail dependem da configuração de um remetente verificado.</p>
     </section>
   </main>
   <footer class="account-footer"><span>Seus dados comerciais só são compartilhados com membros da organização.</span><a href="/privacidade/">Privacidade</a><a href="/termos/">Termos</a><a href="mailto:contato@volupai.com">Suporte</a><a href="https://github.com/leonardomaia253/kitvolupai">Código aberto</a></footer>
@@ -62,25 +165,92 @@
     const alertBox = $("account-alert");
     let workspace = null;
     const message = (text, bad = false) => { alertBox.textContent = text; alertBox.classList.toggle("is-error", bad); };
+    function authError(error, fallback) {
+      const raw = String(error?.message || "").toLowerCase();
+      if (raw.includes("already exists") || raw.includes("already registered") || raw.includes("user exists")) return "Este e-mail já tem uma conta. Tente entrar ou recuperar sua senha.";
+      if (raw.includes("invalid email") || raw.includes("email is not valid")) return "Confira se o e-mail foi digitado corretamente.";
+      if (raw.includes("password") && (raw.includes("short") || raw.includes("length"))) return "A senha precisa ter pelo menos 12 caracteres.";
+      if (raw.includes("rate limit") || raw.includes("too many")) return "Muitas tentativas em pouco tempo. Aguarde alguns minutos e tente novamente.";
+      if (raw.includes("not verified") || raw.includes("verify your email")) return "Confirme seu e-mail antes de entrar.";
+      return fallback;
+    }
+    let challengeToken = "", challengeId, signupPrepared = false;
+    async function prepareSignup() {
+      if (signupPrepared) return;
+      signupPrepared = true;
+      const status = $("signup-status"), submit = $("signup-submit");
+      try {
+        const response = await fetch("/api/auth-config", { cache: "no-store" });
+        if (!response.ok) throw new Error("Falha ao carregar configuração do cadastro.");
+        const config = await response.json();
+        if (!config.signupEnabled) { status.textContent = "O cadastro está temporariamente pausado. Tente novamente mais tarde."; signupPrepared = false; return; }
+        const script = document.createElement("script");
+        script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+        script.onload = () => {
+          challengeId = window.turnstile.render("#signup-challenge", {
+            sitekey: config.siteKey, action: "signup",
+            callback: (token) => { challengeToken = token; submit.disabled = false; status.textContent = ""; },
+            "expired-callback": () => { challengeToken = ""; submit.disabled = true; },
+            "error-callback": () => { challengeToken = ""; submit.disabled = true; status.textContent = "Falha na verificação de segurança. Recarregue a página."; }
+          });
+        };
+        script.onerror = () => { status.textContent = "A verificação de segurança não carregou. Volte e tente novamente."; signupPrepared = false; };
+        document.head.append(script);
+      } catch { status.textContent = "O cadastro não carregou. Volte uma etapa e tente novamente."; signupPrepared = false; }
+    }
     const slugify = (text) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48) || `time-${crypto.randomUUID().slice(0, 8)}`;
+
+    $("password-reset-open").addEventListener("click", () => { $("login-form").hidden = true; $("password-reset-form").hidden = false; });
+    $("password-reset-form").addEventListener("submit", async (event) => {
+      event.preventDefault(); const email = new FormData(event.currentTarget).get("email");
+      try { const result = await auth.requestPasswordReset({ email, redirectTo: `${location.origin}/conta/` }); if (result.error) throw new Error(result.error.message); message("Se a conta existir e o e-mail estiver configurado, enviaremos um link de recuperação."); }
+      catch { message("Não foi possível solicitar a recuperação. Tente novamente mais tarde.", true); }
+    });
+    const resetToken = new URLSearchParams(location.search).get("token");
+    if (resetToken) { $("login-form").hidden = true; $("signup-form").hidden = true; $("password-change-form").hidden = false; }
+    $("password-change-form").addEventListener("submit", async (event) => {
+      event.preventDefault(); const newPassword = new FormData(event.currentTarget).get("password");
+      try { const result = await auth.resetPassword({ newPassword, token: resetToken }); if (result.error) throw new Error(result.error.message); history.replaceState({}, "", "/conta/"); $("password-change-form").hidden = true; $("login-form").hidden = false; message("Senha alterada. Entre com a nova senha."); }
+      catch { message("O link expirou ou não é válido. Solicite uma nova recuperação.", true); }
+    });
 
     async function loadWorkspace() {
       const response = await fetch("/api/workspace", { credentials: "same-origin", cache: "no-store" });
       if (!response.ok) throw new Error("Não foi possível carregar sua organização.");
       workspace = await response.json();
+      $("account-page-title").textContent = "Seu espaço de trabalho";
+      $("account-page-copy").textContent = "Gerencie o espaço da sua equipe, suas conexões e o plano. Você pode voltar às ferramentas a qualquer momento.";
+      $("organization-legal").hidden = Boolean(workspace.legalAccepted);
+      $("password-reset-open").hidden = !workspace.accountEmailEnabled;
+      $("billing-mode-notice").hidden = workspace.billingMode !== "sandbox";
       $("account-forms").hidden = true;
+      document.querySelector(".account-tabs").hidden = true;
       $("account-home").hidden = false;
       $("billing-legal").hidden = Boolean(workspace.legalAccepted) || !workspace.billingEnabled;
       $("billing-legal-checkbox").checked = false;
-      $("account-identity").textContent = `${workspace.user.name} · ${workspace.user.email}`;
+      $("account-identity").textContent = `Conta de ${workspace.user.name}`;
+      $("platform-admin-link").hidden = !workspace.platformAdmin;
       const select = $("organization-select");
       select.replaceChildren(...workspace.organizations.map((org) => { const option = document.createElement("option"); option.value = org.id; option.textContent = org.name; option.selected = org.id === sessionStorage.getItem("kit:active-organization"); return option; }));
       if (!workspace.organizations.length) {
-        $("organization-form").hidden = false;
+        $("account-plan").hidden = true;
+        $("workspace-onboarding").hidden = false;
+        $("workspace-onboarding-title").textContent = "Vamos preparar seu espaço de trabalho";
+        $("workspace-onboarding-copy").textContent = "É o espaço compartilhado pela sua empresa ou equipe. Os dados comerciais sincronizados ficam disponíveis para os membros que você convidar. Você pode usar as ferramentas sem conectar nenhum serviço agora.";
+        $("organization-form").querySelector("button[type=submit]").textContent = "Criar meu espaço";
+        $("workspace-skip").hidden = false;
+        $("organization-select-wrap").hidden = true;
+        $("add-workspace-open").hidden = true;
+        $("integration-settings").hidden = true;
         $("account-export").hidden = true;
         $("billing-upgrade").hidden = true;
-        $("subscription-status").textContent = "Crie uma organização para começar a sincronizar seus dados.";
+        $("subscription-status").textContent = "Sem espaço de trabalho, sua conta não sincroniza dados entre dispositivos.";
       } else {
+        $("account-plan").hidden = !workspace.billingEnabled;
+        $("workspace-onboarding").hidden = true;
+        $("organization-select-wrap").hidden = workspace.organizations.length < 2;
+        $("add-workspace-open").hidden = false;
+        $("integration-settings").hidden = false;
         $("account-export").hidden = false;
         await chooseOrganization(select.value || workspace.organizations[0].id);
       }
@@ -93,55 +263,153 @@
       const result = await auth.organization.setActive({ organizationId: id });
       if (result.error) throw new Error(result.error.message || "Não foi possível selecionar a organização.");
       sessionStorage.setItem("kit:active-organization", id);
-      const org = workspace.organizations.find((item) => item.id === id);
+      let org = workspace.organizations.find((item) => item.id === id);
+      if (workspace.billingEnabled && ["owner", "admin"].includes(org?.role)) {
+        const reconcileKey = `kit:billing-reconciled:${workspace.billingMode}:${id}`;
+        const recentlyReconciled = Date.now() - Number(sessionStorage.getItem(reconcileKey) || 0) < 120_000;
+        if (!recentlyReconciled || new URLSearchParams(location.search).has("billing")) {
+          try {
+            await billingRequest("/api/billing/reconcile", { organizationId: id });
+            sessionStorage.setItem(reconcileKey, String(Date.now()));
+            const refreshed = await fetch("/api/workspace", { credentials: "same-origin", cache: "no-store" });
+            if (refreshed.ok) {
+              workspace = await refreshed.json();
+              org = workspace.organizations.find((item) => item.id === id);
+            }
+          } catch { /* A falha de reconciliação não impede o acesso ao workspace. */ }
+          }
+      }
       const subscription = org?.subscription;
       const canManageBilling = ["owner", "admin"].includes(org?.role);
       $("billing-cancel").hidden = !workspace.billingEnabled || !canManageBilling || !subscription || !["active", "past_due"].includes(subscription.status);
-      $("billing-upgrade").hidden = !workspace.billingEnabled || !canManageBilling || Boolean(subscription && ["active", "past_due"].includes(subscription.status));
+      $("billing-upgrade").hidden = !workspace.billingEnabled || !workspace.checkoutAllowed || !canManageBilling || Boolean(subscription && (["active", "past_due"].includes(subscription.status) || (subscription.cancelAtPeriodEnd && Date.parse(subscription.accessUntil) > Date.now())));
       if (subscription && subscription.status !== "free") {
         const usage = org?.aiUsage;
         const statusLabels = { creating: "iniciando", pending: "aguardando pagamento", active: "ativa", past_due: "pagamento pendente", cancelled: "cancelada", failed: "falhou" };
-        const paymentNotice = subscription.status === "past_due" ? " · recursos Pro suspensos até a regularização" : "";
+        const inGrace = ["past_due", "cancelled"].includes(subscription.status) && Date.parse(subscription.accessUntil) > Date.now();
+        const paymentNotice = inGrace ? ` · Pro disponível até ${new Date(subscription.accessUntil).toLocaleDateString("pt-BR")}${subscription.cancelAtPeriodEnd ? " pelo período já pago" : " durante a carência"}` : subscription.status === "past_due" ? " · carência encerrada" : "";
         $("subscription-status").textContent = `Plano ${subscription.plan} · ${statusLabels[subscription.status] || subscription.status}${paymentNotice}${subscription.status === "active" && usage ? ` · ${usage.remaining}/${usage.limit} gerações de IA restantes neste ciclo` : ""}`;
       }
       window.dispatchEvent(new CustomEvent("kit:organization-changed", { detail: { id } }));
+      await loadIntegrations(id);
     }
+
+    async function loadIntegrations(organizationId = $("organization-select").value) {
+      const root = $("integration-list"); if (!organizationId) { root.textContent = "Crie ou selecione uma organização para conectar provedores."; return; }
+      root.textContent = "Carregando conexões…";
+      const response = await fetch(`/api/integrations?organizationId=${encodeURIComponent(organizationId)}`, { credentials: "same-origin", cache: "no-store" });
+      if (!response.ok) { root.textContent = "Não foi possível carregar os serviços conectados."; return; }
+      const data = await response.json(); root.replaceChildren();
+      for (const provider of data.providers) {
+        const row = document.createElement("div"); row.className = "integration-row";
+        const copy = document.createElement("span"); copy.className = "integration-copy";
+        const name = document.createElement("strong"); name.textContent = provider.name;
+        const detail = document.createElement("small"); detail.textContent = provider.connected ? `Conectado${provider.account ? ` · ${provider.account}` : ""}` : provider.configured ? "Disponível para conectar" : "Aguardando configuração do aplicativo OAuth";
+        copy.append(name, detail); row.append(copy);
+        if (provider.connected) {
+          const remove = document.createElement("button"); remove.type = "button"; remove.className = "account-secondary"; remove.textContent = "Desconectar";
+          remove.addEventListener("click", async () => {
+            if (!confirm(`Desconectar ${provider.name} desta organização?`)) return;
+            const removed = await fetch(`/api/integrations/${provider.id}?organizationId=${encodeURIComponent(organizationId)}`, { method: "DELETE", credentials: "same-origin" });
+            if (removed.ok) { $("integration-status").textContent = `${provider.name} desconectado.`; await loadIntegrations(organizationId); }
+            else $("integration-status").textContent = "Não foi possível desconectar este serviço.";
+          }); row.append(remove);
+        } else {
+          const connect = document.createElement("button"); connect.type = "button"; connect.className = "account-secondary"; connect.textContent = "Conectar"; connect.disabled = !provider.configured;
+          connect.addEventListener("click", async () => {
+            connect.disabled = true; $("integration-status").textContent = `Abrindo autorização do ${provider.name}…`;
+            try { const started = await fetch(`/api/integrations/${provider.id}/connect`, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ organizationId }) }); const result = await started.json(); if (!started.ok) throw new Error(result.error || "Não foi possível iniciar a conexão."); location.assign(result.url); }
+            catch (error) { $("integration-status").textContent = error.message; connect.disabled = false; }
+          }); row.append(connect);
+        }
+        root.append(row);
+      }
+      $("integration-status").textContent = new URLSearchParams(location.search).get("integration") === "connected" ? "Serviço conectado à organização." : new URLSearchParams(location.search).get("integration") === "error" ? "A conexão não foi concluída. Confira as credenciais e permissões do aplicativo." : "";
+    }
+
+    let signupStep = 0;
+    function showSignupStep(index) {
+      signupStep = index;
+      document.querySelectorAll("[data-signup-step]").forEach((step, i) => { step.hidden = i !== index; });
+      document.querySelectorAll(".signup-progress li").forEach((step, i) => { if (i === index) step.setAttribute("aria-current", "step"); else step.removeAttribute("aria-current"); });
+      const heading = document.querySelector(`[data-signup-step="${index}"] h2`);
+      heading?.setAttribute("tabindex", "-1");
+      if (index === 2) prepareSignup();
+    }
+    document.querySelectorAll("[data-signup-next]").forEach((button) => button.addEventListener("click", () => {
+      const current = document.querySelector(`[data-signup-step="${signupStep}"]`);
+      const firstInvalid = [...current.querySelectorAll("input")].find((input) => !input.checkValidity());
+      if (firstInvalid) { firstInvalid.reportValidity(); return; }
+      showSignupStep(Math.min(signupStep + 1, 2));
+    }));
+    document.querySelectorAll("[data-signup-back]").forEach((button) => button.addEventListener("click", () => showSignupStep(Math.max(signupStep - 1, 0))));
+    $("signup-confirmation-login").addEventListener("click", () => {
+      $("signup-confirmation").hidden = true;
+      const tab = $("tab-login"); tab.click(); $("login-form").querySelector('input[name="email"]').value = $("signup-confirmation-email").textContent;
+      $("login-form").querySelector('input[name="email"]').focus();
+    });
+    $("add-workspace-open").addEventListener("click", () => {
+      $("workspace-onboarding-title").textContent = "Adicionar espaço de trabalho";
+      $("workspace-onboarding-copy").textContent = "Cada espaço tem seus próprios dados e membros. Dê um nome claro para reconhecer a empresa ou equipe.";
+      $("organization-form").querySelector("button[type=submit]").textContent = "Adicionar espaço";
+      $("workspace-skip").hidden = true;
+      $("workspace-onboarding").hidden = false;
+      $("organization-form").querySelector('input[name="organization"]').focus();
+    });
 
     for (const tab of document.querySelectorAll(".account-tab")) tab.addEventListener("click", () => {
       const signup = tab.dataset.mode === "signup";
-      document.querySelectorAll(".account-tab").forEach((node) => { node.classList.toggle("is-active", node === tab); node.setAttribute("aria-selected", String(node === tab)); });
-      $("login-form").hidden = signup; $("signup-form").hidden = !signup; message("");
+        document.querySelectorAll(".account-tab").forEach((node) => { node.classList.toggle("is-active", node === tab); node.setAttribute("aria-selected", String(node === tab)); node.tabIndex = node === tab ? 0 : -1; });
+        $("account-forms").setAttribute("aria-labelledby", tab.id);
+        $("login-form").hidden = signup; $("signup-form").hidden = !signup;
+        $("signup-confirmation").hidden = true; $("password-reset-form").hidden = true; $("password-change-form").hidden = true; message("");
+        if (signup) showSignupStep(0);
+        tab.focus();
     });
+      document.querySelector(".account-tabs").addEventListener("keydown", (event) => {
+        if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+        event.preventDefault();
+        const tabs = [...document.querySelectorAll(".account-tab")];
+        const target = event.key === "Home" ? tabs[0] : event.key === "End" ? tabs.at(-1) : tabs[(tabs.indexOf(document.activeElement) + (event.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length];
+        target.focus(); target.click();
+      });
 
     $("login-form").addEventListener("submit", async (event) => {
       event.preventDefault(); const values = new FormData(event.currentTarget);
       message("Entrando…");
-      const result = await auth.signIn.email({ email: values.get("email"), password: values.get("password") });
-      if (result.error) return message(result.error.message || "Confira seu e-mail e senha.", true);
+      const result = await auth.signIn.email({ email: values.get("email"), password: values.get("password"), callbackURL: `${location.origin}/conta/` });
+      if (result.error) return message(authError(result.error, "Não foi possível entrar. Confira seus dados e tente novamente."), true);
       try { await loadWorkspace(); message("Você entrou na sua conta."); } catch (error) { message(error.message, true); }
     });
 
     $("signup-form").addEventListener("submit", async (event) => {
-      event.preventDefault(); const values = new FormData(event.currentTarget);
+      event.preventDefault(); const form = event.currentTarget, values = new FormData(form);
       message("Criando conta…");
-      const result = await auth.signUp.email({ name: values.get("name"), email: values.get("email"), password: values.get("password") });
-      if (result.error) return message(result.error.message || "Não foi possível criar a conta.", true);
       try {
-        const legalResponse = await fetch("/api/legal/accept", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ accept: true }) });
-        if (!legalResponse.ok) throw new Error((await legalResponse.json().catch(() => ({}))).error || "A conta foi criada, mas não foi possível registrar o aceite dos documentos.");
-        const created = await auth.organization.create({ name: values.get("organization"), slug: slugify(values.get("organization")) });
-        if (created.error) throw new Error(created.error.message || "A conta foi criada, mas faltou criar a organização.");
-        await auth.organization.setActive({ organizationId: created.data.id });
-        sessionStorage.setItem("kit:active-organization", created.data.id);
-        await loadWorkspace(); message("Conta criada. Adicione pelo menos duas chaves de acesso para proteger a recuperação.");
-      } catch (error) { message(error.message, true); }
+        if (!challengeToken) throw new Error("Conclua a verificação de segurança.");
+        const result = await auth.signUp.email({ name: values.get("name"), email: values.get("email"), password: values.get("password"), callbackURL: `${location.origin}/conta/` }, { headers: { "X-Turnstile-Token": challengeToken } });
+        if (result.error) throw new Error(result.error.message || "Não foi possível criar a conta.");
+        window.kitMeasure?.('signup_complete');
+        $("signup-confirmation-email").textContent = values.get("email");
+        form.reset(); form.hidden = true; $("signup-confirmation").hidden = false;
+      } catch (error) { message(authError(error, "Não foi possível criar sua conta. Confira os dados e tente novamente."), true); }
+      finally { challengeToken = ""; $("signup-submit").disabled = true; if (challengeId !== undefined) window.turnstile.reset(challengeId); }
     });
 
     $("organization-form").addEventListener("submit", async (event) => {
-      event.preventDefault(); const name = new FormData(event.currentTarget).get("organization");
+      event.preventDefault(); const values = new FormData(event.currentTarget), name = values.get("organization");
+      const submit = event.currentTarget.querySelector('button[type="submit"]'); submit.disabled = true;
+      try {
+      if (!workspace.legalAccepted) {
+        if (!values.get("accept")) return message("Aceite os Termos e a Política de Privacidade.", true);
+        const accepted = await fetch("/api/legal/accept", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ accept: true }) });
+        if (!accepted.ok) return message("Não foi possível registrar o aceite.", true);
+      }
       const result = await auth.organization.create({ name, slug: slugify(name) });
       if (result.error) return message(result.error.message || "Não foi possível criar a organização.", true);
-      await loadWorkspace(); message("Organização criada.");
+      await loadWorkspace(); message("Espaço de trabalho criado. Seus dados agora podem ser sincronizados aqui.");
+      } catch (error) { message(error.message || "Não foi possível criar o espaço.", true); }
+      finally { submit.disabled = false; }
     });
     $("organization-select").addEventListener("change", (event) => chooseOrganization(event.currentTarget.value).catch((e) => message(e.message, true)));
     $("add-passkey").addEventListener("click", async () => { const result = await auth.passkey.addPasskey({ name: `Chave ${new Date().toLocaleDateString("pt-BR")}` }); message(result.error?.message || (result.data ? "Chave de acesso adicionada." : "Não foi possível adicionar a chave."), Boolean(result.error)); });
@@ -152,7 +420,7 @@
       try {
         const organization = workspace.organizations.find((item) => item.id === organizationId);
         if (!organization) throw new Error("A organização selecionada não está disponível na sua conta.");
-        const stores = Object.fromEntries(["companies", "followups", "goal-scenarios", "leads", "stale"].map((key) => [key, []]));
+        const stores = Object.fromEntries(["companies", "followups", "goal-scenarios", "leads", "stale", "tool-history"].map((key) => [key, []]));
         const encoder = new TextEncoder(); let cursor = null, initialized = false, pages = 0, downloadedBytes = 0;
         do {
           const params = new URLSearchParams({ organizationId }); if (cursor) params.set("cursor", cursor);
@@ -165,7 +433,17 @@
           cursor = page.nextCursor || null;
           if (++pages > 1000) throw new Error("A exportação ultrapassou o limite de páginas. Contate o suporte para receber os dados.");
         } while (cursor);
-        const exported = { format: "kitvolupai-workspace-export", version: 1, exportedAt: new Date().toISOString(), organization: { id: organization.id, name: organization.name }, initialized, stores };
+        const proposals = []; let offset = 0;
+        do {
+          const params = new URLSearchParams({ organizationId, offset: String(offset), export: "1" });
+          const response = await fetch(`/api/proposals?${params}`, { credentials: "same-origin", cache: "no-store" });
+          if (!response.ok) throw new Error("Não foi possível exportar as propostas.");
+          const page = await response.json(); proposals.push(...page.proposals);
+          downloadedBytes += encoder.encode(JSON.stringify(page.proposals)).length;
+          if (downloadedBytes > 50 * 1024 * 1024) throw new Error("A exportação excede 50 MB. Contate o suporte.");
+          offset = page.nextOffset;
+        } while (offset !== null);
+        const exported = { format: "kitvolupai-workspace-export", version: 1, exportedAt: new Date().toISOString(), organization: { id: organization.id, name: organization.name }, initialized, stores, proposals };
         const blob = new Blob([JSON.stringify(exported, null, 2)], { type: "application/json" });
         if (blob.size > 50 * 1024 * 1024) throw new Error("A exportação excede 50 MB. Remova dados antigos e tente novamente.");
         const link = document.createElement("a"), objectUrl = URL.createObjectURL(blob);
@@ -200,8 +478,8 @@
     });
     $("passkey-login").addEventListener("click", async () => { message("Aguardando a chave de acesso…"); const result = await auth.signIn.passkey(); if (result.error) return message(result.error.message || "A chave de acesso não foi reconhecida.", true); try { await loadWorkspace(); message("Você entrou com sua chave de acesso."); } catch (error) { message(error.message, true); } });
     $("account-logout").addEventListener("click", async () => { await auth.signOut(); sessionStorage.removeItem("kit:active-organization"); location.reload(); });
-    async function billingRequest(path) {
-      const payload = { organizationId: $("organization-select").value };
+    async function billingRequest(path, suppliedPayload) {
+      const payload = suppliedPayload || { organizationId: $("organization-select").value };
       if (path === "/api/billing/checkout" && !workspace.legalAccepted) {
         if (!$("billing-legal-checkbox").checked) throw new Error("Leia e aceite os Termos de Uso e a Política de Privacidade para continuar.");
         payload.acceptLegal = true;
@@ -211,9 +489,33 @@
       if (!response.ok) throw new Error(data.error || "Não foi possível concluir a operação de cobrança.");
       return data;
     }
-    $("billing-upgrade").addEventListener("click", async () => { try { const result = await billingRequest("/api/billing/checkout"); if (result.checkoutUrl) location.assign(result.checkoutUrl); } catch (error) { message(error.message, true); } });
-    $("billing-cancel").addEventListener("click", async () => { if (!confirm("O cancelamento da AbacatePay é imediato e interrompe o acesso ao plano Pro. Deseja continuar?")) return; try { await billingRequest("/api/billing/cancel"); message("Assinatura cancelada."); await loadWorkspace(); } catch (error) { message(error.message, true); } });
+    let closeTransparent;
+    $("billing-upgrade").addEventListener("click", async () => {
+      window.kitMeasure?.('checkout_start');
+      const button=$("billing-upgrade"); button.disabled=true;
+      try {
+        const organizationId=$("organization-select").value;
+        const response=await fetch('/api/billing/transparent/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({organizationId})});
+        const config=await response.json();
+        if(!response.ok) throw new Error(config.error || 'Não foi possível consultar o checkout.');
+        if(!config.enabled) throw new Error('O checkout transparente ainda não está disponível neste ambiente.');
+        if(!workspace.legalAccepted && !$('billing-legal-checkbox').checked) throw new Error('Leia e aceite os termos e a política de privacidade.');
+        const checkoutModule='/static/transparent-checkout.js';
+        const {mountTransparentCheckout}=await import(/* @vite-ignore */ checkoutModule);
+        closeTransparent?.(); const root=$('transparent-checkout'); root.hidden=false;
+        closeTransparent=await mountTransparentCheckout(root,config,async payload=>{
+          if($('organization-select').value!==organizationId) throw new Error('Organização alterada.');
+          const result=await billingRequest('/api/billing/transparent/submit',{organizationId,...payload,acceptLegal:!workspace.legalAccepted && $('billing-legal-checkbox').checked});
+          if(result.status==='approved') { window.kitMeasure?.('subscription_confirmed'); await loadWorkspace(); }
+          return result;
+        });
+      } catch(error) { message(error.message,true); }
+      finally { button.disabled=false; }
+    });
+    $("billing-cancel").addEventListener("click", async () => { if (!confirm("O cancelamento é imediato e interrompe o acesso ao plano Pro. Deseja continuar?")) return; try { const result = await billingRequest("/api/billing/cancel"); message(result.status === "cancellation_in_progress" ? "Cancelamento em processamento." : "Solicitação de cancelamento concluída."); await loadWorkspace(); } catch (error) { message(error.message, true); } });
     try { await loadWorkspace(); } catch { /* Signed-out state remains visible. */ }
   </script>
+  <script src="/static/plan-comparison.js?v=2" defer></script>
+  <link rel="stylesheet" href="/static/plan-comparison.css?v=1" />
 </body>
 </html>

@@ -1,0 +1,35 @@
+<details class="tool-card" id="tool-duns">
+  <summary><span><b>D-U-N-S da empresa</b><small>Prepare a consulta ou solicitação na Dun & Bradstreet</small></span></summary>
+  <div class="tool-content duns-tool">
+    <p class="tool-help">Organize os dados da pessoa jurídica para consultar ou solicitar o número no portal oficial da Dun & Bradstreet. O Kit não emite números nem confirma registros na base da D&B.</p>
+    <form id="duns-form">
+      <div class="tool-fields">
+        <label class="wide">CNPJ brasileiro · opcional<input id="duns-cnpj" maxlength="18" placeholder="00.000.000/0000-00" /></label>
+        <div class="wide"><button class="tool-button secondary" id="duns-lookup-cnpj" type="button">Preencher pelo CNPJ</button><p id="duns-lookup-status" role="status"></p></div>
+        <label class="wide">Razão social<input id="duns-name" required maxlength="160" placeholder="Nome registrado da empresa" /></label>
+        <label>País<select id="duns-country" required><option value="Brasil">Brasil</option><option value="Portugal">Portugal</option><option value="Estados Unidos">Estados Unidos</option><option value="Outro">Outro</option></select></label>
+        <label class="wide">Endereço da sede<input id="duns-address" required maxlength="240" placeholder="Rua, número, cidade e código postal" /></label>
+        <label>Telefone comercial<input id="duns-phone" type="tel" required maxlength="40" /></label>
+        <label>E-mail comercial<input id="duns-email" type="email" required maxlength="254" /></label>
+      </div>
+      <button class="tool-button" id="duns-prepare" type="button">Preparar dados</button>
+    </form>
+    <section id="duns-result" hidden aria-live="polite">
+      <h2>Dados para consulta</h2>
+      <pre id="duns-summary"></pre>
+      <div class="row-actions">
+        <button class="tool-button secondary" id="duns-copy" type="button">Copiar dados</button>
+        <a class="tool-button" href="https://www.dnb.com/en-us/smb/duns/duns-lookup.html" target="_blank" rel="noopener noreferrer">Consultar na D&B</a>
+      </div>
+      <p>Se a empresa não aparecer, solicite o número pelo canal oficial. A D&B verifica a identidade e a elegibilidade.</p>
+      <a href="https://www.dnb.com/en-us/smb/duns/get-a-duns.html" target="_blank" rel="noopener noreferrer">Solicitar número na D&B</a>
+      <p id="duns-status" role="status"></p>
+    </section>
+    <section class="duns-number-section" aria-labelledby="duns-number-title">
+      <h3 id="duns-number-title">Já tem um número D-U-N-S?</h3>
+      <p>Informe os nove dígitos recebidos da Dun &amp; Bradstreet. O Kit confere apenas o formato, não confirma o registro.</p>
+      <div class="tool-fields"><label>Número D-U-N-S<input id="duns-number" inputmode="numeric" maxlength="9" placeholder="Ex.: 123456789" /></label></div>
+      <p id="duns-number-status" role="status">A validação do formato aparece aqui.</p>
+    </section>
+  </div>
+</details>

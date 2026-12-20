@@ -1,0 +1,12 @@
+.tool-discovery {
+  max-width: 760px;
+  margin: 32px auto 0;
+  padding: 20px 0;
+  border-top: 1px solid #d9dfdc;
+  color: #26352e;
+}
+.tool-discovery h2 { font: 600 18px/1.35 system-ui,sans-serif; margin: 0 0 8px; }
+.tool-discovery p { font: 400 15px/1.6 system-ui,sans-serif; margin: 0 0 18px; }
+.tool-discovery nav { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-bottom: 16px; }
+.tool-discovery a { color: #17543b; font: 500 15px/1.5 system-ui,sans-serif; text-decoration: underline; text-underline-offset: 3px; }
+.tool-discovery a:focus-visible { outline: 2px solid #17543b; outline-offset: 4px; }

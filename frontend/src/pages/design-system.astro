@@ -1,0 +1,19 @@
+---
+import Introduction from "../sections/design-system-introduction/App.jsx";
+import Credits from "../sections/footer-credits/App.jsx";
+import "../sections/site-navigation/style.css";
+import "../sections/design-system-introduction/style.css";
+import "../sections/component-showcase/style.css";
+import "../sections/footer-credits/style.css";
+---
+<!doctype html>
+<html lang="en">
+  <head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><meta name="robots" content="noindex,nofollow"/><title>Design system reference</title></head>
+  <body>
+    <div class="site-navigation-root" id="reference-navigation"></div>
+    <div class="design-system-introduction-root"><Introduction /></div>
+    <div class="component-showcase-root" id="reference-showcase"></div>
+    <div class="footer-credits-root"><Credits /></div>
+    <script src="../scripts/design-reference.jsx"></script>
+  </body>
+</html>

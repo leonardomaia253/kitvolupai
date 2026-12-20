@@ -1,9 +1,11 @@
-import { createAuth } from "./auth.mjs";
-import { billingConfigured } from "./billing.mjs";
+import { createAuth, verifiedSession } from "./auth.mjs";
+import { billingConfigured, getBillingMode } from "./billing.mjs";
+import { findEntitlement } from './entitlements.mjs';
+import { AI_CYCLE_LIMIT } from './pricing-catalog.mjs';
 
 const encoder = new TextEncoder();
 const MODEL = "@cf/google/gemma-4-26b-a4b-it";
-const AI_MONTHLY_LIMIT = 100;
+const AI_MONTHLY_LIMIT = AI_CYCLE_LIMIT;
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -134,10 +136,11 @@ export async function aiFeature(request, env, url, feature) {
   }
   const content = validateInput(feature, input);
   if (!content) return fail("invalid_input", "Confira os campos e seus limites antes de tentar novamente.", 400);
-  if (!billingConfigured(env)) return fail("billing_unavailable", "O plano Pro ainda não está configurado.", 503);
+  const billingMode = await getBillingMode(env);
+  if (!billingConfigured(env, billingMode)) return fail("billing_unavailable", "O plano Pro ainda não está configurado.", 503);
 
   let current;
-  try { current = await createAuth(env).api.getSession({ headers: request.headers }); } catch { /* unsigned */ }
+  try { current = await verifiedSession(createAuth(env, request), env, request.headers); } catch { /* unsigned */ }
   if (!current?.user?.id) return fail("authentication_required", "Entre na sua conta para usar os recursos de IA.", 401);
 
   const member = await env.APP.prepare("SELECT o.id FROM organization o JOIN member m ON m.organizationId=o.id WHERE o.id=? AND m.userId=? LIMIT 1")
@@ -152,9 +155,8 @@ export async function aiFeature(request, env, url, feature) {
     if (Number(rate?.hits || 0) > 10) return fail("rate_limited", "Muitas solicitações. Aguarde um minuto e tente novamente.", 429);
   }
 
-  const subscription = await env.APP.prepare("SELECT id,current_period_start,period_end FROM abacate_subscription WHERE organization_id=? AND status='active' ORDER BY created_at DESC LIMIT 1")
-    .bind(member.id).first();
-  if (!subscription || !subscription.current_period_start || !subscription.period_end || Date.parse(subscription.period_end) <= Date.now()) {
+  const subscription = await findEntitlement(env, member.id, billingMode);
+  if (!subscription || !subscription.current_period_start || !subscription.access_until || Date.parse(subscription.access_until) <= Date.now() || Date.parse(subscription.current_period_start) > Date.now()) {
     return fail("subscription_required", "Este recurso exige o plano Pro ativo.", 402);
   }
   if (!env.AI || typeof env.AI.run !== "function") return fail("ai_unavailable", "O serviço de IA ainda não está disponível.", 503);
@@ -162,8 +164,9 @@ export async function aiFeature(request, env, url, feature) {
   const requestId = id("ai"), timestamp = new Date().toISOString(), idempotencyKey = id("use");
   let reservation;
   try {
-    reservation = await env.APP.prepare("INSERT INTO usage_ledger (id,organization_id,user_id,feature,units,idempotency_key,created_at) SELECT ?,?,?, 'ai',1,?,? WHERE (SELECT COUNT(*) FROM usage_ledger WHERE organization_id=? AND feature='ai' AND created_at>=?) < ?")
-      .bind(requestId, member.id, current.user.id, idempotencyKey, timestamp, member.id, subscription.current_period_start, AI_MONTHLY_LIMIT).run();
+    const devMode = subscription.dev_mode;
+    reservation = await env.APP.prepare("INSERT INTO usage_ledger (id,organization_id,user_id,feature,units,idempotency_key,created_at,dev_mode) SELECT ?,?,?, 'ai',1,?,?,? WHERE (SELECT COUNT(*) FROM usage_ledger WHERE organization_id=? AND feature='ai' AND dev_mode=? AND created_at>=?) < ?")
+      .bind(requestId, member.id, current.user.id, idempotencyKey, timestamp, devMode, member.id, devMode, subscription.current_period_start, AI_MONTHLY_LIMIT).run();
   } catch {
     return fail("quota_unavailable", "Não foi possível reservar o uso de IA. Tente novamente.", 503);
   }
@@ -182,8 +185,8 @@ export async function aiFeature(request, env, url, feature) {
     try { decoded = JSON.parse(text); } catch { throw new Error("invalid_model_output"); }
     const output = validateOutput(feature, decoded);
     if (!output) throw new Error("invalid_model_output");
-    const usage = await env.APP.prepare("SELECT COUNT(*) AS used FROM usage_ledger WHERE organization_id=? AND feature='ai' AND created_at>=?")
-      .bind(member.id, subscription.current_period_start).first();
+    const usage = await env.APP.prepare("SELECT COUNT(*) AS used FROM usage_ledger WHERE organization_id=? AND feature='ai' AND dev_mode=? AND created_at>=?")
+      .bind(member.id, subscription.dev_mode, subscription.current_period_start).first();
     return json({ result: output, used: Number(usage?.used || 0), limit: AI_MONTHLY_LIMIT, remaining: Math.max(0, AI_MONTHLY_LIMIT - Number(usage?.used || 0)) });
   } catch (error) {
     await env.APP.prepare("DELETE FROM usage_ledger WHERE id=? AND user_id=?").bind(requestId, current.user.id).run().catch(() => {});

@@ -1,0 +1,9 @@
+---
+import ToolCatalog from "../../components/ToolCatalog.astro";
+import catalog from "../../data/catalog.json";
+export function getStaticPaths() {
+  return catalog.map((tool) => ({ params: { slug: tool.slug }, props: { tool } }));
+}
+const { tool } = Astro.props;
+---
+<ToolCatalog selectedTool={tool} />

@@ -1,0 +1,31 @@
+---
+const { class: className = "" } = Astro.props;
+---
+<a class:list={["volup-brand", className]} href="/ferramentas/" aria-label="Volup AI — ferramentas">
+  <img src="/static/volup-logo-cropped.png?v=1" width="401" height="144" alt="" loading="eager" fetchpriority="high" decoding="async" />
+</a>
+<style is:global>
+  a.volup-brand {
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: flex-start;
+    flex: 0 0 auto;
+    width: 154px;
+    min-height: 44px;
+    padding: 0 !important;
+    border: 0 !important;
+    text-decoration: none;
+    letter-spacing: normal;
+  }
+  a.volup-brand img {
+    display: block;
+    width: 100%;
+    height: auto;
+    max-width: none;
+  }
+  a.volup-brand:focus-visible { outline: 2px solid #147b70; outline-offset: 3px; }
+  .home-page .site-nav { background: #fff; color: #10221c; }
+  .home-page .site-nav nav a, .home-page .site-nav .nav-action { color: #29443a; }
+  .home-page .site-nav nav a:hover, .home-page .site-nav .nav-action:hover { color: #126455; }
+  @media (max-width: 600px) { a.volup-brand { width: 132px; } }
+</style>

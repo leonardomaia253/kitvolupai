@@ -2,11 +2,11 @@
 
 ## Estado publicado
 
-- O Astro é entregue pelo Worker `kitvolupai` em `https://kitvolupai.volup-gerencia.workers.dev`.
+- O Astro é entregue pelo Worker `kitvolupai` no domínio `https://kit.volupai.com`. O endereço `workers.dev` permanece habilitado durante a transição.
 - O Worker usa os bancos D1 `kitvolupai-links` e `kitvolupai-app`. O segundo guarda usuários, sessões, organizações, passkeys, limites de autenticação e registros sincronizados.
-- O histórico `d1_migrations` está inicializado nos dois bancos de produção e registra todas as migrações existentes, incluindo as últimas correções de exclusão de conta; novas alterações podem seguir o fluxo padrão do Wrangler sem reaplicar o schema inicial.
-- Better Auth oferece cadastro, login por senha, passkeys e sessões seguras. Os cadastros não exigem confirmação de e-mail porque não há um remetente transacional configurado. Isso também significa que a recuperação por e-mail não está disponível.
-- Convites de organização exigem e-mail verificado para serem aceitos. Como ainda não há remetente, a entrada de novos membros por convite permanece desativada com segurança.
+- O workflow aplica as migrações pendentes dos bancos do aplicativo e de links antes do deploy do Worker.
+- Better Auth oferece cadastro, login por senha, passkeys e sessões seguras. A confirmação e recuperação por e-mail dependem do binding `EMAIL` e de `ACCOUNT_EMAIL_ENABLED`.
+- Convites de organização exigem e-mail verificado para serem aceitos.
 - Os limites de login usam operações atômicas em D1, sem contador local em memória.
 - A sincronização multi-organização está ativa para empresas, follow-ups, cenários de metas, leads e propostas paradas. O usuário escolhe explicitamente entre carregar o workspace ou mesclar seus dados locais. Leituras são paginadas para propagar todos os registros e marcadores de exclusão; o D1 limita cada coleção a 1.000 registros ativos por organização.
 - A conta permite exportar os dados da organização e excluí-la. O fluxo exige a senha e confirmação textual; transfere a propriedade em espaços compartilhados e preserva seus registros sem atribuição pessoal. Espaços individuais sem assinatura ativa são apagados somente depois que a exclusão da conta é confirmada pelo Better Auth. Uma assinatura ativa bloqueia a exclusão até ser cancelada.
@@ -30,19 +30,21 @@
 - `kitvolupai-app` guarda identidade e dados comerciais. A migração do app fica em `migrations-app/`; as migrações de links ficam em `migrations/`.
 - Cada registro sincronizado tem identificador e data de atualização. Exclusões usam tombstones; alterações concorrentes são mescladas por registro e não apagam o workspace inteiro.
 - O endpoint autenticado pagina por coleção e identificador; a sincronização e a exportação percorrem todas as páginas. Marcadores de exclusão não são descartados pelo limite de página.
-- A sincronização atual cobre apenas cinco coleções. Propostas, materiais, notas e outras ferramentas que ainda dependem do armazenamento do navegador precisam de migração de dados própria antes de serem tratadas como persistentes na conta.
+- A sincronização cobre seis coleções, incluindo resultados salvos em `tool-history`. Propostas optadas para salvamento usam a tabela `saved_proposal`, com acesso por organização, exclusão e exportação pela conta. Arquivos locais permanecem no dispositivo. A biblioteca compartilhada tem API própria.
+- O salvamento de propostas reserva a cota e grava o documento em uma transação D1. Uma chave por solicitação impede duplicação em reenvios e rejeita conteúdo divergente.
 - Arquivos e planilhas não são enviados automaticamente para D1 ou R2.
 
 ### Cobranças
 
-- A integração usa a API REST da AbacatePay. `ABACATEPAY_API_KEY` e `ABACATEPAY_WEBHOOK_SECRET` são secrets; `ABACATEPAY_PRO_PRODUCT_ID` é a variável do produto recorrente. O produto de produção do Kit Comercial Pro custa R$ 99,90 por mês.
-- O endpoint de webhook é `https://kitvolupai.volup-gerencia.workers.dev/api/webhooks/abacatepay`; registre nele os eventos de assinatura (`subscription.completed`, `subscription.trial_started`, `subscription.renewed`, `subscription.payment_failed`, `subscription.plan_changed`, `subscription.cancelled`) e use o mesmo segredo do Worker. O handler valida `X-Webhook-Secret`, HMAC-SHA256 do corpo bruto, modo teste/produção, limites de tamanho e idempotência. O script `pnpm run billing:webhook:register` registra o webhook com as variáveis locais `ABACATEPAY_API_KEY` e `ABACATEPAY_WEBHOOK_SECRET` sem imprimir esses valores.
-- Checkout hospedado usa cartão, uma URL HTTPS validada do domínio AbacatePay e identificadores opacos. O cancelamento está configurado para ser imediato; não há portal do cliente.
-- Uma tentativa de renovação recusada muda o plano para `past_due` e suspende as gerações Pro; uma renovação paga posterior restaura `active`. O cancelamento do provedor também revoga o acesso.
+- A integração usa a API REST da AbacatePay. Produção usa os secrets `ABACATEPAY_API_KEY` e `ABACATEPAY_WEBHOOK_SECRET`, além da variável `ABACATEPAY_PRO_PRODUCT_ID`. Sandbox usa os secrets separados `ABACATEPAY_API_KEY_SANDBOX` e `ABACATEPAY_WEBHOOK_SECRET_SANDBOX`, mais `ABACATEPAY_PRO_PRODUCT_ID_SANDBOX`. O produto de produção do Kit Comercial Pro custa R$ 99,90 por mês.
+- O administrador Volup autenticado pelo e-mail configurado em `PLATFORM_ADMIN_EMAIL` escolhe o modo global em `/admin/`. A gravação também exige o secret `PLATFORM_ADMIN_TOKEN`; contas de workspace não podem alterar esse modo. O modo inicial é produção. Assinaturas e cotas ficam identificadas pelo ambiente; assinaturas reais continuam concedendo acesso enquanto sandbox está selecionado, e eventos de webhook são roteados pelo campo `devMode`.
+- O endpoint de webhook é `https://kit.volupai.com/api/webhooks/abacatepay`; registre nele os eventos de assinatura (`subscription.completed`, `subscription.trial_started`, `subscription.renewed`, `subscription.payment_failed`, `subscription.plan_changed`, `subscription.cancelled`) com o segredo correspondente ao ambiente. O handler valida `X-Webhook-Secret`, HMAC-SHA256 do corpo bruto, modo, limites de tamanho e idempotência. O script `pnpm run billing:webhook:register` usa `ABACATEPAY_MODE=sandbox` junto às variáveis sandbox para registrar esse ambiente sem imprimir as credenciais.
+- Novas assinaturas usam o formulário transparente e tokenização da AbacatePay. O endpoint hospedado retorna 410. Assinaturas hospedadas existentes continuam disponíveis para conciliação e cancelamento. O checkout transparente de produção exige autorização operacional e habilitação explícita.
+- Uma renovação recusada muda o plano para `past_due`. O Pro permanece disponível por até 7 dias após o fim do período pago, sem renovar as cotas. O checkout solicita 3 tentativas no total, espaçadas por 2 dias, realizadas pela AbacatePay. Uma renovação paga restaura `active`. O cancelamento manual revoga o acesso, enquanto o cancelamento por esgotamento das tentativas preserva a carência restante.
 - O plano Pro inclui 100 gerações de IA por ciclo mensal, compartilhadas por organização. Cada chamada reserva um crédito em D1 antes da inferência e o devolve se o modelo falhar; o limite é aplicado em uma gravação atômica. O Worker confere assinatura ativa, validade do período, sessão, associação à organização e limite por IP antes de chamar o modelo.
 - O binding `AI` usa `@cf/google/gemma-4-26b-a4b-it` para resumir notas de reuniões e adaptar rascunhos de mensagens. O texto enviado é processado pelo Cloudflare Workers AI e não é persistido pelo Kit; a interface informa isso antes do uso. Os resultados são validados e continuam editáveis; a IA não envia mensagens nem cria tarefas sem confirmação.
 - O produto Pro e o webhook de produção foram cadastrados na AbacatePay. O Worker de produção publica as rotas de IA e só habilita o checkout quando a chave, o segredo de webhook e o identificador do produto estão presentes.
-- As páginas `/privacidade/` e `/termos/` documentam o controlador, categorias de dados, fornecedores, retenção, direitos e condições do plano. O contato indicado para suporte e privacidade é `contato@volupai.com`; o site e os links continuam no domínio genérico do Worker.
+- As páginas `/privacidade/` e `/termos/` documentam o controlador, os dados tratados e as condições do plano. O contato é `contato@volupai.com` e o domínio público é `kit.volupai.com`.
 - O D1 guarda o aceite versionado dos Termos e da Política. O cadastro exige confirmação no formulário; o Worker de cobrança confere o aceite atual e só cria checkout depois dele.
 
 ## Implantar em outra conta Cloudflare
@@ -62,8 +64,8 @@
 
 ## Pendências para lançamento SaaS completo
 
-- Configurar e validar um remetente de e-mail transacional para confirmação, recuperação de senha e convites. O domínio genérico de Worker não fornece esse remetente.
-- Validar o ciclo de cobrança AbacatePay com chave de desenvolvimento e checkout de teste, incluindo pagamento simulado, renovação, falha, cancelamento e direitos de acesso. O Worker de produção hoje está ligado à chave de produção.
+- Validar a entrega real do e-mail transacional de confirmação, recuperação de senha e convites. O binding Cloudflare está configurado para `contato@volupai.com`.
+- Validar o ciclo de cobrança AbacatePay com chave de desenvolvimento e checkout de teste, incluindo pagamento simulado, renovação, falha, cancelamento e direitos de acesso. Novos checkouts reais permanecem desabilitados por `BILLING_PRODUCTION_ENABLED=false`.
 - Verificar consumo e limites da conta Cloudflare Workers AI no volume real de uso antes de ampliar os 100 créditos mensais.
 - Migrar as demais ferramentas para armazenamento por organização, com exportação/importação explícita e auditoria.
 - Revisar os textos de privacidade e termos com assessoria jurídica e confirmar as regras tributárias, comerciais e de retenção aplicáveis à empresa.
