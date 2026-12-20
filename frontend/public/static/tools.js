@@ -1261,6 +1261,26 @@ const backupFields = {
   'goal-scenarios': ['id','name','period','start','end','goal','sold','pipeline','conversion','percent','remaining','weighted','coverage','forecast','daysLeft','createdAt'],
   'tool-history': ['id','type','title','data','createdAt','updatedAt'],
 };
+const backupLabels = { leads: 'Leads', companies: 'Empresas', followups: 'Ações de follow-up', stale: 'Oportunidades paradas', 'goal-scenarios': 'Cenários de meta', 'tool-history': 'Resultados salvos' };
+function confirmBackupImport(counts) {
+  const dialog = $('backup-preview');
+  if (!dialog?.showModal) return Promise.resolve(window.confirm(`Importar backup?\n${counts.added} novos registros serão adicionados e ${counts.replaced} atualizados.`));
+  const list = $('backup-preview-counts'); list.replaceChildren();
+  for (const key of backupKeys) {
+    const count = counts.byKey.get(key);
+    if (!count || (!count.added && !count.replaced)) continue;
+    const row = document.createElement('div'), label = document.createElement('dt'), added = document.createElement('dd'), updated = document.createElement('dd');
+    label.textContent = backupLabels[key]; added.textContent = `${count.added} novos`; updated.textContent = `${count.replaced} atualizados`;
+    row.append(label, added, updated); list.append(row);
+  }
+  $('backup-preview-sync').textContent = activeOrganizationForStorage()
+    ? 'Depois de aplicar, as alterações serão enviadas para a organização ativa e compartilhadas com a equipe.'
+    : 'A importação altera somente os dados deste navegador. Nada será enviado a uma equipe.';
+  return new Promise((resolve) => {
+    dialog.addEventListener('close', () => resolve(dialog.returnValue === 'confirm'), { once: true });
+    dialog.showModal();
+  });
+}
 function validBackupRecord(key, item) {
   if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
   const text = (value, max) => typeof value === 'string' && value.length <= max;
@@ -1288,7 +1308,7 @@ $('backup-file').addEventListener('change', async (event) => {
   if (backup?.format !== 'kitvolupai-backup' || ![1,2].includes(backup?.version) || !backup.data || !backupKeys.filter((key) => key !== 'tool-history' || backup.version === 2).every((key) => Array.isArray(backup.data[key]) && backup.data[key].length <= 1000)) return say('backup-status', 'Formato de backup incompatível ou dados incompletos.');
   backup.data['tool-history'] ||= [];
   for (const key of backupKeys) if (!backup.data[key].every((item) => validBackupRecord(key, item))) return say('backup-status', `O backup contém um registro inválido em “${key}”; nenhum dado foi alterado.`);
-  const plan = new Map(), pending = [];
+  const plan = new Map(), pending = [], byKey = new Map();
   let added=0, replaced=0;
   for(const key of backupKeys) {
     if(!backup.data[key].length) continue;
@@ -1297,19 +1317,21 @@ $('backup-file').addEventListener('change', async (event) => {
     try {
       if(JSON.parse(localStorage.getItem(localStoreKey(key)) ?? '[]').length!==merged.size) throw Error();
     } catch { return say('backup-status','Há registros locais inconsistentes. Importação cancelada.'); }
+    let keyAdded = 0, keyReplaced = 0;
     for(const item of backup.data[key]) {
       const id=storeRecordId(item);
       if(!id || seen.has(id)) return say('backup-status','Identificador ausente ou repetido no arquivo. Nada foi alterado.');
       seen.add(id);
-      if(merged.has(id)) replaced++; else added++;
+      if(merged.has(id)) { replaced++; keyReplaced++; } else { added++; keyAdded++; }
       merged.set(id,Object.fromEntries(backupFields[key].filter(field=>Object.hasOwn(item,field)).map(field=>[field,item[field]])));
     }
     if(merged.size>1000) return say('backup-status','A mescla ultrapassaria mil registros em uma lista. Nada foi alterado.');
     plan.set(key,[...merged.values()]);
+    byKey.set(key,{ added:keyAdded, replaced:keyReplaced });
   }
   if(!plan.size) return say('backup-status','A cópia está vazia.');
   if(window.kitSyncSuspended || (activeOrganizationForStorage() && !window.kitWorkspaceVerified)) return say('backup-status','Aguarde a confirmação da equipe antes de importar.');
-  if(!confirm(`Importar ${storageDescription()}?\nNovos registros: ${added}\nRegistros substituídos pelo arquivo: ${replaced}\nCom sincronização ativa, as alterações serão compartilhadas com a equipe.`)) return;
+  if(!await confirmBackupImport({ added, replaced, byKey })) return;
   const previous = Object.fromEntries(backupKeys.map((key) => [key, localStorage.getItem(localStoreKey(key))]));
   const previousTombstones = Object.fromEntries(backupKeys.map((key) => [key, localStorage.getItem(localTombstoneKey(key))]));
   try {

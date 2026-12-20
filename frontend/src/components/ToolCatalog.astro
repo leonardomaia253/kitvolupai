@@ -83,9 +83,18 @@ const structuredData = seo
       <section class="workspace-card" aria-labelledby="workspace-title">
         <div class="workspace-copy"><h2 id="workspace-title">Seus dados</h2><p id="workspace-description">Os registros ficam neste navegador. Conecte uma organização para sincronizá-los com sua equipe.</p></div>
         <div class="workspace-actions"><a class="workspace-account-link" href="/conta/">Conectar organização</a><div class="workspace-sync-actions"><button class="workspace-sync-button" id="workspace-load" hidden>Substituir dados locais pelos da equipe</button><button class="workspace-sync-button" id="workspace-send" hidden>Adicionar dados locais à equipe</button></div><span class="workspace-status" id="workspace-status" role="status" aria-live="polite"></span></div>
-        <details class="backup-panel"><summary>Backup local</summary><div class="backup-content"><p>A importação atualiza registros existentes. Com sincronização ativa, a equipe também recebe as alterações.</p><div class="backup-actions"><button class="backup-action" id="backup-export">Baixar backup</button><label class="backup-action backup-import">Importar backup<input id="backup-file" type="file" accept="application/json,.json"></label></div></div></details>
+        <details class="backup-panel"><summary>Backup local</summary><div class="backup-content"><p>Revise o que o arquivo vai adicionar e atualizar antes de aplicar. Com sincronização ativa, a equipe recebe as alterações.</p><div class="backup-actions"><button class="backup-action" id="backup-export">Baixar backup</button><label class="backup-action backup-import">Importar backup<input id="backup-file" type="file" accept="application/json,.json"></label></div></div></details>
       </section>
       <p class="backup-status" id="backup-status" role="status" aria-live="polite"></p>
+      <dialog class="backup-preview" id="backup-preview" aria-labelledby="backup-preview-title" aria-describedby="backup-preview-copy">
+        <form method="dialog" class="backup-preview-content">
+          <h2 id="backup-preview-title">Revise a importação</h2>
+          <p id="backup-preview-copy">Novos registros serão adicionados. Registros com o mesmo identificador serão atualizados pelos dados do arquivo; os outros registros locais permanecem.</p>
+          <dl id="backup-preview-counts" class="backup-preview-counts"></dl>
+          <p class="backup-preview-sync" id="backup-preview-sync"></p>
+          <div class="backup-preview-actions"><button class="backup-action" value="cancel" id="backup-cancel">Cancelar</button><button class="backup-action backup-confirm" value="confirm" id="backup-confirm">Aplicar importação</button></div>
+        </form>
+      </dialog>
     </footer></Fragment>}
     </main>{selectedTool ? <ToolRuntime slug={selectedTool.slug} /> : <script is:inline src="/static/catalog-filter.js?v=3" defer></script>}
     <style is:global>
@@ -93,5 +102,18 @@ const structuredData = seo
       .catalog-shortcuts :is(button,select){min-height:44px;max-width:100%;min-width:0;padding:8px 14px;border:1px solid #bac6c1;background:white;color:#203832;border-radius:8px;font:500 16px system-ui;cursor:pointer}
       .catalog-shortcuts button[aria-pressed=true]{background:#15483c;color:white}
       .catalog-shortcuts select{width:205px}
+      .backup-preview{width:min(520px,calc(100vw - 32px));max-width:none;max-height:calc(100dvh - 32px);padding:0;border:1px solid #c7d1c5;background:#fff;color:#203832}
+      .backup-preview::backdrop{background:rgb(13 28 21 / 55%)}
+      .backup-preview-content{padding:24px;overflow:auto}
+      .backup-preview h2{margin:0;font:600 22px/1.25 system-ui,sans-serif}
+      .backup-preview p{margin:10px 0;color:#52645a;font:400 14px/1.55 system-ui,sans-serif}
+      .backup-preview-counts{margin:20px 0;padding:0}
+      .backup-preview-counts>div{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:12px;align-items:center;padding:9px 0;border-bottom:1px solid #e0e6df;font:400 14px/1.4 system-ui,sans-serif}
+      .backup-preview-counts dt{font-weight:500}.backup-preview-counts dd{margin:0;color:#52645a;text-align:right;white-space:nowrap}
+      .backup-preview-sync{padding:12px;background:#f2f5f1}
+      .backup-preview-actions{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;margin-top:20px}
+      .backup-preview .backup-action{min-height:44px;font-size:14px}
+      .backup-preview .backup-confirm{background:#234b37;color:#fff}
+      @media(max-width:480px){.backup-preview-content{padding:20px}.backup-preview-counts>div{grid-template-columns:minmax(0,1fr) auto;gap:4px 12px}.backup-preview-counts dd:last-child{grid-column:2}}
     </style>
 </body></html>
