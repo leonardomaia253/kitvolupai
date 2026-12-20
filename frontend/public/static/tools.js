@@ -286,6 +286,9 @@ pricingPolicyPanel.querySelector('button').addEventListener('click', () => {
   if (window.kitSyncSuspended || (activeOrganizationForStorage() && !window.kitWorkspaceVerified)) {
     policyStatus.textContent = 'Aguarde a confirmação da equipe antes de salvar.'; return;
   }
+  if (activeOrganizationForStorage() && !String(window.kitWorkspaceRole || '').split(',').some(role=>['owner','admin'].includes(role.trim()))) {
+    policyStatus.textContent = 'Somente administradores podem alterar a política da equipe.'; return;
+  }
   const policy = { id:'default', limit, floor };
   if (!writeStore('pricing-policy', [policy])) { policyStatus.textContent = 'Não foi possível salvar a política.'; return; }
   loadedPolicy = policy;
@@ -293,6 +296,80 @@ pricingPolicyPanel.querySelector('button').addEventListener('click', () => {
 });
 loadPricingPolicy();
 window.addEventListener('kit:workspace-synced', loadPricingPolicy);
+const approvalPanel = document.createElement('details');
+approvalPanel.className='pricing-policy-panel';
+approvalPanel.innerHTML='<summary>Aprovações da equipe</summary><p>Solicite uma decisão para descontos acima da política salva. Outra pessoa com acesso de administrador deve revisar o pedido.</p><button type="button" class="tool-button secondary" id="pricing-request" hidden>Solicitar aprovação</button><p role="status" aria-live="polite"></p><button type="button" class="tool-button secondary" id="pricing-refresh">Atualizar pedidos</button><div id="pricing-requests"></div>';
+pricingPolicyPanel.after(approvalPanel);
+const approvalStatus=approvalPanel.querySelector('[role=status]');
+const approvalList=approvalPanel.querySelector('#pricing-requests');
+const approvalRequest=approvalPanel.querySelector('#pricing-request');
+const requestStatus=document.createElement('p'); requestStatus.setAttribute('role','status'); requestStatus.setAttribute('aria-live','polite');
+$('d-result').after(approvalRequest,requestStatus);
+async function approvalFetch(path,body) {
+  const org=activeOrganizationForStorage();
+  if (!org || !window.kitWorkspaceVerified || window.kitSyncSuspended) throw Error('Conecte e confirme um espaço em Minha conta.');
+  const response=await fetch('/api/pricing/approvals'+path+'?'+new URLSearchParams({organizationId:org}),{
+    method:body?'POST':'GET', credentials:'same-origin', cache:'no-store',
+    ...(body?{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})
+  });
+  const data=await response.json();
+  if(!response.ok) throw Error(data.error || 'Não foi possível consultar as aprovações.');
+  return data;
+}
+async function renderApprovals() {
+  approvalStatus.textContent='Consultando pedidos…';
+  try {
+    const data=await approvalFetch('');
+    approvalList.replaceChildren();
+    for(const row of data.requests) {
+      const item=document.createElement('section'); item.className='pricing-approval-row';
+      const title=document.createElement('strong'); title.textContent=row.context+' · '+(row.status==='pending'?'Aguardando decisão':row.status==='approved'?'Aprovado':'Recusado');
+      const detail=document.createElement('p'); detail.textContent=brl(row.referenceCents/100)+' · desconto '+(row.discountBps/100).toFixed(2)+'% · limite '+(row.limitBps/100).toFixed(2)+'% · '+new Date(row.createdAt).toLocaleString('pt-BR')+' · Solicitado por '+row.requesterName;
+      const reason=document.createElement('p'); reason.textContent='Motivo do pedido: '+row.reason;
+      item.append(title,detail,reason);
+      if(row.decisionReason) { const decision=document.createElement('p'); decision.textContent='Decisão: '+row.decisionReason+' · '+row.reviewerName+' · '+new Date(row.decidedAt).toLocaleString('pt-BR'); item.append(decision); }
+      if(data.canReview && row.status==='pending' && row.requesterId!==data.userId) {
+        const label=document.createElement('label'), note=document.createElement('textarea'), actions=document.createElement('div');
+        label.textContent='Motivo da decisão'; note.maxLength=500; label.append(note); actions.className='row-actions';
+        for(const [decision,text] of [['approved','Aprovar'],['rejected','Recusar']]) {
+          const button=document.createElement('button'); button.type='button'; button.className='tool-button secondary'; button.textContent=text;
+          button.addEventListener('click',async()=>{
+            if(!note.value.trim()) { approvalStatus.textContent='Informe o motivo da decisão.'; note.focus(); return; }
+            button.disabled=true;
+            try { await approvalFetch('/'+row.id+'/decision',{decision,reason:note.value.trim()}); await renderApprovals(); }
+            catch(error) { approvalStatus.textContent=error.message; button.disabled=false; }
+          }); actions.append(button);
+        }
+        item.append(label,actions);
+      }
+      approvalList.append(item);
+    }
+    approvalStatus.textContent=data.requests.length?'Pedidos atualizados.':'Nenhum pedido disponível neste espaço.';
+  } catch(error) { approvalStatus.textContent=error.message; }
+}
+approvalPanel.addEventListener('toggle',()=>{if(approvalPanel.open) void renderApprovals();});
+approvalPanel.querySelector('#pricing-refresh').addEventListener('click',()=>void renderApprovals());
+const approvalKeys=new Map();
+approvalRequest.addEventListener('click',async()=>{
+  if(!lastDiscountRecord?.approvalRequired) return;
+  const {context,referencePrice,discountPercent,reason}=lastDiscountRecord;
+  if(context==='Oportunidade não identificada' || !reason) { requestStatus.textContent='Informe a oportunidade e o motivo comercial no cálculo.'; return; }
+  const payload={context,referenceCents:Math.round(referencePrice*100),discountBps:Math.round(discountPercent*100),reason};
+  const fingerprint=JSON.stringify([activeOrganizationForStorage(),payload]);
+  approvalRequest.disabled=true; requestStatus.textContent='Enviando pedido…';
+  try {
+    const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(fingerprint));
+    const storageKey='kit:approval:'+Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
+    let key=approvalKeys.get(storageKey);
+    try { key ||= sessionStorage.getItem(storageKey); } catch {}
+    if(!key) key=crypto.randomUUID();
+    approvalKeys.set(storageKey,key);
+    try { sessionStorage.setItem(storageKey,key); } catch {}
+    const result=await approvalFetch('',{...payload,requestKey:key});
+    requestStatus.textContent='Pedido registrado. Estado: '+(result.status==='pending'?'aguardando decisão':result.status==='approved'?'aprovado':'recusado')+'.';
+  } catch(error) { requestStatus.textContent=error.message; }
+  finally { approvalRequest.disabled=false; }
+});
 function discountMetric(label, value, detail, state = '') {
   const card = document.createElement('section'); card.className = `discount-metric${state ? ` ${state}` : ''}`;
   const title = document.createElement('span'); title.className = 'discount-metric-label'; title.textContent = label;
@@ -351,11 +428,16 @@ $('d-calc').addEventListener('click', () => {
     `Motivo comercial: ${reason || 'não informado'}`,
   ].join('\n');
   lastDiscountRecord = { context, referencePrice: price, discountPercent: rate, finalPrice, savings, approvalRequired: needsApproval, grossMarginPercent: margin, minimumMarginPercent: floor, reason };
+  approvalRequest.hidden = !needsApproval;
+  approvalStatus.textContent = needsApproval ? 'Salve a política da equipe e informe oportunidade e motivo para solicitar uma decisão.' : '';
   $('d-copy-approval').hidden = false;
   $('d-copy-approval').textContent = 'Copiar resumo da condição';
   discountHistoryAction.markReady();
 });
 const discountHistoryAction = addHistoryAction('d-result', 'pricing', 'Condição comercial', () => lastDiscountRecord);
+for(const id of ['d-price','d-rate','d-limit','d-cost','d-margin-floor','d-context','d-reason']) {
+  $(id).addEventListener('input',()=>{ lastDiscountRecord=null; discountApproval=''; approvalRequest.hidden=true; requestStatus.textContent=''; });
+}
 $('d-copy-approval').addEventListener('click', async () => {
   if (!discountApproval) return;
   try { await navigator.clipboard.writeText(discountApproval); $('d-copy-approval').textContent = 'Resumo copiado'; }

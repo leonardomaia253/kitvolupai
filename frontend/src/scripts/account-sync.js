@@ -308,6 +308,7 @@ if (status && loadButton && sendButton) {
       }
       sessionStorage.setItem("kit:active-organization", organizationId);
       const activeOrganization = workspace.organizations.find((org) => org.id === organizationId);
+      window.kitWorkspaceRole = activeOrganization?.role || '';
       if (description) description.textContent = `Organização conectada${activeOrganization?.name ? `: ${activeOrganization.name}` : ""}. Confira o estado da sincronização.`;
       if (accountLink) accountLink.textContent = "Gerenciar organização";
       membershipVerified = true;

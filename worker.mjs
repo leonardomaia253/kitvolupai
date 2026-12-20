@@ -21,6 +21,7 @@ import { cleanDurableRateLimits } from "./durable-rate-cleanup.mjs";
 import { saveProposal, savedProposalApi } from "./saved-proposals.mjs";
 
 import { validWorkspaceTimestamp, validPricingPolicy, validLeadPolicy, upsertWorkspaceChange, upsertWorkspaceDeletion } from './workspace-records.mjs';
+import { pricingApprovals } from './pricing-approvals.mjs';
 import { funnelMetricsApi } from './funnel-metrics.mjs';
 
 const encoder = new TextEncoder();
@@ -259,6 +260,9 @@ async function workspaceApi(request, env, url) {
   }
 
   const entries = Object.entries(payload.stores);
+  if (entries.some(([key, value]) => key === 'pricing-policy' && (value?.changes?.length || value?.deletedIds?.length)) &&
+      !String(member.role || '').split(',').some(role => ['owner','admin'].includes(role.trim())))
+    return noStoreJson({error:'Somente administradores podem alterar a política de preços.'},403);
   if (!entries.length || entries.some(([collection, records]) => !workspaceCollections.has(collection) || !records || Array.isArray(records) || typeof records !== "object" || !Array.isArray(records.changes) || records.changes.length > 1000 || !Array.isArray(records.deletedIds) || records.deletedIds.length > 1000)) return error("Confira as coleções e o limite de mil alterações por ferramenta.", 400);
   const now = new Date().toISOString();
   const statements = [];
@@ -733,6 +737,15 @@ export default {
       if (url.pathname === "/api/tools/usage") return await toolUsage(request, env, url);
       if (url.pathname === "/api/play/audit") return await playAudit(request, env, url);
       if (url.pathname === "/api/seo/pagespeed") return await pagespeedApi(request, env, url);
+      if (url.pathname === "/api/pricing/approvals" || /^\/api\/pricing\/approvals\/[0-9a-f-]+\/decision$/i.test(url.pathname)) {
+        if (!env.APP || !env.AUTH_SECRET) return error("Contas indisponíveis.",503);
+        if (request.method !== "GET" && !safeSameOrigin(request,url)) return error("Origem inválida.",403);
+        const current=await currentSession(createAuth(env),request,env);
+        if (!current?.user?.id) return noStoreJson({error:"Entre na sua conta."},401);
+        const member=await organizationMembership(env,url.searchParams.get("organizationId"),current.user.id);
+        if (!member) return noStoreJson({error:"Organização inválida."},403);
+        return await pricingApprovals(request,env,url,member,current.user.id);
+      }
       if (url.pathname === "/api/workspace" || url.pathname === "/api/workspace/data") {
         return await workspaceApi(request, env, url);
       }
