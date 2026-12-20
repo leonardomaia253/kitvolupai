@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
-import { pricingApprovals } from './pricing-approvals.mjs';
+import { pricingApprovals, verifyProposalPricing } from './pricing-approvals.mjs';
 
 test('pricing approvals enforce policy, tenancy, separation of duties and replay',async()=>{
   const sql=new DatabaseSync(':memory:');
@@ -38,5 +38,18 @@ test('pricing approvals enforce policy, tenancy, separation of duties and replay
     const list=await call({method:'GET',user:'other',role:'admin'});
     assert.equal(list.data.requests.length,1); assert.equal(list.data.requests[0].status,'approved');
     assert.equal((await call({method:'GET',user:'other',role:'member'})).data.requests.length,0);
+    const proposal={client:'Acme',subtotal:1000,discount:15,currency:'BRL'};
+    await verifyProposalPricing({APP},'org','requester',proposal,created.data.id);
+    assert.equal(proposal.pricingApprovalId,created.data.id);
+    for (const [org,user,changes,id] of [
+      ['org','requester',{},''], ['org','other',{},created.data.id],
+      ['org','requester',{client:'Outro'},created.data.id],
+      ['org','requester',{subtotal:1001},created.data.id],
+      ['org','requester',{discount:16},created.data.id],
+      ['org','requester',{currency:'USD'},created.data.id],
+    ]) await assert.rejects(()=>verifyProposalPricing({APP},org,user,{...proposal,...changes},id),{status:409});
+    await verifyProposalPricing({APP},'org','requester',{...proposal,discount:10},'');
+    sql.prepare("UPDATE commercial_record SET payload=? WHERE organization_id='org'").run(JSON.stringify({id:'default',limit:5,floor:null}));
+    await assert.rejects(()=>verifyProposalPricing({APP},'org','requester',{...proposal,discount:10},''),{status:409});
   } finally { sql.close(); }
 });

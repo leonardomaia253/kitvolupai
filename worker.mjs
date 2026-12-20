@@ -21,7 +21,7 @@ import { cleanDurableRateLimits } from "./durable-rate-cleanup.mjs";
 import { saveProposal, savedProposalApi } from "./saved-proposals.mjs";
 
 import { validWorkspaceTimestamp, validPricingPolicy, validLeadPolicy, upsertWorkspaceChange, upsertWorkspaceDeletion } from './workspace-records.mjs';
-import { pricingApprovals } from './pricing-approvals.mjs';
+import { pricingApprovals, verifyProposalPricing } from './pricing-approvals.mjs';
 import { funnelMetricsApi } from './funnel-metrics.mjs';
 
 const encoder = new TextEncoder();
@@ -623,6 +623,7 @@ function proposalData(form) {
   proposal.subtotal = Math.round((subtotal + Number.EPSILON) * 100) / 100;
   const percent = (value, name) => { const parsed = Number(String(value || "0").replace(",", ".")); if (!Number.isFinite(parsed) || parsed < 0 || parsed > 100) throw new Error(`Informe um percentual de ${name} entre 0 e 100.`); return parsed; };
   proposal.discount = percent(get("discount"), "desconto"); proposal.tax = percent(get("tax"), "imposto");
+  if (Math.abs(proposal.discount * 100 - Math.round(proposal.discount * 100)) > 1e-8) throw new Error("Informe o desconto com até duas casas decimais.");
   proposal.grandTotal = Math.round((proposal.subtotal * (1 - proposal.discount / 100) * (1 + proposal.tax / 100) + Number.EPSILON) * 100) / 100;
   return proposal;
 }
@@ -637,7 +638,7 @@ function restoreProposalForm(html, form) {
   if (!form?.getAll) return html;
   const first = key => String(form.get(key) ?? "");
   const attr = value => enc(value);
-  const inputs = ["seller", "client", "seller_email", "client_email", "title", "discount", "tax", "valid_until"];
+  const inputs = ["seller", "client", "seller_email", "client_email", "title", "discount", "tax", "valid_until", "pricing_organization_id", "pricing_approval_id"];
   for (const name of inputs) {
     const pattern = new RegExp(`(<input\\b(?=[^>]*\\bname="${name}")[^>]*)(>)`);
     html = html.replace(pattern, (_, start, end) => `${start.replace(/\svalue="[^"]*"/, "")} value="${attr(first(name))}"${end}`);
@@ -788,6 +789,15 @@ export default {
           }
           else form = new URLSearchParams(raw);
           const p = proposalData(form);
+          const saving = form.get("save_proposal") === "yes";
+          const savedOrg = saving ? String(form.get("save_organization_id") || "") : "";
+          const pricingOrg = String(form.get("pricing_organization_id") || savedOrg);
+          if (saving && (!savedOrg || savedOrg !== pricingOrg)) throw Object.assign(new Error("Selecione a mesma organização para preços e histórico."), {status: 422});
+          if (pricingOrg) {
+            const access = await proposalAccess(request, env, pricingOrg);
+            if (access instanceof Response) throw Object.assign(new Error("Entre na conta e selecione uma organização válida para aplicar a política de preços."), {status: access.status});
+            await verifyProposalPricing(env, pricingOrg, access.userId, p, String(form.get("pricing_approval_id") || ""));
+          }
           if (form.get("save_proposal") === "yes") {
             const organizationId = String(form.get("save_organization_id") || "");
             const access = await proposalAccess(request, env, organizationId);
@@ -801,7 +811,7 @@ export default {
           quotaHeaders.delete("Content-Length");
           const quotaRequest = new Request(new URL("/api/tools/usage", url), {
             method: "POST", headers: quotaHeaders,
-            body: JSON.stringify({ tool: "proposal", ...(form.get("organization_id") ? { organizationId: String(form.get("organization_id")) } : {}) }),
+            body: JSON.stringify({ tool: "proposal", ...(pricingOrg ? { organizationId: pricingOrg } : {}) }),
           });
           const quota = await toolUsage(quotaRequest, env, new URL(quotaRequest.url));
           if (!quota.ok) {

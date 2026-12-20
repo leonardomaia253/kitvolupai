@@ -20,7 +20,7 @@ import VolupBrand from "../components/VolupBrand.astro";
   <link rel="stylesheet" href="/static/volup-brand.css?v=6">
   <link rel="stylesheet" href="/static/ux-fixes.css?v=4">
   <link rel="stylesheet" href="/static/product-ui.css?v=1">
-  <link rel="stylesheet" href="/static/proposal-history.css?v=3">
+  <link rel="stylesheet" href="/static/proposal-history.css?v=4">
 </head>
 <body>
   <header class="topbar"><VolupBrand /></header>
@@ -28,6 +28,8 @@ import VolupBrand from "../components/VolupBrand.astro";
     <header class="proposal-title"><h1>Criar proposta comercial</h1><p>Informe as partes, os itens e as condições para gerar um documento pronto para compartilhar.</p></header>
     <section class="form-card">
       <form action="/proposta" method="post" id="proposal-form">
+        <input type="hidden" name="pricing_organization_id" id="pricing-organization-value">
+        <input type="hidden" name="pricing_approval_id" id="pricing-approval-value">
         <ol class="proposal-progress" aria-label="Etapas para criar a proposta"><li data-proposal-progress="0" aria-current="step"><span>1</span><small>Partes</small></li><li data-proposal-progress="1"><span>2</span><small>Escopo</small></li><li data-proposal-progress="2"><span>3</span><small>Condições</small></li><li data-proposal-progress="3"><span>4</span><small>Revisão</small></li></ol>
         <p class="required-note">Campos marcados com * são obrigatórios. Você revisará o documento antes de compartilhar.</p>
         <fieldset class="proposal-step" data-proposal-step="0"><legend>Quem participa da proposta</legend><div class="section-title"><h2>Partes da proposta</h2><p>Identifique quem apresenta a proposta e quem vai recebê-la.</p></div><div class="fields two-col"><label>Empresa proponente *<input name="seller" required maxlength="120" placeholder="Ex.: sua empresa"></label><label>Nome do cliente *<input name="client" required maxlength="120" placeholder="Ex.: empresa cliente"></label><label>Seu e-mail · opcional<input type="email" name="seller_email" maxlength="160" placeholder="voce@empresa.com"></label><label>E-mail do cliente · opcional<input type="email" name="client_email" maxlength="160" placeholder="cliente@empresa.com"></label></div><div class="proposal-step-actions"><span></span><button class="submit-button" type="button" data-proposal-next>Continuar para o escopo</button></div></fieldset>
@@ -46,6 +48,6 @@ import VolupBrand from "../components/VolupBrand.astro";
     </section>
   </main>
   <footer class="footer"><span>Ferramentas comerciais open source da Volup AI.</span><a href="/privacidade/">Privacidade</a><a href="/termos/">Termos</a><a href="mailto:contato@volupai.com">Suporte</a></footer>
-  <script src="/static/proposal-flow.js?v=1" defer></script><script src="/static/proposal-form.js?v=4" defer></script><script src="/static/tool-quotas.js?v=7" defer></script>
+  <script src="/static/proposal-flow.js?v=1" defer></script><script src="/static/proposal-form.js?v=5" defer></script><script src="/static/tool-quotas.js?v=7" defer></script>
 </body>
 </html>

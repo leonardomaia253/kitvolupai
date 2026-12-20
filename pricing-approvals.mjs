@@ -5,6 +5,20 @@ const reply = (body,status=200) => Response.json(body,{status,headers:{'Cache-Co
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const reviewer = role => String(role || '').split(',').some(r=>['owner','admin'].includes(r.trim()));
 
+// Verify the current policy at issuance time, using server-calculated totals.
+export async function verifyProposalPricing(env, org, userId, proposal, approvalId) {
+  const row=await env.APP.prepare("SELECT payload FROM commercial_record WHERE organization_id=? AND collection='pricing-policy' AND record_id='default' AND deleted=0").bind(org).first();
+  let policy; try { policy=JSON.parse(row?.payload || 'null'); } catch {}
+  if (!row) return;
+  if (!validPricingPolicy('default',policy)) throw Object.assign(new Error('A política de preços da equipe precisa ser revisada.'),{status:409});
+  if (Math.round(proposal.discount*100)<=Math.round(policy.limit*100)) return;
+  if (proposal.currency!=='BRL' || !uuid.test(approvalId || '')) throw Object.assign(new Error('Selecione uma aprovação de desconto válida para esta proposta em reais.'),{status:409});
+  const approval=await env.APP.prepare("SELECT id FROM pricing_approval WHERE organization_id=? AND id=? AND requester_id=? AND status='approved' AND reference_cents=? AND discount_bps=? AND context=?")
+    .bind(org,approvalId,userId,Math.round(proposal.subtotal*100),Math.round(proposal.discount*100),proposal.client).first();
+  if (!approval) throw Object.assign(new Error('A aprovação deve corresponder ao cliente, subtotal e desconto desta proposta.'),{status:409});
+  proposal.pricingApprovalId=approval.id;
+}
+
 // Caller supplies a verified organization membership and user identity.
 export async function pricingApprovals(request, env, url, member, userId) {
   const db=env.APP, org=member.id, canReview=reviewer(member.role);
