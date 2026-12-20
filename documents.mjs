@@ -2,9 +2,9 @@ import { findEntitlement } from './entitlements.mjs';
 import { createAuth, verifiedSession } from "./auth.mjs";
 import { getBillingMode } from "./billing.mjs";
 import { readBoundedText } from "./request-body.mjs";
+import { DOCUMENT_LIMITS } from './pricing-catalog.mjs';
 
-const FREE_MONTHLY_UNITS = 30;
-const PRO_PERIOD_UNITS = 1000;
+const [FREE_MONTHLY_UNITS, PRO_PERIOD_UNITS] = DOCUMENT_LIMITS;
 
 function reply(data, status = 200) {
   return new Response(JSON.stringify(data), {

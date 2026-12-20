@@ -1,10 +1,11 @@
 import { createAuth, verifiedSession } from "./auth.mjs";
 import { billingConfigured, getBillingMode } from "./billing.mjs";
 import { findEntitlement } from './entitlements.mjs';
+import { AI_CYCLE_LIMIT } from './pricing-catalog.mjs';
 
 const encoder = new TextEncoder();
 const MODEL = "@cf/google/gemma-4-26b-a4b-it";
-const AI_MONTHLY_LIMIT = 100;
+const AI_MONTHLY_LIMIT = AI_CYCLE_LIMIT;
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {

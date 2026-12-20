@@ -1,21 +1,46 @@
-(() => {
+void (async () => {
   const policy = {
-    'tool-discount': { tool: 'pricing', free: 100, pro: 1000, actions: ['d-calc'] },
-    'tool-cnpj': { tool: 'cnpj', free: 20, pro: 200, actions: ['cnpj-search'] },
-    'tool-lead': { tool: 'leads', free: 50, pro: 500, actions: ['l-score'] },
-    'tool-csv': { tool: 'csv', free: 10, pro: 100, changes: ['csv-file'] },
-    'tool-followup': { tool: 'followups', free: 50, pro: 500, actions: ['f-add'] },
-    'tool-meeting': { tool: 'meetings', free: 20, pro: 200, actions: ['m-summarize'] },
-    'tool-messages': { tool: 'messages', free: 20, pro: 200, actions: ['msg-generate'] },
-    'tool-goals': { tool: 'goals', free: 20, pro: 200, actions: ['g-calc'] },
-    'tool-search': { tool: 'materials', free: 20, pro: 200, actions: ['materials-search', 'materials-search-shared', 'materials-share'] },
-    'tool-short': { tool: 'links', free: 20, pro: 500, actions: ['short-create'] },
-    'tool-commission': { tool: 'commission', free: 50, pro: 500, actions: ['c-calc'] },
-    'tool-calendar': { tool: 'calendar', free: 5, pro: 100, actions: ['cal-create', 'cal-check-availability', 'cal-create-connected'] },
-    'tool-crm': { tool: 'crm', free: 20, pro: 200, actions: ['crm-load-provider', 'crm-ask'], changes: ['crm-file'] },
-    'tool-duns': { tool: 'duns', free: 20, pro: 200, actions: ['duns-prepare', 'duns-lookup-cnpj'] },
+    'tool-discount': { tool: 'pricing', actions: ['d-calc'] },
+    'tool-cnpj': { tool: 'cnpj', actions: ['cnpj-search'] },
+    'tool-lead': { tool: 'leads', actions: ['l-score'] },
+    'tool-csv': { tool: 'csv', changes: ['csv-file'] },
+    'tool-followup': { tool: 'followups', actions: ['f-add'] },
+    'tool-meeting': { tool: 'meetings', actions: ['m-summarize'] },
+    'tool-messages': { tool: 'messages', actions: ['msg-generate'] },
+    'tool-goals': { tool: 'goals', actions: ['g-calc'] },
+    'tool-search': { tool: 'materials', actions: ['materials-search', 'materials-search-shared', 'materials-share'] },
+    'tool-short': { tool: 'links', actions: ['short-create'] },
+    'tool-commission': { tool: 'commission', actions: ['c-calc'] },
+    'tool-calendar': { tool: 'calendar', actions: ['cal-create', 'cal-check-availability', 'cal-create-connected'] },
+    'tool-crm': { tool: 'crm', actions: ['crm-load-provider', 'crm-ask'], changes: ['crm-file'] },
+    'tool-duns': { tool: 'duns', actions: ['duns-prepare', 'duns-lookup-cnpj'] },
   };
-  const proposalPolicy = { tool: 'proposal', free: 10, pro: 100 };
+  const proposalPolicy = { tool: 'proposal' };
+  // Keep the interface aligned with the server's current limits.
+  const guardedIds = new Set(Object.values(policy).flatMap(item => [...(item.actions || []), ...(item.changes || [])]));
+  const guard = event => {
+    const target = event.target instanceof Element ? event.target.closest('[id]') : null;
+    if (target && guardedIds.has(target.id)) { event.preventDefault(); event.stopImmediatePropagation(); }
+  };
+  document.addEventListener('click', guard, true);
+  document.addEventListener('change', guard, true);
+  try {
+    const response = await fetch('/api/pricing/catalog', {cache:'no-store'});
+    if (!response.ok) throw new Error();
+    const catalog = await response.json();
+    for (const item of [...Object.values(policy), proposalPolicy]) {
+      const limit = catalog.tools[item.tool];
+      if (!Number.isInteger(limit?.free) || !Number.isInteger(limit?.pro)) throw new Error();
+      Object.assign(item, limit);
+    }
+  } catch {
+    const notice = document.createElement('p'); notice.setAttribute('role','alert');
+    notice.textContent = 'Não foi possível carregar as cotas. Recarregue a página para usar as ferramentas.';
+    document.querySelector('main')?.prepend(notice);
+    return;
+  }
+  document.removeEventListener('click', guard, true);
+  document.removeEventListener('change', guard, true);
   const pending = new Map();
   const activeOrg = () => { try { return sessionStorage.getItem('kit:active-organization') || ''; } catch { return ''; } };
   const monthLabel = 'por mês';

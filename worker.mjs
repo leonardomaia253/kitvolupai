@@ -23,6 +23,8 @@ import { saveProposal, savedProposalApi } from "./saved-proposals.mjs";
 import { validWorkspaceTimestamp, validPricingPolicy, validLeadPolicy, upsertWorkspaceChange, upsertWorkspaceDeletion } from './workspace-records.mjs';
 import { pricingApprovals, verifyProposalPricing } from './pricing-approvals.mjs';
 import { funnelMetricsApi } from './funnel-metrics.mjs';
+import { TOOL_LIMITS, SEO_LIMITS, publicPricing } from './pricing-catalog.mjs';
+import { organizationPlanUsage } from './pricing-usage.mjs';
 
 const encoder = new TextEncoder();
 const memory = new Map();
@@ -298,12 +300,7 @@ async function workspaceApi(request, env, url) {
   return noStoreJson({ ok: true, updatedAt: now });
 }
 
-const toolQuotas = {
-  pricing: [100, 1000], cnpj: [20, 200], leads: [50, 500], csv: [10, 100],
-  followups: [50, 500], meetings: [20, 200], messages: [20, 200], goals: [20, 200],
-  materials: [20, 200], links: [20, 500], commission: [50, 500],
-  calendar: [5, 100], crm: [20, 200], duns: [20, 200], proposal: [10, 100], play: [3, 30],
-};
+const toolQuotas = TOOL_LIMITS;
 
 async function playAudit(request, env, url) {
   if (request.method !== 'POST' || !safeSameOrigin(request, url) || request.headers.get('Content-Type') !== 'application/json')
@@ -439,7 +436,7 @@ async function pagespeedApi(request, env, url) {
   } catch { /* Billing/session lookup failure must retain the free quota. */ }
   const ipDigest = new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(clientKey(request))));
   const ipKey = [...ipDigest.slice(0, 16)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-  const hourlyLimit = paid ? 10 : 3, dailyLimit = paid ? 30 : 10;
+  const {hour:hourlyLimit, day:dailyLimit} = SEO_LIMITS[paid ? 'pro' : 'free'];
   let reservation;
   try {
     if (!await allowDurable(env, request, "pagespeed-ip-hour", 60, 3600000) || !await allowDurable(env, request, "pagespeed-ip-day", 300, 86400000)) {
@@ -736,6 +733,15 @@ export default {
       if (url.pathname === "/api/ai/message-draft") return await aiFeature(request, env, url, "message-draft");
       if (url.pathname === "/api/documents/usage") return await documentUsage(request, env, url);
       if (url.pathname === "/api/tools/usage") return await toolUsage(request, env, url);
+      if (url.pathname === '/api/pricing/catalog' && request.method === 'GET') return noStoreJson(publicPricing());
+      if (url.pathname === '/api/pricing/usage' && request.method === 'GET') {
+        if (!env.APP || !env.AUTH_SECRET) return noStoreJson({error:'Contas indisponíveis.'},503);
+        const current=await currentSession(createAuth(env,request),request,env);
+        if (!current?.user?.id) return noStoreJson({error:'Entre na sua conta.'},401);
+        const org=url.searchParams.get('organizationId');
+        if (!org || org.length>128 || !await organizationMembership(env,org,current.user.id)) return noStoreJson({error:'Organização inválida.'},403);
+        return noStoreJson(await organizationPlanUsage(env,org));
+      }
       if (url.pathname === "/api/play/audit") return await playAudit(request, env, url);
       if (url.pathname === "/api/seo/pagespeed") return await pagespeedApi(request, env, url);
       if (url.pathname === "/api/pricing/approvals" || /^\/api\/pricing\/approvals\/[0-9a-f-]+\/decision$/i.test(url.pathname)) {

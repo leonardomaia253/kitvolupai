@@ -1,5 +1,6 @@
 import { findEntitlement } from './entitlements.mjs';
 import { getBillingMode } from './billing.mjs';
+import { TOOL_LIMITS } from './pricing-catalog.mjs';
 
 const fail = (message, status) => Object.assign(new Error(message), { status });
 
@@ -10,7 +11,7 @@ export async function saveProposal(env, userId, organizationId, requestKey, prop
   const entitlement = await findEntitlement(env, organizationId, mode, timestamp);
   const devMode = entitlement?.dev_mode ?? 0;
   const start = entitlement?.current_period_start || new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
-  const limit = entitlement ? 100 : 10;
+  const limit = TOOL_LIMITS.proposal[entitlement ? 1 : 0];
   const { number, date, ...content } = proposal;
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(content))));
   const hash = [...digest].map(byte => byte.toString(16).padStart(2, '0')).join('');

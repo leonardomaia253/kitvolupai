@@ -1,9 +1,10 @@
+import { PLAN_PRICE_CENTS } from './pricing-catalog.mjs';
 import { addCycle } from './billing.mjs';
 import { sealBillingCustomer, openBillingCustomer, openCardToken } from './billing-card-vault.mjs';
 import { submitTransparentCycle } from './transparent-billing-submit.mjs';
 import { reconcileTransparentOperation } from './transparent-billing-reconcile.mjs';
 
-export const TRANSPARENT_MONTHLY_AMOUNT=9990;
+export const TRANSPARENT_MONTHLY_AMOUNT=PLAN_PRICE_CENTS;
 
 // A crash before submission must not permanently occupy the one-open-subscription slot.
 // The conditional update races safely with claimTransparentSubmission, which checks
