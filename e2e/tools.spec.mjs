@@ -32,6 +32,26 @@ test('price calculator computes the requested discount', async ({ page }) => {
   await expect(page.locator('#d-result')).toContainText('900');
 });
 
+test('pricing policy is saved and reused without treating a simulation as approval',async({page})=>{
+  await page.goto('/ferramentas/precos-e-descontos/');
+  await expect(page.locator('body')).toHaveClass(/js-tools-ready/);
+  await page.locator('#d-limit').fill('12');
+  const next=page.locator('.tool-panel:not([hidden]) .flow-next');
+  await page.locator('#d-price').fill('1000');
+  await page.locator('#d-rate').fill('15');
+  while(await next.isVisible()) await next.click();
+  await page.locator('.pricing-policy-panel summary').click();
+  await page.getByRole('button',{name:'Salvar limites como política'}).click();
+  await expect(page.locator('.pricing-policy-panel [role=status]')).toContainText('Política salva');
+  await page.reload();
+  await expect(page.locator('#d-limit')).toHaveValue('12');
+  await page.locator('#d-price').fill('1000');
+  await page.locator('#d-rate').fill('15');
+  while(await next.isVisible()) await next.click();
+  await page.locator('#d-calc').click();
+  await expect(page.locator('#d-result')).toContainText('Aprovação necessária');
+});
+
 test('saved tool results confirm inline and do not duplicate',async({page})=>{
   await page.goto('/ferramentas/precos-e-descontos/');
   await page.locator('#d-price').fill('1000');

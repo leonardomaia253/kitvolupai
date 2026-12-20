@@ -1,7 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { validWorkspaceTimestamp, upsertWorkspaceChange, upsertWorkspaceDeletion } from './workspace-records.mjs';
+import { validWorkspaceTimestamp, validPricingPolicy, upsertWorkspaceChange, upsertWorkspaceDeletion } from './workspace-records.mjs';
+
+test('pricing policy accepts only the workspace default and valid percentages', () => {
+  assert.equal(validPricingPolicy('default',{id:'default',limit:0,floor:null}),true);
+  assert.equal(validPricingPolicy('default',{id:'default',limit:100,floor:99.9}),true);
+  for (const record of [{id:'other',limit:10,floor:null},{id:'default',limit:-1,floor:null},
+    {id:'default',limit:101,floor:null},{id:'default',limit:'10',floor:null},{id:'default',limit:10,floor:100}])
+    assert.equal(validPricingPolicy('default',record),false);
+});
 
 test('workspace timestamps must be canonical UTC and cannot poison future edits', () => {
   const now=Date.parse('2026-12-17T12:00:00.000Z');

@@ -254,6 +254,45 @@ renderToolHistory();
 // Calculadora de preço, aprovação e margem.
 let discountApproval = '';
 let lastDiscountRecord = null;
+// A single shared policy per workspace. Explicit saving avoids turning a simulation into an approval.
+const pricingPolicyPanel = document.createElement('details');
+pricingPolicyPanel.className = 'pricing-policy-panel';
+pricingPolicyPanel.innerHTML = '<summary>Política de preços</summary><p>Salve o limite e a margem mínima informados para reutilizá-los neste espaço. Com sincronização ativa, a equipe pode usar e editar a política.</p><button type="button" class="tool-button secondary">Salvar limites como política</button><p role="status" aria-live="polite"></p>';
+$('d-result').after(pricingPolicyPanel);
+const policyStatus = pricingPolicyPanel.querySelector('[role="status"]');
+let loadedPolicy = null;
+function loadPricingPolicy() {
+  const policy = readStore('pricing-policy').find(row => row.id === 'default');
+  if (!policy || !Number.isFinite(policy.limit) || policy.limit < 0 || policy.limit > 100 ||
+      (policy.floor !== null && (!Number.isFinite(policy.floor) || policy.floor < 0 || policy.floor > 99.9))) {
+    if (loadedPolicy) {
+      if ($('d-limit').value === String(loadedPolicy.limit)) $('d-limit').value = '';
+      if ($('d-margin-floor').value === String(loadedPolicy.floor)) $('d-margin-floor').value = '';
+      loadedPolicy = null; policyStatus.textContent = 'Nenhuma política salva neste espaço.';
+    }
+    return;
+  }
+  if (!$('d-limit').value || $('d-limit').value === String(loadedPolicy?.limit)) $('d-limit').value = String(policy.limit);
+  if (!$('d-margin-floor').value || $('d-margin-floor').value === String(loadedPolicy?.floor)) $('d-margin-floor').value = policy.floor === null ? '' : String(policy.floor);
+  loadedPolicy = policy;
+  policyStatus.textContent = 'Política salva carregada. Você pode ajustar os limites para esta simulação.';
+}
+pricingPolicyPanel.querySelector('button').addEventListener('click', () => {
+  const limitText = $('d-limit').value.trim(), floorText = $('d-margin-floor').value.trim();
+  const limit = Number(limitText), floor = floorText === '' ? null : Number(floorText);
+  if (!limitText || !Number.isFinite(limit) || limit < 0 || limit > 100 || (floor !== null && (!Number.isFinite(floor) || floor < 0 || floor > 99.9))) {
+    policyStatus.textContent = 'Informe um limite entre 0 e 100% e, se houver, uma margem entre 0 e 99,9%.'; return;
+  }
+  if (window.kitSyncSuspended || (activeOrganizationForStorage() && !window.kitWorkspaceVerified)) {
+    policyStatus.textContent = 'Aguarde a confirmação da equipe antes de salvar.'; return;
+  }
+  const policy = { id:'default', limit, floor };
+  if (!writeStore('pricing-policy', [policy])) { policyStatus.textContent = 'Não foi possível salvar a política.'; return; }
+  loadedPolicy = policy;
+  policyStatus.textContent = activeOrganizationForStorage() ? 'Política salva neste espaço. Consulte o estado da sincronização da equipe.' : 'Política salva neste navegador.';
+});
+loadPricingPolicy();
+window.addEventListener('kit:workspace-synced', loadPricingPolicy);
 function discountMetric(label, value, detail, state = '') {
   const card = document.createElement('section'); card.className = `discount-metric${state ? ` ${state}` : ''}`;
   const title = document.createElement('span'); title.className = 'discount-metric-label'; title.textContent = label;
@@ -1252,7 +1291,7 @@ function normalizeCRMDate(value) {
 function esc(value) { return String(value ?? '').replace(/[&<>"']/g, (ch) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[ch])); }
 
 // Portable local backup: import merges by record id and rejects malformed datasets.
-const backupKeys = ['leads', 'companies', 'followups', 'stale', 'goal-scenarios', 'tool-history'];
+const backupKeys = ['leads', 'companies', 'followups', 'stale', 'goal-scenarios', 'tool-history', 'pricing-policy'];
 const backupFields = {
   leads: ['id','name','role','email','company','value','need','source','score','nextStep','createdAt','updatedAt'],
   companies: ['cnpj','legalName','tradeName','status','cnae','address','email','phone','checkedAt'],
@@ -1260,8 +1299,9 @@ const backupFields = {
   stale: ['id','name','date','value','threshold','stage','action','status','createdAt'],
   'goal-scenarios': ['id','name','period','start','end','goal','sold','pipeline','conversion','percent','remaining','weighted','coverage','forecast','daysLeft','createdAt'],
   'tool-history': ['id','type','title','data','createdAt','updatedAt'],
+  'pricing-policy': ['id','limit','floor','updatedAt'],
 };
-const backupLabels = { leads: 'Leads', companies: 'Empresas', followups: 'Ações de follow-up', stale: 'Oportunidades paradas', 'goal-scenarios': 'Cenários de meta', 'tool-history': 'Resultados salvos' };
+const backupLabels = { leads: 'Leads', companies: 'Empresas', followups: 'Ações de follow-up', stale: 'Oportunidades paradas', 'goal-scenarios': 'Cenários de meta', 'tool-history': 'Resultados salvos', 'pricing-policy': 'Política de preços' };
 function confirmBackupImport(counts) {
   const dialog = $('backup-preview');
   if (!dialog?.showModal) return Promise.resolve(window.confirm(`Importar backup?\n${counts.added} novos registros serão adicionados. Conflitos manterão a versão local.`) ? new Set() : null);
@@ -1306,6 +1346,7 @@ function validBackupRecord(key, item) {
   if (key === 'stale') return id && text(item.name, 120) && validISODate(item.date) && number(item.value) && Number.isInteger(item.threshold) && item.threshold >= 1 && item.threshold <= 3650 && text(item.stage || '', 100) && text(item.action || '', 300);
   if (key === 'goal-scenarios') return id && text(item.name, 100) && validISODate(item.start) && validISODate(item.end) && number(item.goal, 0.01) && number(item.sold) && number(item.pipeline) && number(item.conversion, 0, 100) && number(item.percent, 0, 1e6);
   if (key === 'tool-history') return id && ['pricing','meeting-notes','message-draft','commission','calendar-invite'].includes(item.type) && text(item.title, 120) && item.data && typeof item.data === 'object' && !Array.isArray(item.data) && JSON.stringify(item.data).length <= 16000 && text(item.createdAt, 40);
+  if (key === 'pricing-policy') return item.id === 'default' && number(item.limit, 0, 100) && (item.floor === null || number(item.floor, 0, 99.9));
   return false;
 }
 $('backup-export').addEventListener('click', () => {
@@ -1320,8 +1361,9 @@ $('backup-file').addEventListener('change', async (event) => {
   if (file.size > 5 * 1024 * 1024) return say('backup-status', 'O arquivo de backup excede o limite de 5 MB.');
   let backup;
   try { backup = JSON.parse(await file.text()); } catch { return say('backup-status', 'O arquivo não contém JSON válido.'); }
-  if (backup?.format !== 'kitvolupai-backup' || ![1,2].includes(backup?.version) || !backup.data || !backupKeys.filter((key) => key !== 'tool-history' || backup.version === 2).every((key) => Array.isArray(backup.data[key]) && backup.data[key].length <= 1000)) return say('backup-status', 'Formato de backup incompatível ou dados incompletos.');
+  if (backup?.format !== 'kitvolupai-backup' || ![1,2].includes(backup?.version) || !backup.data || !backupKeys.filter((key) => key !== 'pricing-policy' && (key !== 'tool-history' || backup.version === 2)).every((key) => Array.isArray(backup.data[key]) && backup.data[key].length <= 1000) || (backup.data['pricing-policy'] !== undefined && (!Array.isArray(backup.data['pricing-policy']) || backup.data['pricing-policy'].length > 1))) return say('backup-status', 'Formato de backup incompatível ou dados incompletos.');
   backup.data['tool-history'] ||= [];
+  backup.data['pricing-policy'] ||= [];
   for (const key of backupKeys) if (!backup.data[key].every((item) => validBackupRecord(key, item))) return say('backup-status', `O backup contém um registro inválido em “${key}”; nenhum dado foi alterado.`);
   const plan = new Map(), pending = [], byKey = new Map(), conflicts = [], snapshots = new Map();
   let added=0, replaced=0;
@@ -1370,6 +1412,6 @@ $('backup-file').addEventListener('change', async (event) => {
     return say('backup-status','Falha ao salvar. Confira os dados locais antes de tentar novamente. Nenhuma alteração foi enviada à equipe.');
   }
   for(const [key,diff] of pending) window.kitSyncStore?.(key,diff);
-  migrateLegacyStaleOpportunities(); migrateLegacyLeads(); renderCompanies(); renderLeads(); renderFollowups(); renderGoalScenarios(); renderToolHistory();
+  migrateLegacyStaleOpportunities(); migrateLegacyLeads(); renderCompanies(); renderLeads(); renderFollowups(); renderGoalScenarios(); renderToolHistory(); loadPricingPolicy();
   say('backup-status', 'Backup importado e mesclado.');
 });

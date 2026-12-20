@@ -6,6 +6,12 @@ export function validWorkspaceTimestamp(value, now = Date.now()) {
   return Number.isFinite(time) && new Date(time).toISOString() === value && time <= now + 300000;
 }
 
+export function validPricingPolicy(id, record) {
+  return id === "default" && record?.id === id &&
+    Number.isFinite(record.limit) && record.limit >= 0 && record.limit <= 100 &&
+    (record.floor === null || (Number.isFinite(record.floor) && record.floor >= 0 && record.floor <= 99.9));
+}
+
 // A deletion wins an equal-time conflict. Equal-time edits use the serialized
 // payload as a stable tie breaker, independent of request arrival order.
 export const upsertWorkspaceChange = `INSERT INTO commercial_record (organization_id, collection, record_id, user_id, payload, updated_at, deleted)

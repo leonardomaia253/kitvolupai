@@ -382,3 +382,6 @@ html.workspace-auth-pending .tool-grid{display:none}
  .focus-stage .history-panel{border-radius:10px}
 }
 @media(max-width:380px){.tool-focus{padding-inline:14px}.focus-stage .tool-content{padding:18px 13px}.focus-stage .flow-controls{margin-inline:-13px;padding-inline:13px}.flow-progress-tracks{width:54px}.flow-prev,.flow-next{padding-inline:11px}}
+.pricing-policy-panel{margin-top:20px;padding:16px 0;border-top:1px solid #d9e0d6;color:#294036}
+.pricing-policy-panel summary{cursor:pointer;font-size:16px;font-weight:500}
+.pricing-policy-panel p{font:400 14px/1.5 system-ui,sans-serif;color:#52645a}

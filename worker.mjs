@@ -20,7 +20,7 @@ import { signPlayCursor, readPlayCursor } from "./play-cursor.mjs";
 import { cleanDurableRateLimits } from "./durable-rate-cleanup.mjs";
 import { saveProposal, savedProposalApi } from "./saved-proposals.mjs";
 
-import { validWorkspaceTimestamp, upsertWorkspaceChange, upsertWorkspaceDeletion } from './workspace-records.mjs';
+import { validWorkspaceTimestamp, validPricingPolicy, upsertWorkspaceChange, upsertWorkspaceDeletion } from './workspace-records.mjs';
 import { funnelMetricsApi } from './funnel-metrics.mjs';
 
 const encoder = new TextEncoder();
@@ -161,7 +161,7 @@ async function linksOwner(request, env) {
   return { ...owner(request), shared: false };
 }
 
-const workspaceCollections = new Set(["companies", "followups", "goal-scenarios", "leads", "stale", "tool-history"]);
+const workspaceCollections = new Set(["companies", "followups", "goal-scenarios", "leads", "stale", "tool-history", "pricing-policy"]);
 
 async function workspaceApi(request, env, url) {
   if (!env.APP || !env.AUTH_SECRET) return error("Contas ainda não estão configuradas neste ambiente.", 503);
@@ -268,6 +268,7 @@ async function workspaceApi(request, env, url) {
       if (!item || Array.isArray(item) || typeof item !== "object" || Object.keys(item).some(key => !["id", "record", "updatedAt"].includes(key)) || !item.record || Array.isArray(item.record) || typeof item.record !== "object") return error("Há um registro com formato inválido.", 400);
       const id = String(item.id || ""), updatedAt = String(item.updatedAt || "");
       if (!/^[A-Za-z0-9_-]{1,120}$/.test(id) || seen.has(id) || !validWorkspaceTimestamp(updatedAt)) return error("Cada registro precisa ter identificador e data de atualização válidos.", 400);
+      if (collection === "pricing-policy" && !validPricingPolicy(id, item.record)) return error("A política de preços é inválida.", 400);
       const serialized = JSON.stringify(item.record);
       if (encoder.encode(serialized).length > 65536) return error("Um registro excede 64 KB.", 413);
       seen.add(id);
