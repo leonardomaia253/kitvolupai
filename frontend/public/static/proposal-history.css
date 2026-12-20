@@ -10,3 +10,10 @@
 .proposal-pricing-panel[hidden], .proposal-pricing-panel label[hidden] { display: none; }
 .proposal-pricing-panel { margin-top: 1.25rem; }
 .proposal-pricing-panel p { color: #49584e; line-height: 1.5; margin: 0; }
+.proposal-review { border: 1px solid #d5ddd6; border-radius: 10px; padding: clamp(1rem, 2vw, 1.5rem); margin-bottom: 1.5rem; color: #24372b; }
+.proposal-review dl { display: grid; grid-template-columns: minmax(6rem, 1fr) minmax(0, 2fr); gap: .6rem 1rem; margin: 0; }
+.proposal-review dt { color: #49584e; }
+.proposal-review dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.proposal-review h3 { font-size: 1rem; margin: 1.25rem 0 .5rem; }
+.proposal-review ul { padding-left: 1.25rem; overflow-wrap: anywhere; }
+.proposal-review p { white-space: pre-wrap; overflow-wrap: anywhere; }

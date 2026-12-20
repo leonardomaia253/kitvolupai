@@ -43,6 +43,8 @@ test('proposal is validated and rendered by the Worker', async ({ page }) => {
   await page.getByLabel('Desconto (%)').fill('10');
   await page.getByLabel('Proposta válida até').fill('2028-01-01');
   await page.getByRole('button', { name: 'Revisar proposta' }).click();
+  await expect(page.getByRole('region', { name: 'Resumo da proposta' })).toContainText('Cliente de teste');
+  await expect(page.getByRole('region', { name: 'Resumo da proposta' })).toContainText('R$ 900,00');
   const response = page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/proposta');
   await page.getByRole('button', { name: 'Gerar documento da proposta' }).click();
   expect((await response).status()).toBe(200);
