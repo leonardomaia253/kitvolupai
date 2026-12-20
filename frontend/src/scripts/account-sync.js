@@ -1,4 +1,4 @@
-const collections = ["companies", "followups", "goal-scenarios", "leads", "stale", "tool-history", "pricing-policy"];
+const collections = ["companies", "followups", "goal-scenarios", "leads", "stale", "tool-history", "pricing-policy", "lead-policy"];
 const status = document.getElementById("workspace-status");
 const loadButton = document.getElementById("workspace-load");
 const sendButton = document.getElementById("workspace-send");

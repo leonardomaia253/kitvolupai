@@ -1,7 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { validWorkspaceTimestamp, validPricingPolicy, upsertWorkspaceChange, upsertWorkspaceDeletion } from './workspace-records.mjs';
+import { validWorkspaceTimestamp, validPricingPolicy, validLeadPolicy, upsertWorkspaceChange, upsertWorkspaceDeletion } from './workspace-records.mjs';
+
+test('lead policy requires integer weights totaling one hundred', () => {
+  assert.equal(validLeadPolicy('default',{id:'default',fit:40,urgency:20,decision:20,budget:20}),true);
+  for (const record of [{id:'default',fit:25,urgency:25,decision:25,budget:20},
+    {id:'default',fit:-1,urgency:31,decision:30,budget:40},{id:'default',fit:'25',urgency:25,decision:25,budget:25}])
+    assert.equal(validLeadPolicy('default',record),false);
+});
 
 test('pricing policy accepts only the workspace default and valid percentages', () => {
   assert.equal(validPricingPolicy('default',{id:'default',limit:0,floor:null}),true);

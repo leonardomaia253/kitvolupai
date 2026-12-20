@@ -471,7 +471,41 @@ renderCompanies();
 
 // Lead qualification ends with a specific next step and a reusable local record.
 let evaluatedLead = null;
-const leadPoints = (value) => Number(value) * 12.5;
+const defaultLeadWeights = { fit:25, urgency:25, decision:25, budget:25 };
+let leadWeights = { ...defaultLeadWeights };
+const leadPolicyPanel = document.createElement('details');
+leadPolicyPanel.className = 'pricing-policy-panel';
+leadPolicyPanel.innerHTML = '<summary>Pesos da qualificação</summary><p>Distribua 100 pontos entre os critérios. Os pesos salvos são usados nas próximas avaliações deste espaço.</p><div class="tool-fields"></div><button type="button" class="tool-button secondary">Salvar pesos</button><p role="status" aria-live="polite"></p>';
+$('l-result').after(leadPolicyPanel);
+const leadWeightLabels = {fit:'Aderência',urgency:'Prazo',decision:'Decisão',budget:'Orçamento'};
+for (const [key,label] of Object.entries(leadWeightLabels)) {
+  const field = document.createElement('label'), input = document.createElement('input');
+  field.textContent = label + ' (%)'; input.type='number'; input.min='0'; input.max='100'; input.step='1'; input.value='25'; input.id='lead-weight-'+key;
+  field.append(input); leadPolicyPanel.querySelector('.tool-fields').append(field);
+}
+const leadPolicyStatus = leadPolicyPanel.querySelector('[role=status]');
+function loadLeadPolicy() {
+  const saved = readStore('lead-policy').find(row=>row.id==='default');
+  const valid = saved && Object.keys(defaultLeadWeights).every(key=>Number.isInteger(saved[key]) && saved[key]>=0 && saved[key]<=100) &&
+    Object.keys(defaultLeadWeights).reduce((sum,key)=>sum+saved[key],0)===100;
+  const nextWeights = valid ? Object.fromEntries(Object.keys(defaultLeadWeights).map(key=>[key,saved[key]])) : { ...defaultLeadWeights };
+  if (JSON.stringify(nextWeights) !== JSON.stringify(leadWeights)) { evaluatedLead=null; $('l-save').hidden=true; }
+  leadWeights = nextWeights;
+  for (const key of Object.keys(leadWeights)) $('lead-weight-'+key).value=String(leadWeights[key]);
+  leadPolicyStatus.textContent = valid ? 'Pesos salvos carregados.' : 'Pesos iguais em uso.';
+}
+leadPolicyPanel.querySelector('button').addEventListener('click',()=>{
+  const weights=Object.fromEntries(Object.keys(defaultLeadWeights).map(key=>[key,Number($('lead-weight-'+key).value)]));
+  if (Object.keys(weights).some(key=>!$('lead-weight-'+key).value || !Number.isInteger(weights[key]) || weights[key]<0 || weights[key]>100) ||
+      Object.values(weights).reduce((sum,value)=>sum+value,0)!==100) { leadPolicyStatus.textContent='Informe percentuais inteiros que somem 100.'; return; }
+  if (window.kitSyncSuspended || (activeOrganizationForStorage() && !window.kitWorkspaceVerified)) { leadPolicyStatus.textContent='Aguarde a confirmação da equipe.'; return; }
+  if (!writeStore('lead-policy',[{id:'default',...weights}])) { leadPolicyStatus.textContent='Não foi possível salvar os pesos.'; return; }
+  leadWeights=weights; leadPolicyStatus.textContent='Pesos salvos neste espaço.';
+  evaluatedLead=null; $('l-save').hidden=true;
+});
+loadLeadPolicy();
+window.addEventListener('kit:workspace-synced',loadLeadPolicy);
+const leadPoints = (value,key) => Number(value) * leadWeights[key] / 2;
 function leadRecommendation(fit, urgency, decision, budget) {
   if (fit === 0) return 'Confirme se a necessidade está dentro do que a solução atende. Se não houver aderência, não avance com uma oferta.';
   if (decision === 0) return 'Pergunte quem participa da decisão e combine a próxima conversa com as pessoas certas.';
@@ -513,17 +547,18 @@ $('l-score').addEventListener('click', () => {
   if (selected.some((item) => item === '')) return say('l-result', 'Escolha uma resposta para cada sinal. Se ainda não foi conversado, selecione a opção “não informado” correspondente.');
   const fit = Number($('l-fit').value), urgency = Number($('l-urgency').value), decision = Number($('l-decision').value), budget = Number($('l-budget').value);
   if (name.length > 120 || role.length > 120 || email.length > 254 || (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) || company.length > 160 || need.length > 400 || !Number.isFinite(value) || value < 0 || value > 1e12) return say('l-result', 'Confira contato, e-mail e valor estimado; o limite de valor é R$ 1 trilhão.');
-  const fitPoints = leadPoints(fit), urgencyPoints = leadPoints(urgency), decisionPoints = leadPoints(decision), budgetPoints = leadPoints(budget);
+  const fitPoints = leadPoints(fit,'fit'), urgencyPoints = leadPoints(urgency,'urgency'), decisionPoints = leadPoints(decision,'decision'), budgetPoints = leadPoints(budget,'budget');
   const score = Math.round(fitPoints + urgencyPoints + decisionPoints + budgetPoints);
   const recommendation = leadRecommendation(fit, urgency, decision, budget);
-  evaluatedLead = { id: crypto.randomUUID(), name, role, email, company, value, need, source: $('l-source').value, fit, urgency, decision, budget, score, nextStep: recommendation, createdAt: new Date().toISOString() };
-  $('l-result').textContent = `Sinais de qualificação: ${score}/100\nAderência observada: ${fitPoints.toFixed(1)}/25\nPrazo informado: ${urgencyPoints.toFixed(1)}/25\nPapel na decisão: ${decisionPoints.toFixed(1)}/25\nOrçamento conversado: ${budgetPoints.toFixed(1)}/25\n\nPróxima pergunta ou ação: ${recommendation}\n\nO total descreve os sinais informados; não é uma previsão de fechamento.`;
+  evaluatedLead = { id: crypto.randomUUID(), name, role, email, company, value, need, source: $('l-source').value, fit, urgency, decision, budget, score, weights:{...leadWeights}, nextStep: recommendation, createdAt: new Date().toISOString() };
+  $('l-result').textContent = `Sinais de qualificação: ${score}/100\nAderência observada: ${fitPoints.toFixed(1)}/${leadWeights.fit}\nPrazo informado: ${urgencyPoints.toFixed(1)}/${leadWeights.urgency}\nPapel na decisão: ${decisionPoints.toFixed(1)}/${leadWeights.decision}\nOrçamento conversado: ${budgetPoints.toFixed(1)}/${leadWeights.budget}\n\nPróxima pergunta ou ação: ${recommendation}\n\nO total descreve os sinais informados; não é uma previsão de fechamento.`;
   $('l-save').hidden = false;
 });
 $('l-save').addEventListener('click', () => {
   if (!evaluatedLead) return;
   const leadKey = leadStableKey(evaluatedLead);
   const record = { id: `lead_${leadKey}`, leadId: leadKey, leadKey, name: evaluatedLead.name, company: evaluatedLead.company, role: evaluatedLead.role, email: evaluatedLead.email, need: evaluatedLead.need, leadSource: evaluatedLead.source, leadScore: evaluatedLead.score, fit: evaluatedLead.fit, urgency: evaluatedLead.urgency, decision: evaluatedLead.decision, budget: evaluatedLead.budget, opportunityValue: evaluatedLead.value, stage: 'Qualificação', action: evaluatedLead.nextStep, date: addDaysISO(todayISO(), evaluatedLead.score >= 75 ? 1 : 3), lastContactDate: todayISO(), staleAfterDays: 7, priority: evaluatedLead.score < 50 ? 'alta' : 'normal', source: 'lead-qualification' };
+  record.qualificationWeights = { ...evaluatedLead.weights };
   const result = createOpportunity(record);
   $('l-save').hidden = true;
   say('l-result', `Qualificação salva na agenda única ${storageDescription()} como oportunidade em etapa de qualificação. Próximo passo: ${result.entry.action}`);
@@ -534,6 +569,9 @@ $('l-list').addEventListener('click', (event) => {
 });
 migrateLegacyLeads();
 renderLeads();
+for (const id of ['l-name','l-role','l-email','l-company','l-need','l-value','l-source','l-fit','l-urgency','l-decision','l-budget']) {
+  $(id).addEventListener('input',()=>{ evaluatedLead=null; $('l-save').hidden=true; });
+}
 
 // CSV parser with quoted fields and escaped quotes.
 function detectCSVDelimiter(text) {
@@ -1291,17 +1329,18 @@ function normalizeCRMDate(value) {
 function esc(value) { return String(value ?? '').replace(/[&<>"']/g, (ch) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[ch])); }
 
 // Portable local backup: import merges by record id and rejects malformed datasets.
-const backupKeys = ['leads', 'companies', 'followups', 'stale', 'goal-scenarios', 'tool-history', 'pricing-policy'];
+const backupKeys = ['leads', 'companies', 'followups', 'stale', 'goal-scenarios', 'tool-history', 'pricing-policy', 'lead-policy'];
 const backupFields = {
   leads: ['id','name','role','email','company','value','need','source','score','nextStep','createdAt','updatedAt'],
   companies: ['cnpj','legalName','tradeName','status','cnae','address','email','phone','checkedAt'],
-  followups: ['id','name','action','date','priority','done','createdAt','completedAt'],
+  followups: ['id','name','action','date','priority','done','createdAt','completedAt','company','role','email','need','leadId','leadKey','leadScore','fit','urgency','decision','budget','opportunityValue','stage','lastContactDate','staleAfterDays','source','leadSource','qualificationWeights','updatedAt'],
   stale: ['id','name','date','value','threshold','stage','action','status','createdAt'],
   'goal-scenarios': ['id','name','period','start','end','goal','sold','pipeline','conversion','percent','remaining','weighted','coverage','forecast','daysLeft','createdAt'],
   'tool-history': ['id','type','title','data','createdAt','updatedAt'],
   'pricing-policy': ['id','limit','floor','updatedAt'],
+  'lead-policy': ['id','fit','urgency','decision','budget','updatedAt'],
 };
-const backupLabels = { leads: 'Leads', companies: 'Empresas', followups: 'Ações de follow-up', stale: 'Oportunidades paradas', 'goal-scenarios': 'Cenários de meta', 'tool-history': 'Resultados salvos', 'pricing-policy': 'Política de preços' };
+const backupLabels = { leads: 'Leads', companies: 'Empresas', followups: 'Ações de follow-up', stale: 'Oportunidades paradas', 'goal-scenarios': 'Cenários de meta', 'tool-history': 'Resultados salvos', 'pricing-policy': 'Política de preços', 'lead-policy': 'Pesos da qualificação' };
 function confirmBackupImport(counts) {
   const dialog = $('backup-preview');
   if (!dialog?.showModal) return Promise.resolve(window.confirm(`Importar backup?\n${counts.added} novos registros serão adicionados. Conflitos manterão a versão local.`) ? new Set() : null);
@@ -1342,11 +1381,26 @@ function validBackupRecord(key, item) {
   const number = (value, min = 0, max = 1e12) => Number.isFinite(value) && value >= min && value <= max;
   if (key === 'leads') return id && text(item.name, 120) && text(item.company, 160) && text(item.role || '', 120) && text(item.email || '', 254) && text(item.need || '', 400) && number(item.value) && number(item.score, 0, 100) && text(item.nextStep, 800);
   if (key === 'companies') return text(item.cnpj, 14) && /^[A-Za-z0-9]{14}$/.test(item.cnpj) && text(item.legalName, 300) && text(item.tradeName || '', 300) && text(item.address || '', 500) && text(item.email || '', 254);
-  if (key === 'followups') return id && text(item.name, 120) && text(item.action, 500) && validISODate(item.date) && ['normal','alta','baixa'].includes(item.priority || 'normal') && (item.done === undefined || typeof item.done === 'boolean');
+  if (key === 'followups') {
+    const optionalText = {company:160,role:120,email:254,need:400,leadId:120,leadKey:120,stage:100,source:120,leadSource:120};
+    const optionalNumbers = {leadScore:100,fit:2,urgency:2,decision:2,budget:2,opportunityValue:1e12,staleAfterDays:3650};
+    const weights = item.qualificationWeights;
+    return id && text(item.name, 120) && text(item.action, 500) && validISODate(item.date) &&
+      ['normal','alta','baixa'].includes(item.priority || 'normal') && (item.done === undefined || typeof item.done === 'boolean') &&
+      Object.entries(optionalText).every(([key,max])=>item[key] === undefined || text(item[key],max)) &&
+      Object.entries(optionalNumbers).every(([key,max])=>item[key] === undefined || number(item[key],0,max)) &&
+      (item.lastContactDate === undefined || validISODate(item.lastContactDate)) &&
+      (weights === undefined || (weights && [weights.fit,weights.urgency,weights.decision,weights.budget].every(n=>Number.isInteger(n)&&n>=0&&n<=100) &&
+        weights.fit+weights.urgency+weights.decision+weights.budget===100));
+  }
   if (key === 'stale') return id && text(item.name, 120) && validISODate(item.date) && number(item.value) && Number.isInteger(item.threshold) && item.threshold >= 1 && item.threshold <= 3650 && text(item.stage || '', 100) && text(item.action || '', 300);
   if (key === 'goal-scenarios') return id && text(item.name, 100) && validISODate(item.start) && validISODate(item.end) && number(item.goal, 0.01) && number(item.sold) && number(item.pipeline) && number(item.conversion, 0, 100) && number(item.percent, 0, 1e6);
   if (key === 'tool-history') return id && ['pricing','meeting-notes','message-draft','commission','calendar-invite'].includes(item.type) && text(item.title, 120) && item.data && typeof item.data === 'object' && !Array.isArray(item.data) && JSON.stringify(item.data).length <= 16000 && text(item.createdAt, 40);
   if (key === 'pricing-policy') return item.id === 'default' && number(item.limit, 0, 100) && (item.floor === null || number(item.floor, 0, 99.9));
+  if (key === 'lead-policy') {
+    const weights = [item.fit,item.urgency,item.decision,item.budget];
+    return item.id === 'default' && weights.every(n=>Number.isInteger(n) && n>=0 && n<=100) && weights.reduce((a,b)=>a+b,0)===100;
+  }
   return false;
 }
 $('backup-export').addEventListener('click', () => {
@@ -1361,9 +1415,10 @@ $('backup-file').addEventListener('change', async (event) => {
   if (file.size > 5 * 1024 * 1024) return say('backup-status', 'O arquivo de backup excede o limite de 5 MB.');
   let backup;
   try { backup = JSON.parse(await file.text()); } catch { return say('backup-status', 'O arquivo não contém JSON válido.'); }
-  if (backup?.format !== 'kitvolupai-backup' || ![1,2].includes(backup?.version) || !backup.data || !backupKeys.filter((key) => key !== 'pricing-policy' && (key !== 'tool-history' || backup.version === 2)).every((key) => Array.isArray(backup.data[key]) && backup.data[key].length <= 1000) || (backup.data['pricing-policy'] !== undefined && (!Array.isArray(backup.data['pricing-policy']) || backup.data['pricing-policy'].length > 1))) return say('backup-status', 'Formato de backup incompatível ou dados incompletos.');
+  if (backup?.format !== 'kitvolupai-backup' || ![1,2].includes(backup?.version) || !backup.data || !backupKeys.filter((key) => !['pricing-policy','lead-policy'].includes(key) && (key !== 'tool-history' || backup.version === 2)).every((key) => Array.isArray(backup.data[key]) && backup.data[key].length <= 1000) || ['pricing-policy','lead-policy'].some(key=>backup.data[key] !== undefined && (!Array.isArray(backup.data[key]) || backup.data[key].length > 1))) return say('backup-status', 'Formato de backup incompatível ou dados incompletos.');
   backup.data['tool-history'] ||= [];
   backup.data['pricing-policy'] ||= [];
+  backup.data['lead-policy'] ||= [];
   for (const key of backupKeys) if (!backup.data[key].every((item) => validBackupRecord(key, item))) return say('backup-status', `O backup contém um registro inválido em “${key}”; nenhum dado foi alterado.`);
   const plan = new Map(), pending = [], byKey = new Map(), conflicts = [], snapshots = new Map();
   let added=0, replaced=0;
@@ -1412,6 +1467,6 @@ $('backup-file').addEventListener('change', async (event) => {
     return say('backup-status','Falha ao salvar. Confira os dados locais antes de tentar novamente. Nenhuma alteração foi enviada à equipe.');
   }
   for(const [key,diff] of pending) window.kitSyncStore?.(key,diff);
-  migrateLegacyStaleOpportunities(); migrateLegacyLeads(); renderCompanies(); renderLeads(); renderFollowups(); renderGoalScenarios(); renderToolHistory(); loadPricingPolicy();
+  migrateLegacyStaleOpportunities(); migrateLegacyLeads(); renderCompanies(); renderLeads(); renderFollowups(); renderGoalScenarios(); renderToolHistory(); loadPricingPolicy(); loadLeadPolicy();
   say('backup-status', 'Backup importado e mesclado.');
 });

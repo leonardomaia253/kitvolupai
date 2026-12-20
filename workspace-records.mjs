@@ -12,6 +12,13 @@ export function validPricingPolicy(id, record) {
     (record.floor === null || (Number.isFinite(record.floor) && record.floor >= 0 && record.floor <= 99.9));
 }
 
+export function validLeadPolicy(id, record) {
+  if (id !== "default" || record?.id !== id) return false;
+  const weights = [record.fit, record.urgency, record.decision, record.budget];
+  return weights.every(value => Number.isInteger(value) && value >= 0 && value <= 100) &&
+    weights.reduce((sum, value) => sum + value, 0) === 100;
+}
+
 // A deletion wins an equal-time conflict. Equal-time edits use the serialized
 // payload as a stable tie breaker, independent of request arrival order.
 export const upsertWorkspaceChange = `INSERT INTO commercial_record (organization_id, collection, record_id, user_id, payload, updated_at, deleted)

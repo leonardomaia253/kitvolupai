@@ -40,9 +40,9 @@ test('pricing policy is saved and reused without treating a simulation as approv
   await page.locator('#d-price').fill('1000');
   await page.locator('#d-rate').fill('15');
   while(await next.isVisible()) await next.click();
-  await page.locator('.pricing-policy-panel summary').click();
+  await page.locator('.tool-panel:not([hidden]) .pricing-policy-panel summary').click();
   await page.getByRole('button',{name:'Salvar limites como política'}).click();
-  await expect(page.locator('.pricing-policy-panel [role=status]')).toContainText('Política salva');
+  await expect(page.locator('.tool-panel:not([hidden]) .pricing-policy-panel [role=status]')).toContainText('Política salva');
   await page.reload();
   await expect(page.locator('#d-limit')).toHaveValue('12');
   await page.locator('#d-price').fill('1000');
@@ -50,6 +50,34 @@ test('pricing policy is saved and reused without treating a simulation as approv
   while(await next.isVisible()) await next.click();
   await page.locator('#d-calc').click();
   await expect(page.locator('#d-result')).toContainText('Aprovação necessária');
+});
+
+test('lead weights persist and explain the resulting score',async({page})=>{
+  await page.goto('/ferramentas/qualificar-leads/');
+  await expect(page.locator('body')).toHaveClass(/js-tools-ready/);
+  await page.locator('.tool-panel:not([hidden]) .pricing-policy-panel summary').click();
+  for(const [key,value] of Object.entries({fit:'40',urgency:'20',decision:'20',budget:'20'}))
+    await page.locator('#lead-weight-'+key).fill(value);
+  await page.getByRole('button',{name:'Salvar pesos'}).click();
+  await expect(page.locator('.tool-panel:not([hidden]) .pricing-policy-panel [role=status]')).toContainText('Pesos salvos');
+  await page.reload();
+  await page.locator('#l-name').fill('Ana');
+  await page.locator('#l-company').fill('Acme');
+  const next=page.locator('.tool-panel:not([hidden]) .flow-next');
+  const values={'#l-source':'Indicação','#l-need':'Integração','#l-fit':'2','#l-urgency':'0','#l-decision':'0','#l-budget':'0'};
+  for(let i=0;i<10;i++){
+    for(const [selector,value] of Object.entries(values)){
+      const field=page.locator(selector);
+      if(await field.isVisible()) {
+        if(await field.evaluate(n=>n.tagName==='SELECT')) await field.selectOption(value); else await field.fill(value);
+      }
+    }
+    if(!await next.isVisible()) break;
+    await next.click();
+  }
+  await page.locator('#l-score').click();
+  await expect(page.locator('#l-result')).toContainText('40/100');
+  await expect(page.locator('#l-result')).toContainText('40.0/40');
 });
 
 test('saved tool results confirm inline and do not duplicate',async({page})=>{
