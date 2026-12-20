@@ -131,8 +131,8 @@ import VolupBrand from "../components/VolupBrand.astro";
             <div class="account-plan-option"><h4>Gratuito</h4><p>Ferramentas comerciais e cotas mensais para começar a trabalhar.</p><p>Resumos e mensagens podem ser preparados com os modelos locais.</p></div>
             <div class="account-plan-option"><h4>Pro · <span id="plan-price">R$ 99,90</span> por mês</h4><p>Mais capacidade para a equipe e geração de resumos e mensagens com IA.</p><p>Até <span id="plan-ai-limit">100</span> gerações de IA por ciclo, compartilhadas pelo espaço.</p><p class="account-plan-note">Você confirma os dados e o valor antes de pagar.</p><button id="billing-upgrade" class="account-primary" type="button" hidden>Continuar para pagamento</button></div>
           </div>
-          <details class="plan-comparison"><summary>Comparar cotas por ferramenta</summary><p>As cotas do espaço são compartilhadas pela equipe. Sem espaço ativo, as ferramentas gratuitas podem contar o uso por IP. A cota Pro é renovada a cada ciclo pago.</p><div id="plan-comparison-data" role="status">Carregando comparação…</div></details>
-          <details class="plan-comparison"><summary>Consumo do espaço</summary><p>Uso registrado para o espaço selecionado. A cota de SEO é controlada por IP e não aparece nesta lista.</p><button id="plan-usage-refresh" type="button" class="account-secondary">Atualizar consumo</button><div id="plan-usage-data" role="status"></div></details>
+          <details class="plan-comparison"><summary>Comparar cotas por ferramenta</summary><p>As cotas do espaço são compartilhadas pela equipe. Entre em um espaço para acompanhar o consumo da equipe. A cota Pro é renovada a cada ciclo pago.</p><div id="plan-comparison-data" role="status">Carregando comparação…</div></details>
+          <details class="plan-comparison"><summary>Consumo do espaço</summary><p>Uso registrado para o espaço selecionado. A cota de SEO não aparece nesta lista.</p><button id="plan-usage-refresh" type="button" class="account-secondary">Atualizar consumo</button><div id="plan-usage-data" role="status"></div></details>
         </section>
         <div class="account-action-list"><button id="add-passkey" class="account-secondary" type="button">Adicionar chave de acesso</button><button id="account-export" class="account-secondary" type="button">Baixar dados do espaço</button><button id="billing-cancel" class="account-secondary" type="button" hidden>Cancelar assinatura</button><button id="account-logout" class="account-logout" type="button">Sair da conta</button></div>
         <label id="billing-legal" class="account-legal-check" hidden><input id="billing-legal-checkbox" type="checkbox"><span>Para assinar, li e aceito os <a href="/termos/" target="_blank" rel="noopener noreferrer">Termos de Uso</a> e a <a href="/privacidade/" target="_blank" rel="noopener noreferrer">Política de Privacidade</a>.</span></label>
@@ -515,7 +515,7 @@ import VolupBrand from "../components/VolupBrand.astro";
     $("billing-cancel").addEventListener("click", async () => { if (!confirm("O cancelamento é imediato e interrompe o acesso ao plano Pro. Deseja continuar?")) return; try { const result = await billingRequest("/api/billing/cancel"); message(result.status === "cancellation_in_progress" ? "Cancelamento em processamento." : "Solicitação de cancelamento concluída."); await loadWorkspace(); } catch (error) { message(error.message, true); } });
     try { await loadWorkspace(); } catch { /* Signed-out state remains visible. */ }
   </script>
-  <script src="/static/plan-comparison.js?v=1" defer></script>
+  <script src="/static/plan-comparison.js?v=2" defer></script>
   <link rel="stylesheet" href="/static/plan-comparison.css?v=1" />
 </body>
 </html>

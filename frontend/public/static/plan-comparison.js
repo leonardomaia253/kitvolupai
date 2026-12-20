@@ -42,8 +42,8 @@
       head.append(header); const body=document.createElement('tbody');
       const rows=Object.entries(catalog.tools).map(([key,limit])=>[names[key] || key,limit.free,limit.pro]);
       rows.push(['Documentos (unidades)',catalog.documents.free,catalog.documents.pro],
-        ['IA (gerações)',0,catalog.aiPerCycle],['SEO por IP / hora',catalog.seo.free.hour,catalog.seo.pro.hour],
-        ['SEO por IP / dia',catalog.seo.free.day,catalog.seo.pro.day]);
+        ['IA (gerações)',0,catalog.aiPerCycle],['SEO / hora',catalog.seo.free.hour,catalog.seo.pro.hour],
+        ['SEO / dia',catalog.seo.free.day,catalog.seo.pro.day]);
       for(const [name,free,pro] of rows) {
         const row=document.createElement('tr'), label=cell('th',name); label.scope='row';
         row.append(label,cell('td',String(free)),cell('td',String(pro))); body.append(row);

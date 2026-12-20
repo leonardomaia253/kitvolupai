@@ -283,7 +283,7 @@ if (runButton) {
   clearButton.addEventListener('click', () => {
     urlInput.value = '';
     report.replaceChildren(); report.hidden = true;
-    setStatus('Gratuito: 3 análises por hora e 10 por dia por endereço IP. Com assinatura Pro ativa e organização selecionada: até 10 por hora e 30 por dia por IP. Pessoas na mesma rede compartilham a cota.');
+    setStatus('Gratuito: até 3 análises por hora e 10 por dia. Pro: até 10 por hora e 30 por dia com o espaço ativo.');
     urlInput.focus();
   });
 }

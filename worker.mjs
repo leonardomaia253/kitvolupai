@@ -444,7 +444,7 @@ async function pagespeedApi(request, env, url) {
     }
     reservation = await reserveSeoQuota(env.LINKS, `ip-v1:${paid ? "pro" : "free"}:${ipKey}`, hourlyLimit, dailyLimit);
     if (!reservation) {
-      return reply({ code: "rate_limited", error: paid ? "Este endereço IP atingiu o limite Pro de análises. Aguarde a renovação da cota." : "Este endereço IP atingiu o limite gratuito de 3 análises por hora e 10 por dia. Pessoas na mesma rede compartilham a cota.", upgradeRequired: !paid, planUrl: "/conta/", tier: paid ? "pro" : "free", hourlyLimit, dailyLimit }, 429);
+      return reply({ code: "rate_limited", error: paid ? "O limite Pro de análises foi atingido. Aguarde a renovação da cota." : "O limite gratuito de análises foi atingido. Aguarde a renovação da cota ou consulte o plano Pro.", upgradeRequired: !paid, planUrl: "/conta/", tier: paid ? "pro" : "free", hourlyLimit, dailyLimit }, 429);
     }
   } catch {
     return reply({ code: "rate_limit_unavailable", error: "Não foi possível validar o limite de análises agora." }, 503);

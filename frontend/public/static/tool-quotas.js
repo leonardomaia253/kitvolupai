@@ -44,14 +44,14 @@ void (async () => {
   const pending = new Map();
   const activeOrg = () => { try { return sessionStorage.getItem('kit:active-organization') || ''; } catch { return ''; } };
   const monthLabel = 'por mês';
-  const quotaScope = () => activeOrg() ? 'compartilhada pela equipe com este espaço ativo' : 'por endereço IP enquanto não há espaço ativo';
+  const quotaScope = () => activeOrg() ? ' A cota é compartilhada pela equipe.' : '';
   const ensureBadge = (card, item) => {
     let badge = card.querySelector('.tool-quota');
     if (!badge) {
       badge = document.createElement('p'); badge.className = 'tool-quota'; badge.setAttribute('role', 'status');
       const content = card.querySelector('.tool-content'); content?.prepend(badge);
     }
-    badge.textContent = `Plano gratuito: até ${item.free} usos por mês. Plano Pro: até ${item.pro} por ciclo mensal. A cota é ${quotaScope()}.`;
+    badge.textContent = `Plano gratuito: até ${item.free} usos por mês. Plano Pro: até ${item.pro} por ciclo mensal.${quotaScope()}`;
     return badge;
   };
   const cards = new Map();
@@ -63,7 +63,7 @@ void (async () => {
   const proposalForm = document.querySelector('form[action="/proposta"]');
   if (proposalForm) {
     const badge = document.createElement('p'); badge.className = 'tool-quota'; badge.setAttribute('role', 'status');
-    badge.textContent = `Plano gratuito: até ${proposalPolicy.free} propostas por mês. Plano Pro: até ${proposalPolicy.pro} por ciclo mensal. A contagem é ${quotaScope()}.`;
+    badge.textContent = `Plano gratuito: até ${proposalPolicy.free} propostas por mês. Plano Pro: até ${proposalPolicy.pro} por ciclo mensal.${quotaScope()}`;
     proposalForm.prepend(badge);
   }
   const tell = (card, message, showPlan = false) => {
@@ -88,7 +88,7 @@ void (async () => {
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw Object.assign(new Error(data.error || 'Não foi possível validar sua cota.'), { upgrade: data.upgradeRequired });
       const badge = ensureBadge(card, item);
-      badge.textContent = `${data.tier === 'pro' ? 'Plano Pro' : 'Plano gratuito'}: ${data.remaining} de ${data.limit} usos restantes ${data.tier === 'pro' ? 'neste ciclo' : 'neste mês'}. A contagem é ${quotaScope()}.`;
+      badge.textContent = `${data.tier === 'pro' ? 'Plano Pro' : 'Plano gratuito'}: ${data.remaining} de ${data.limit} usos restantes ${data.tier === 'pro' ? 'neste ciclo' : 'neste mês'}.${quotaScope()}`;
       const notice = card.querySelector('.tool-quota-notice'); if (notice) notice.remove();
       return true;
     })().catch((error) => { tell(card, error.message, Boolean(error.upgrade)); return false; })

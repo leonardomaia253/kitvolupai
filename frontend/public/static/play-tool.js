@@ -45,8 +45,7 @@ function initialize() {
     if (!quota) return;
     const mode = quota.tier === 'pro' ? 'Plano Pro' : 'Plano gratuito';
     const period = quota.tier === 'pro' ? 'neste ciclo' : 'neste mês';
-    const scope = quota.tier === 'pro' || sessionStorage.getItem('kit:active-organization') ? 'para a organização' : 'por endereço IP';
-    document.getElementById('play-quota-status').textContent = `${mode}: ${quota.remaining} de ${quota.limit} análises restantes ${period}, ${scope}.`;
+    document.getElementById('play-quota-status').textContent = `${mode}: ${quota.remaining} de ${quota.limit} análises restantes ${period}.`;
   };
   const upgradeLink = () => {
     const link = node('a', 'Ver plano Pro, R$ 99,90 por mês.'); link.href = '/conta/';
