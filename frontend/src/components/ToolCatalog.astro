@@ -89,8 +89,9 @@ const structuredData = seo
       <dialog class="backup-preview" id="backup-preview" aria-labelledby="backup-preview-title" aria-describedby="backup-preview-copy">
         <form method="dialog" class="backup-preview-content">
           <h2 id="backup-preview-title">Revise a importação</h2>
-          <p id="backup-preview-copy">Novos registros serão adicionados. Registros com o mesmo identificador serão atualizados pelos dados do arquivo; os outros registros locais permanecem.</p>
+          <p id="backup-preview-copy">Novos registros serão adicionados. Quando houver diferenças no mesmo identificador, escolha qual versão manter.</p>
           <dl id="backup-preview-counts" class="backup-preview-counts"></dl>
+          <section id="backup-conflict-section" hidden><h3>Registros com diferenças</h3><p>A versão local é mantida por padrão.</p><div id="backup-conflicts"></div></section>
           <p class="backup-preview-sync" id="backup-preview-sync"></p>
           <div class="backup-preview-actions"><button class="backup-action" value="cancel" id="backup-cancel">Cancelar</button><button class="backup-action backup-confirm" value="confirm" id="backup-confirm">Aplicar importação</button></div>
         </form>
@@ -114,6 +115,7 @@ const structuredData = seo
       .backup-preview-actions{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;margin-top:20px}
       .backup-preview .backup-action{min-height:44px;font-size:14px}
       .backup-preview .backup-confirm{background:#234b37;color:#fff}
+      #backup-conflicts{max-height:280px;overflow:auto} .backup-conflict{padding:12px 0;border-bottom:1px solid #dce3da;font:400 14px/1.5 system-ui,sans-serif} .backup-conflict select{width:100%;min-height:44px;background:white;color:#203832;border:1px solid #a5b6a8;padding:6px} .backup-conflict pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;color:#52645a} .backup-conflict summary{cursor:pointer}
       @media(max-width:480px){.backup-preview-content{padding:20px}.backup-preview-counts>div{grid-template-columns:minmax(0,1fr) auto;gap:4px 12px}.backup-preview-counts dd:last-child{grid-column:2}}
     </style>
 </body></html>

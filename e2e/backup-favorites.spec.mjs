@@ -48,3 +48,36 @@ test('cancelled backup preview leaves local records untouched',async({page})=>{
   await expect(page.locator('#backup-preview')).not.toBeVisible();
   expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('kit:companies')))).toEqual([{cnpj:'12345678000195',legalName:'Local'}]);
 });
+
+test('backup conflict preserves local by default and can select file version',async({page})=>{
+  await page.goto('/ferramentas/consulta-cnpj/');
+  await expect(page.locator('body')).toHaveClass(/js-tools-ready/);
+  await page.evaluate(()=>localStorage.setItem('kit:companies',JSON.stringify([{cnpj:'52861011000160',legalName:'Local'}])));
+  const data={companies:[{cnpj:'52861011000160',legalName:'Arquivo'}],leads:[],stale:[],followups:[],'goal-scenarios':[]};
+  const file={name:'backup.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({format:'kitvolupai-backup',version:1,data}))};
+  await page.locator('#backup-file').setInputFiles(file);
+  await page.locator('#backup-conflicts summary').click();
+  await expect(page.locator('#backup-conflicts pre')).toContainText('Local: Local');
+  await expect(page.locator('#backup-conflicts select')).toHaveValue('local');
+  await page.locator('#backup-confirm').click();
+  await expect(page.locator('#backup-status')).toContainText('Backup importado');
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('kit:companies'))[0].legalName)).toBe('Local');
+  await page.locator('#backup-file').setInputFiles(file);
+  await page.locator('#backup-conflicts summary').click();
+  await page.locator('#backup-conflicts select').selectOption('file');
+  await page.locator('#backup-confirm').click();
+  await expect(page.locator('#backup-status')).toContainText('Backup importado');
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('kit:companies'))[0].legalName)).toBe('Arquivo');
+});
+
+test('backup refuses stale preview when local data changes',async({page})=>{
+  await page.goto('/ferramentas/consulta-cnpj/');
+  await expect(page.locator('body')).toHaveClass(/js-tools-ready/);
+  const data={companies:[{cnpj:'52861011000160',legalName:'Arquivo'}],leads:[],stale:[],followups:[],'goal-scenarios':[]};
+  await page.locator('#backup-file').setInputFiles({name:'backup.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({format:'kitvolupai-backup',version:1,data}))});
+  await expect(page.locator('#backup-preview')).toBeVisible();
+  await page.evaluate(()=>localStorage.setItem('kit:companies',JSON.stringify([{cnpj:'52861011000160',legalName:'Alterada'}])));
+  await page.locator('#backup-confirm').click();
+  await expect(page.locator('#backup-status')).toContainText('mudaram durante a revisão');
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('kit:companies'))[0].legalName)).toBe('Alterada');
+});
