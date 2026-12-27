@@ -4,6 +4,7 @@ import { abacateWebhook, billingConfigured, cancelSubscription, getBillingMode, 
 import { platformBillingMode } from "./platform-admin.mjs";
 import { aiFeature } from "./ai.mjs";
 import { supportApi } from "./support.mjs";
+import { notifySupport } from './support-notifications.mjs';
 import { readiness } from './health.mjs';
 import { acceptCurrentLegal, hasCurrentLegalAcceptance, PRIVACY_VERSION, TERMS_VERSION } from "./legal.mjs";
 import { readBoundedBytes, readBoundedText } from "./request-body.mjs";
@@ -706,6 +707,7 @@ function restoreProposalForm(html, form) {
 
 export default {
   async scheduled(_event, env, ctx) {
+    ctx.waitUntil(notifySupport(env).catch(()=>console.error('Support notification outbox unavailable.')));
     ctx.waitUntil(scheduleTransparentSubscriptions(env).catch(() => console.error('Transparent billing scheduler requires review.')));
     const scheduledTime = _event.scheduledTime || Date.now();
     const maintenance = new Date(scheduledTime).getUTCMinutes() % 15 === 0;
