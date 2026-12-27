@@ -2,16 +2,16 @@
 
 ## Evidências disponíveis
 
-- Build Astro e testes automatizados são executados no pipeline de produção.
+- Build Astro e testes automatizados são executados localmente por `pnpm release:verify` e `pnpm release:deploy`. O projeto não depende de GitHub Actions.
 - `node scripts/verify-recovery.mjs` ensaia backup e restauração de bancos SQLite locais com as migrações reais e dados sintéticos. O ensaio não substitui um exercício de restauração no D1.
-- `scripts/capture-recovery-points.mjs` registra bookmarks dos dois bancos D1 antes das migrações no pipeline. O artefato fica disponível por 30 dias.
+- `scripts/capture-recovery-points.mjs` registra bookmarks dos dois bancos D1 antes das migrações em `release-evidence/d1-recovery-points.json`. Guarde uma cópia em armazenamento restrito antes de operações de recuperação.
 - `node scripts/smoke-workers-ai.mjs --live` usa inferência real, banco local isolado e verificações determinísticas de fatos. Consome recursos do Workers AI. Há seis casos sintéticos, incluindo instruções maliciosas e incerteza. Use `--case=0` para executar um caso específico. A avaliação lexical exige revisão humana para qualidade semântica.
 - Em 27/12/2026, 220 testes de navegador passaram na versão com conversas de suporte e correções de cota. Os testes de backend passaram nessa versão. Alterações posteriores possuem testes direcionados e verificação pública de prontidão.
 - Chamados e respostas de clientes geram eventos persistentes de notificação. O cron tenta entregar ao administrador a cada cinco minutos, com nova tentativa após uma hora em caso de falha. Confirme o recebimento na caixa de entrada em exercício controlado.
 - A retenção no painel considera organizações com uso contabilizado e meses seguintes completos. A exclusão de reservas liberadas atualiza o indicador. Sem uso real suficiente, o indicador não demonstra vantagem competitiva.
-- `/api/ready` verifica as duas conexões D1 e tabelas necessárias. O workflow de disponibilidade verifica o endpoint e o catálogo a cada 15 minutos quando habilitado no branch padrão.
+- `/api/ready` verifica as duas conexões D1 e tabelas necessárias. O Worker de disponibilidade verifica o endpoint e o catálogo a cada cinco minutos.
 - O Worker separado `kitvolupai-availability` verifica o serviço a cada cinco minutos e envia alertas ao contato operacional em falhas e recuperações. Ele usa o mesmo provedor de infraestrutura do Kit. A entrega de e-mail precisa ser confirmada em exercício controlado.
-- Em 27/12/2026, os jobs do GitHub Actions foram bloqueados pelo faturamento da conta. A verificação no Cloudflare funciona separadamente. Regularize a conta para reativar o pipeline do GitHub.
+- A publicação local exige credenciais Cloudflare e acesso às ferramentas instaladas. Nenhuma etapa exige faturamento do GitHub Actions.
 - `pnpm release:verify` executa as verificações locais de release. `pnpm release:deploy` repete os testes, registra pontos de recuperação, aplica migrações e publica os dois Workers. Exige credenciais Cloudflare com permissão de implantação.
 
 ## Antes de liberar pagamentos
