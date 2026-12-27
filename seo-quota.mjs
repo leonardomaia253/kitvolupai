@@ -22,3 +22,19 @@ export async function reserveSeoQuota(db, subject, hourly, daily, now = Date.now
     return { release };
   } catch (error) { await release(); throw error; }
 }
+
+// Organization windows are rolling and shared by every member.
+export async function reserveOrganizationSeo(db, organizationId, userId, devMode, limits, now = new Date()) {
+  const id = crypto.randomUUID(), timestamp = now.toISOString();
+  const hour = new Date(now.getTime() - 3600000).toISOString();
+  const day = new Date(now.getTime() - 86400000).toISOString();
+  const result = await db.prepare(`INSERT INTO usage_ledger
+    (id,organization_id,user_id,feature,units,idempotency_key,created_at,dev_mode)
+    SELECT ?,?,?,'seo',1,?,?,? WHERE
+    (SELECT COUNT(*) FROM usage_ledger WHERE organization_id=? AND feature='seo' AND dev_mode=? AND created_at>?)<? AND
+    (SELECT COUNT(*) FROM usage_ledger WHERE organization_id=? AND feature='seo' AND dev_mode=? AND created_at>?)<?`)
+    .bind(id,organizationId,userId,`seo:${id}`,timestamp,devMode,
+      organizationId,devMode,hour,limits.hour,organizationId,devMode,day,limits.day).run();
+  if (Number(result.meta?.changes || 0) !== 1) return null;
+  return { release: () => db.prepare('DELETE FROM usage_ledger WHERE id=?').bind(id).run() };
+}

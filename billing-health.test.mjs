@@ -19,7 +19,7 @@ test('provider health checks product identity, price, environment and webhook ev
   };
   assert.deepEqual(await checkBillingProvider(env, 'sandbox', fetcher), { product: 'ok', webhook: 'ok' });
   hooks[0].events=events.filter(event=>event!=='transparent.refunded');
-  assert.deepEqual(await checkBillingProvider(env, 'sandbox', fetcher), { product: 'ok', webhook: 'missing_events' });
+  assert.deepEqual(await checkBillingProvider(env, 'sandbox', fetcher), { product: 'ok', webhook: 'missing_events', missingEvents:['transparent.refunded'] });
   price = 1; hooks = [];
   assert.deepEqual(await checkBillingProvider(env, 'sandbox', fetcher), { product: 'mismatch', webhook: 'missing' });
   assert.deepEqual(await checkBillingProvider(env, 'production', fetcher), { product: 'not_configured', webhook: 'not_configured' });

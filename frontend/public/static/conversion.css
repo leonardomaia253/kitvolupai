@@ -1,0 +1,9 @@
+.next-step-card,.kit-plan-callout{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:18px 20px;border:1px solid #cddfd0;border-radius:12px;background:#f0f6ee;color:#20392a;white-space:normal}
+.next-step-card[hidden]{display:none!important}
+.next-step-card p,.kit-plan-callout p{margin:4px 0 0;line-height:1.5;color:#465d4c}
+.next-step-card a,.kit-plan-callout a,.tool-quota-notice a{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:10px 16px;border:1px solid #28623f;border-radius:8px;background:#28623f;color:white!important;text-decoration:none!important;font-weight:650}
+.kit-plan-callout{margin:20px 0}
+.next-step-card a:hover,.kit-plan-callout a:hover,.tool-quota-notice a:hover{background:#19492d}
+.next-plan-note{font-size:14px}
+.next-step-card .next-plan-note a{display:inline;min-height:0;padding:0;border:0;background:none;color:#28623f!important;text-decoration:underline!important;font-weight:600}
+@media(max-width:600px){.next-step-card a,.kit-plan-callout a{width:100%;box-sizing:border-box}}

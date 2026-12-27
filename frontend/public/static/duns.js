@@ -11,7 +11,7 @@ if (form) {
     if (!/^[0-9A-Z]{12}[0-9]{2}$/.test(cnpj)) { status.textContent = 'Informe um CNPJ com 14 caracteres.'; return; }
     button.disabled = true; status.textContent = 'Consultando cadastro…';
     try {
-      const response = await fetch('/api/cnpj/' + encodeURIComponent(cnpj));
+      const response = await fetch('/api/cnpj/' + encodeURIComponent(cnpj) + '?purpose=duns');
       const data = await response.json();
       if (!response.ok || !data.razao_social) throw new Error(data.error || 'Cadastro indisponível. Preencha manualmente.');
       if (value('duns-cnpj').toUpperCase().replace(/[^0-9A-Z]/g, '') !== cnpj) { status.textContent = 'O CNPJ mudou. Consulte novamente.'; return; }
@@ -35,6 +35,7 @@ if (form) {
     get('duns-summary').textContent = fields.filter(([, v]) => v).map(([k, v]) => k + ': ' + v).join('\n');
     get('duns-status').textContent = 'Dados preparados neste dispositivo.';
     get('duns-result').hidden = false;
+    window.kitOfferNext?.(get('duns-result'));
   });
   get('duns-copy').addEventListener('click', async () => {
     try {

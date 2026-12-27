@@ -1,8 +1,8 @@
 import { toolSeo } from './frontend/src/data/seo.mjs';
 import { readBoundedText } from './request-body.mjs';
 
-const toolEvents=new Set(['tool_open','tool_action','tool_saved']);
-const pageEvents=new Set(['proposal_start','account_start','signup_complete','pro_view','checkout_start','subscription_confirmed']);
+const toolEvents=new Set(['tool_open','tool_action','tool_saved','next_step']);
+const pageEvents=new Set(['proposal_start','account_start','signup_complete','pro_view','plans_view','checkout_start','subscription_confirmed']);
 export function validFunnelEvent(input) {
   if(!input || typeof input!=='object' || Array.isArray(input) ||
     Object.keys(input).some(key=>!['id','event','tool'].includes(key)) ||

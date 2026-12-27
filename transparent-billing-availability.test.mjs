@@ -8,7 +8,11 @@ const env={TRANSPARENT_BILLING_ENABLED:'true',BILLING_VAULT_KEY:'fixture',
   ABACATEPAY_API_KEY:'abc_prod_fixture',ABACATEPAY_API_KEY_SANDBOX:'abc_dev_fixture',
   ABACATEPAY_WEBHOOK_SECRET:'fixture',ABACATEPAY_WEBHOOK_SECRET_SANDBOX:'fixture',
   ABACATEPAY_PRO_PRODUCT_ID:'prod_test',ABACATEPAY_PRO_PRODUCT_ID_SANDBOX:'prod_test',
-  APP_ORIGIN:'https://kit.volupai.com',APP:{prepare(){return {async first(){return {value:'production'};}};}}};
+  APP_ORIGIN:'https://kit.volupai.com',APP:{prepare(sql){return {async first(){
+    return sql.includes('billing_provider_health')
+      ? {checked_at:new Date().toISOString(),result:JSON.stringify({product:'ok',webhook:'ok'})}
+      : {value:'production'};
+  }};}}};
 
 test('transparent checkout requires environment-specific configuration and production authorization',async()=>{
   assert.equal(await transparentCheckoutAvailable(env,'sandbox'),true);

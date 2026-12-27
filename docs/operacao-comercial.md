@@ -19,7 +19,7 @@ AbacatePay usa `ABACATEPAY_API_KEY`, `ABACATEPAY_WEBHOOK_SECRET` e `ABACATEPAY_P
 A operacao atual usa exclusivamente AbacatePay. As rotas Stripe estao desativadas e os registros historicos sao preservados.
 
 
-O endpoint AbacatePay é `/api/webhooks/abacatepay`. O segredo configurado no provedor precisa corresponder ao ambiente. A reconciliação de assinaturas roda a cada minuto, em lotes de até 12 e com até 3 operações simultâneas por execução. Assinaturas estáveis são revisadas a cada 24 horas; perto da renovação, pendentes e em atraso são revisadas após 10 minutos. Estornos e diagnóstico do provedor são revisados a cada 15 minutos. Webhooks e consultas na conta continuam ativos. Verifique os logs do Worker para operações sem confirmação.
+O endpoint AbacatePay é `/api/webhooks/abacatepay`. O segredo configurado no provedor precisa corresponder ao ambiente. A reconciliação de assinaturas roda a cada cinco minutos, em lotes de até 12 e com até 3 operações simultâneas por execução. Assinaturas estáveis são revisadas a cada 24 horas; perto da renovação, pendentes e em atraso são revisadas após 10 minutos. Estornos e diagnóstico do provedor são revisados a cada 15 minutos. Webhooks e consultas na conta continuam ativos. Verifique os logs do Worker para operações sem confirmação.
 
 Novos checkouts reais ficam bloqueados por `BILLING_PRODUCTION_ENABLED=false`. Só altere após validar a AbacatePay em sandbox, incluindo renovação, falha, cancelamento, webhook duplicado e estorno. A troca de modo global não libera cobrança real por si só.
 
@@ -52,3 +52,24 @@ O teste transparente exige `ABACATEPAY_API_KEY_SANDBOX` no ambiente. A chave dev
 O agendamento processa até 12 registros por minuto, com até 3 operações simultâneas por execução. Até 4 vagas são reservadas inicialmente para registros urgentes. Vagas livres são redistribuídas. O painel mostra a última execução concluída e os registros que exigiram revisão.
 
 Execute `node scripts/verify-billing-load.mjs` para percorrer 10.000 checkouts sintéticos com SQLite e respostas simuladas. O ensaio verifica unicidade e concorrência. Ele não mede latência, limites ou disponibilidade da AbacatePay e do D1.
+
+
+## Atendimento e incidentes
+
+O usuário autenticado abre e acompanha chamados em /suporte/. O administrador autorizado acessa /suporte/?modo=admin pelo painel administrativo, atualiza o estado e responde ao solicitante pelo e-mail cadastrado. A resposta por e-mail é manual. Não inclua credenciais ou dados de cartão no chamado.
+
+O responsável operacional deve revisar a fila e definir cobertura e metas de resposta antes de divulgar um SLA. Em incidentes de cobrança, interrompa novas cobranças, consulte a operação no provedor e reconcilie antes de repetir. Registre horário, impacto, responsável e resolução. Para incidentes de acesso entre organizações, preserve os logs, restrinja o acesso afetado e investigue antes de reabrir.
+
+## Liberação e recuperação
+
+1. Execute testes, isolamento, build e testes de interface. Verifique o painel de saúde e os alertas de orçamento.
+2. Valide cadastro, entrega de e-mail, checkout sandbox, webhook duplicado, renovação, cancelamento e estorno no provedor.
+3. Teste restauração em banco separado e registre o ponto de recuperação. Confira compatibilidade das migrações com a versão anterior do Worker.
+4. Em incidente, suspenda novas operações afetadas, reverta o Worker para uma versão compatível e reconcilie operações pendentes. Migrações de dados exigem plano próprio de recuperação.
+5. Configure destinatários e cobertura de alertas. Registre evidências e responsável pela liberação.
+
+## Controle de IA
+
+A geração tem validação de entrada e saída, limite de 30 segundos de espera e orçamento estimado reservado antes da chamada. O provedor pode continuar processando após o prazo, portanto a reserva de custo permanece. O alerta de orçamento por e-mail depende da entrega pelo Cloudflare Email Service.
+
+Antes de liberar uma mudança de modelo ou prompt, avalie notas com datas ausentes, decisões contraditórias, instruções maliciosas no texto, mensagens sem contexto e solicitações com dados pessoais. Registre fidelidade aos fatos, utilidade, tempo e custo. Os testes locais de contrato não medem a qualidade semântica do modelo.

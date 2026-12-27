@@ -193,6 +193,7 @@ function initToolWorkspace() {
     for (const item of entries) item.button.hidden = false;
     const target = entries.find((item) => item.id === id);
     if (target) activate(target);
+    else if (slugs[id]) location.assign('/ferramentas/' + slugs[id] + '/');
   };
 }
 initToolWorkspace();
@@ -230,6 +231,7 @@ function addToolHistory(type, title, data) {
 }
 function addHistoryAction(afterId, type, title, getData) {
   const anchor = $(afterId), button = document.createElement('button');
+  if (!anchor) { button.markReady = () => {}; return button; }
   button.type = 'button'; button.className = 'tool-button secondary history-save-action'; button.textContent = 'Salvar resultado'; button.hidden = true;
   const status=document.createElement('span'); status.className='history-save-status'; status.setAttribute('role','status');
   const view=document.createElement('button'); view.type='button'; view.className='text-button'; view.textContent='Ver histórico'; view.hidden=true;
@@ -242,13 +244,13 @@ function addHistoryAction(afterId, type, title, getData) {
     const panel=$('tool-history-list').closest('details'); if(!panel)return;
     panel.open=true; panel.querySelector('summary')?.focus();
   });
-  button.markReady=()=>{button.hidden=false;status.textContent='';view.hidden=true;};
+  button.markReady=()=>{button.hidden=false;status.textContent='';view.hidden=true;window.kitOfferNext?.(view);};
   return button;
 }
-$('tool-history-list').addEventListener('click', (event) => {
+if (document.getElementById("tool-history-list")) { $('tool-history-list').addEventListener('click', (event) => {
   const button = event.target.closest('[data-delete-history]'); if (!button) return;
   writeStore('tool-history', readStore('tool-history').filter((item) => item.id !== button.dataset.deleteHistory)); renderToolHistory();
-});
+}); }
 renderToolHistory();
 
 // Calculadora de preço, aprovação e margem.
@@ -258,10 +260,11 @@ let lastDiscountRecord = null;
 const pricingPolicyPanel = document.createElement('details');
 pricingPolicyPanel.className = 'pricing-policy-panel';
 pricingPolicyPanel.innerHTML = '<summary>Política de preços</summary><p>Salve o limite e a margem mínima informados para reutilizá-los neste espaço. Com sincronização ativa, a equipe pode usar e editar a política.</p><button type="button" class="tool-button secondary">Salvar limites como política</button><p role="status" aria-live="polite"></p>';
-$('d-result').after(pricingPolicyPanel);
+if (document.getElementById("d-result")) { $('d-result').after(pricingPolicyPanel); }
 const policyStatus = pricingPolicyPanel.querySelector('[role="status"]');
 let loadedPolicy = null;
 function loadPricingPolicy() {
+  if (!$('d-limit')) return;
   const policy = readStore('pricing-policy').find(row => row.id === 'default');
   if (!policy || !Number.isFinite(policy.limit) || policy.limit < 0 || policy.limit > 100 ||
       (policy.floor !== null && (!Number.isFinite(policy.floor) || policy.floor < 0 || policy.floor > 99.9))) {
@@ -294,8 +297,8 @@ pricingPolicyPanel.querySelector('button').addEventListener('click', () => {
   loadedPolicy = policy;
   policyStatus.textContent = activeOrganizationForStorage() ? 'Política salva neste espaço. Consulte o estado da sincronização da equipe.' : 'Política salva neste navegador.';
 });
-loadPricingPolicy();
-window.addEventListener('kit:workspace-synced', loadPricingPolicy);
+if (document.getElementById("d-result")) { loadPricingPolicy(); }
+if (document.getElementById("d-result")) { window.addEventListener('kit:workspace-synced', loadPricingPolicy); }
 const approvalPanel = document.createElement('details');
 approvalPanel.className='pricing-policy-panel';
 approvalPanel.innerHTML='<summary>Aprovações da equipe</summary><p>Solicite uma decisão para descontos acima da política salva. Outra pessoa com acesso de administrador deve revisar o pedido.</p><button type="button" class="tool-button secondary" id="pricing-request" hidden>Solicitar aprovação</button><p role="status" aria-live="polite"></p><button type="button" class="tool-button secondary" id="pricing-refresh">Atualizar pedidos</button><div id="pricing-requests"></div>';
@@ -304,7 +307,7 @@ const approvalStatus=approvalPanel.querySelector('[role=status]');
 const approvalList=approvalPanel.querySelector('#pricing-requests');
 const approvalRequest=approvalPanel.querySelector('#pricing-request');
 const requestStatus=document.createElement('p'); requestStatus.setAttribute('role','status'); requestStatus.setAttribute('aria-live','polite');
-$('d-result').after(approvalRequest,requestStatus);
+if (document.getElementById("d-result")) { $('d-result').after(approvalRequest,requestStatus); }
 async function approvalFetch(path,body) {
   const org=activeOrganizationForStorage();
   if (!org || !window.kitWorkspaceVerified || window.kitSyncSuspended) throw Error('Conecte e confirme um espaço em Minha conta.');
@@ -377,7 +380,7 @@ function discountMetric(label, value, detail, state = '') {
   const note = document.createElement('p'); note.className = 'discount-metric-detail'; note.textContent = detail;
   card.append(title, result, note); return card;
 }
-$('d-calc').addEventListener('click', () => {
+if (document.getElementById("d-calc")) { $('d-calc').addEventListener('click', () => {
   const priceText = $('d-price').value.trim(), rateText = $('d-rate').value.trim(), limitText = $('d-limit').value.trim();
   if (!priceText) return say('d-result', 'Informe o preço de referência antes de calcular.');
   if (!rateText) return say('d-result', 'Informe o percentual de desconto que pretende oferecer.');
@@ -433,16 +436,16 @@ $('d-calc').addEventListener('click', () => {
   $('d-copy-approval').hidden = false;
   $('d-copy-approval').textContent = 'Copiar resumo da condição';
   discountHistoryAction.markReady();
-});
+}); }
 const discountHistoryAction = addHistoryAction('d-result', 'pricing', 'Condição comercial', () => lastDiscountRecord);
-for(const id of ['d-price','d-rate','d-limit','d-cost','d-margin-floor','d-context','d-reason']) {
+if (document.getElementById('d-price')) for(const id of ['d-price','d-rate','d-limit','d-cost','d-margin-floor','d-context','d-reason']) {
   $(id).addEventListener('input',()=>{ lastDiscountRecord=null; discountApproval=''; approvalRequest.hidden=true; requestStatus.textContent=''; });
 }
-$('d-copy-approval').addEventListener('click', async () => {
+if (document.getElementById("d-copy-approval")) { $('d-copy-approval').addEventListener('click', async () => {
   if (!discountApproval) return;
   try { await navigator.clipboard.writeText(discountApproval); $('d-copy-approval').textContent = 'Resumo copiado'; }
   catch { say('d-result', `${$('d-result').textContent}\n\nNão foi possível copiar neste navegador.`); }
-});
+}); }
 
 // Consulta CNPJ via proxy local para a BrasilAPI.
 let queriedCompany = null;
@@ -485,12 +488,13 @@ function renderCompanyResult(company) {
   const note = document.createElement('p'); note.className = 'cnpj-source-note'; note.textContent = 'Dados públicos do cadastro consultado. Confirme a situação e os contatos com a empresa antes de avançar.'; root.append(note);
 }
 function renderCompanies() {
+  if (!$('cnpj-saved')) return;
   const companies = readStore('companies').filter((item) => typeof item.cnpj === 'string' && typeof item.legalName === 'string').slice(0, 1000);
   $('cnpj-count').textContent = String(companies.length);
   $('cnpj-saved').innerHTML = companies.length ? companies.map((item) => `<div class="saved-row"><span><b>${esc(item.tradeName || item.legalName)}</b><small>${esc(item.legalName)} · ${esc(formatCnpj(item.cnpj))} · ${esc(item.status || 'situação não informada')}</small></span><span class="row-actions"><button class="text-button" data-company-use="${esc(item.cnpj)}">Avaliar como lead</button><button class="text-button" data-company-delete="${esc(item.cnpj)}">Remover</button></span></div>`).join('') : `<p class="tool-empty-state">Nenhuma empresa salva. Ao enviar um cadastro para o qualificador, ela ficará disponível ${storageDescription()}.</p>`;
 }
-$('cnpj-input').addEventListener('input', (event) => { event.currentTarget.value = formatCnpj(event.currentTarget.value); });
-$('cnpj-search').addEventListener('click', async () => {
+if (document.getElementById("cnpj-input")) { $('cnpj-input').addEventListener('input', (event) => { event.currentTarget.value = formatCnpj(event.currentTarget.value); }); }
+if (document.getElementById("cnpj-search")) { $('cnpj-search').addEventListener('click', async () => {
   const cnpj = $('cnpj-input').value.toUpperCase().replace(/[^0-9A-Z]/g, '');
   if (!/^[0-9A-Z]{12}[0-9]{2}$/.test(cnpj)) return say('cnpj-result', 'Informe um CNPJ válido com 14 caracteres.');
   queriedCompany = null; $('cnpj-fill-lead').hidden = true; $('cnpj-copy').hidden = true;
@@ -502,17 +506,18 @@ $('cnpj-search').addEventListener('click', async () => {
     const data = await response.json();
     queriedCompany = { cnpj, legalName: data.razao_social || '', tradeName: data.nome_fantasia || '', status: data.descricao_situacao_cadastral || '', cnae: data.cnae_fiscal_descricao || '', street: data.logradouro || '', number: [data.numero, data.complemento].filter(Boolean).join(' · '), neighborhood: data.bairro || '', city: data.municipio || '', state: data.uf || '', postalCode: data.cep || '', openingDate: data.data_inicio_atividade || '', email: data.email || '', phone: data.ddd_telefone_1 || data.telefone || '' };
     renderCompanyResult(queriedCompany);
+    window.kitOfferNext?.($('cnpj-result'));
     $('cnpj-fill-lead').hidden = false; $('cnpj-copy').hidden = false;
   } catch (error) { say('cnpj-result', error.message || 'Consulta indisponível. Tente novamente mais tarde.'); }
   finally { $('cnpj-search').disabled = false; $('cnpj-search').textContent = 'Consultar empresa'; }
-});
-$('cnpj-fill-lead').addEventListener('click', () => {
+}); }
+if (document.getElementById("cnpj-fill-lead")) { $('cnpj-fill-lead').addEventListener('click', () => {
   if (!queriedCompany) return;
   const companies = readStore('companies');
   if (!companies.some((x) => x.cnpj === queriedCompany.cnpj)) companies.unshift({ ...queriedCompany, checkedAt: new Date().toISOString() });
   writeStore('companies', companies.slice(0, 1000)); renderCompanies();
   qualifyCompany(queriedCompany);
-});
+}); }
 const transferKey = localStoreKey('company-for-lead');
 function qualifyCompany(company) {
   try {
@@ -522,20 +527,7 @@ function qualifyCompany(company) {
     say('cnpj-result','Não foi possível abrir o qualificador. Copie o cadastro para continuar.');
   }
 }
-if (document.body.dataset.toolSlug === 'qualificar-leads') {
-  try {
-    const transfer = JSON.parse(sessionStorage.getItem(transferKey));
-    sessionStorage.removeItem(transferKey);
-    if (transfer && Date.now()-transfer.time < 60000) {
-      const company = readStore('companies').find(row=>row.cnpj===transfer.cnpj);
-      if (company) {
-        $('l-company').value = company.tradeName || company.legalName;
-        $('l-source').value = 'Prospecção da equipe';
-      }
-    }
-  } catch { /* Manual entry is still available. */ }
-}
-$('cnpj-saved').addEventListener('click', (event) => {
+if (document.getElementById("cnpj-saved")) { $('cnpj-saved').addEventListener('click', (event) => {
   const cnpj = event.target.dataset.companyDelete;
   if (cnpj) { writeStore('companies', readStore('companies').filter((item) => item.cnpj !== cnpj)); renderCompanies(); return; }
   const useCnpj = event.target.dataset.companyUse;
@@ -543,22 +535,36 @@ $('cnpj-saved').addEventListener('click', (event) => {
     const company = readStore('companies').find(item => item.cnpj === useCnpj);
     if (company) qualifyCompany(company);
   }
-});
-$('cnpj-copy').addEventListener('click', async () => {
+}); }
+if (document.getElementById("cnpj-copy")) { $('cnpj-copy').addEventListener('click', async () => {
   if (!queriedCompany) return;
   const c = queriedCompany, text = `Razão social: ${c.legalName}\nNome fantasia: ${c.tradeName}\nCNPJ: ${formatCnpj(c.cnpj)}\nSituação cadastral: ${c.status}\nAtividade principal: ${c.cnae}\nEndereço: ${[c.street,c.number,c.neighborhood,c.city,c.state,c.postalCode].filter(Boolean).join(', ')}\nE-mail publicado: ${c.email}\nTelefone publicado: ${c.phone}`;
   try { await navigator.clipboard.writeText(text); $('cnpj-copy').textContent = 'Cadastro copiado'; setTimeout(() => { $('cnpj-copy').textContent = 'Copiar cadastro'; }, 1800); } catch { $('cnpj-copy').textContent = 'Não foi possível copiar'; }
-});
-renderCompanies();
+}); }
+if (document.getElementById("cnpj-saved")) { renderCompanies(); }
 
 // Lead qualification ends with a specific next step and a reusable local record.
+if (document.body.dataset.toolSlug === 'qualificar-leads') {
+  try {
+    const key = localStoreKey('company-for-lead');
+    const transfer = JSON.parse(sessionStorage.getItem(key));
+    sessionStorage.removeItem(key);
+    if (transfer && Date.now()-transfer.time < 60000) {
+      const company = readStore('companies').find(row=>row.cnpj===transfer.cnpj);
+      if (company) {
+        $('l-company').value = company.tradeName || company.legalName;
+        $('l-source').value = 'Prospecção da equipe';
+      }
+    }
+  } catch { /* Manual entry remains available. */ }
+}
 let evaluatedLead = null;
 const defaultLeadWeights = { fit:25, urgency:25, decision:25, budget:25 };
 let leadWeights = { ...defaultLeadWeights };
 const leadPolicyPanel = document.createElement('details');
 leadPolicyPanel.className = 'pricing-policy-panel';
 leadPolicyPanel.innerHTML = '<summary>Pesos da qualificação</summary><p>Distribua 100 pontos entre os critérios. Os pesos salvos são usados nas próximas avaliações deste espaço.</p><div class="tool-fields"></div><button type="button" class="tool-button secondary">Salvar pesos</button><p role="status" aria-live="polite"></p>';
-$('l-result').after(leadPolicyPanel);
+if (document.getElementById("l-result")) { $('l-result').after(leadPolicyPanel); }
 const leadWeightLabels = {fit:'Aderência',urgency:'Prazo',decision:'Decisão',budget:'Orçamento'};
 for (const [key,label] of Object.entries(leadWeightLabels)) {
   const field = document.createElement('label'), input = document.createElement('input');
@@ -567,6 +573,7 @@ for (const [key,label] of Object.entries(leadWeightLabels)) {
 }
 const leadPolicyStatus = leadPolicyPanel.querySelector('[role=status]');
 function loadLeadPolicy() {
+  if (!$('l-save')) return;
   const saved = readStore('lead-policy').find(row=>row.id==='default');
   const valid = saved && Object.keys(defaultLeadWeights).every(key=>Number.isInteger(saved[key]) && saved[key]>=0 && saved[key]<=100) &&
     Object.keys(defaultLeadWeights).reduce((sum,key)=>sum+saved[key],0)===100;
@@ -585,8 +592,8 @@ leadPolicyPanel.querySelector('button').addEventListener('click',()=>{
   leadWeights=weights; leadPolicyStatus.textContent='Pesos salvos neste espaço.';
   evaluatedLead=null; $('l-save').hidden=true;
 });
-loadLeadPolicy();
-window.addEventListener('kit:workspace-synced',loadLeadPolicy);
+if (document.getElementById("l-result")) { loadLeadPolicy(); }
+if (document.getElementById("l-result")) { window.addEventListener('kit:workspace-synced',loadLeadPolicy); }
 const leadPoints = (value,key) => Number(value) * leadWeights[key] / 2;
 function leadRecommendation(fit, urgency, decision, budget) {
   if (fit === 0) return 'Confirme se a necessidade está dentro do que a solução atende. Se não houver aderência, não avance com uma oferta.';
@@ -600,6 +607,7 @@ function leadRecommendation(fit, urgency, decision, budget) {
   return 'Aderência, prazo, decisão e orçamento têm sinais fortes. Combine uma reunião de escopo e registre o próximo compromisso.';
 }
 function renderLeads() {
+  if (!$('l-list')) return;
   const leads = readStore('followups').filter((x) => typeof x.id === 'string' && typeof x.name === 'string' && typeof x.company === 'string' && Number.isFinite(x.leadScore));
   $('l-count').textContent = String(leads.length);
   $('l-list').innerHTML = leads.length ? leads.map((x) => `<div class="saved-row"><span><b>${esc(x.company)}</b> · ${esc(x.name)}${x.role ? ` · ${esc(x.role)}` : ''}<small>${esc(x.leadSource || x.source || '')} · ${x.leadScore}/100 · ${x.opportunityValue ? brl(x.opportunityValue) : 'valor não estimado'}${x.need ? ` · Necessidade: ${esc(x.need)}` : ''} · Próximo passo: ${esc(x.action)}</small></span><span class="row-actions"><button class="text-button" data-lead-open="${esc(x.id)}">Ver na agenda</button></span></div>`).join('') : `<p class="tool-empty-state">Ao salvar a qualificação, ela entra diretamente na agenda única como uma oportunidade em etapa de qualificação.</p>`;
@@ -621,7 +629,7 @@ function migrateLegacyLeads() {
   }
   writeStore('followups', entries); writeStore('leads', []);
 }
-$('l-score').addEventListener('click', () => {
+if (document.getElementById("l-score")) { $('l-score').addEventListener('click', () => {
   const name = $('l-name').value.trim(), role = $('l-role').value.trim(), email = $('l-email').value.trim(), company = $('l-company').value.trim(), need = $('l-need').value.trim(), valueText = $('l-value').value.trim();
   const value = valueText ? Number(valueText) : 0;
   const selected = ['l-fit','l-urgency','l-decision','l-budget','l-source'].map((id) => $(id).value);
@@ -635,8 +643,9 @@ $('l-score').addEventListener('click', () => {
   evaluatedLead = { id: crypto.randomUUID(), name, role, email, company, value, need, source: $('l-source').value, fit, urgency, decision, budget, score, weights:{...leadWeights}, nextStep: recommendation, createdAt: new Date().toISOString() };
   $('l-result').textContent = `Sinais de qualificação: ${score}/100\nAderência observada: ${fitPoints.toFixed(1)}/${leadWeights.fit}\nPrazo informado: ${urgencyPoints.toFixed(1)}/${leadWeights.urgency}\nPapel na decisão: ${decisionPoints.toFixed(1)}/${leadWeights.decision}\nOrçamento conversado: ${budgetPoints.toFixed(1)}/${leadWeights.budget}\n\nPróxima pergunta ou ação: ${recommendation}\n\nO total descreve os sinais informados; não é uma previsão de fechamento.`;
   $('l-save').hidden = false;
-});
-$('l-save').addEventListener('click', () => {
+  window.kitOfferNext?.($('l-result'));
+}); }
+if (document.getElementById("l-save")) { $('l-save').addEventListener('click', () => {
   if (!evaluatedLead) return;
   const leadKey = leadStableKey(evaluatedLead);
   const record = { id: `lead_${leadKey}`, leadId: leadKey, leadKey, name: evaluatedLead.name, company: evaluatedLead.company, role: evaluatedLead.role, email: evaluatedLead.email, need: evaluatedLead.need, leadSource: evaluatedLead.source, leadScore: evaluatedLead.score, fit: evaluatedLead.fit, urgency: evaluatedLead.urgency, decision: evaluatedLead.decision, budget: evaluatedLead.budget, opportunityValue: evaluatedLead.value, stage: 'Qualificação', action: evaluatedLead.nextStep, date: addDaysISO(todayISO(), evaluatedLead.score >= 75 ? 1 : 3), lastContactDate: todayISO(), staleAfterDays: 7, priority: evaluatedLead.score < 50 ? 'alta' : 'normal', source: 'lead-qualification' };
@@ -645,13 +654,13 @@ $('l-save').addEventListener('click', () => {
   $('l-save').hidden = true;
   say('l-result', `Qualificação salva na agenda única ${storageDescription()} como oportunidade em etapa de qualificação. Próximo passo: ${result.entry.action}`);
   renderLeads(); window.kitNavigateToTool?.('tool-followup');
-});
-$('l-list').addEventListener('click', (event) => {
+}); }
+if (document.getElementById("l-list")) { $('l-list').addEventListener('click', (event) => {
   if (event.target.dataset.leadOpen) window.kitNavigateToTool?.('tool-followup');
-});
-migrateLegacyLeads();
-renderLeads();
-for (const id of ['l-name','l-role','l-email','l-company','l-need','l-value','l-source','l-fit','l-urgency','l-decision','l-budget']) {
+}); }
+if (document.getElementById("l-result")) { migrateLegacyLeads(); }
+if (document.getElementById("l-result")) { renderLeads(); }
+if (document.getElementById('l-name')) for (const id of ['l-name','l-role','l-email','l-company','l-need','l-value','l-source','l-fit','l-urgency','l-decision','l-budget']) {
   $(id).addEventListener('input',()=>{ evaluatedLead=null; $('l-save').hidden=true; });
 }
 
@@ -697,7 +706,7 @@ function downloadCSV(rows, name) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); window.setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 let importRows = null, rejectedRows = null, crmRows = [];
-$('csv-file').addEventListener('change', async (event) => {
+if (document.getElementById("csv-file")) { $('csv-file').addEventListener('change', async (event) => {
   const file = event.target.files[0]; if (!file) return;
   $('csv-download').hidden = true; $('csv-download-rejected').hidden = true; $('csv-preview').replaceChildren(); importRows = null; rejectedRows = null;
   if (file.size > 10 * 1024 * 1024) return say('csv-result', 'O arquivo excede o limite de 10 MB.');
@@ -736,6 +745,7 @@ $('csv-file').addEventListener('change', async (event) => {
   }
   importRows = cleaned; rejectedRows = rejected.length > 1 ? rejected : null;
   $('csv-download').hidden = cleaned.length < 2; $('csv-download-rejected').hidden = !rejectedRows;
+  if (cleaned.length > 1) window.kitOfferNext?.($('csv-preview'));
   const preview = $('csv-preview');
   const table = document.createElement('table'); table.className = 'data-preview';
   const head = document.createElement('tr');
@@ -746,12 +756,13 @@ $('csv-file').addEventListener('change', async (event) => {
   table.append(body); preview.append(table);
   const cleanCount=cleaned.length-1;
   say('csv-result', `${file.name}\n${cleanCount} ${cleanCount===1?'contato':'contatos'} no arquivo limpo · ${duplicateCount} ${duplicateCount===1?'duplicado separado':'duplicados separados'} · ${invalidCount} ${invalidCount===1?'e-mail inválido':'e-mails inválidos'} · ${inconsistent} ${inconsistent===1?'linha com colunas desalinhadas':'linhas com colunas desalinhadas'} · ${empty} ${empty===1?'linha vazia ignorada':'linhas vazias ignoradas'}${cleaned[0].length > 6 ? '\nA prévia mostra as 6 primeiras colunas; o arquivo baixado mantém todas.' : ''}`);
-});
-$('csv-download').addEventListener('click', () => { if (importRows) downloadCSV(importRows, 'contatos-limpos.csv'); });
-$('csv-download-rejected').addEventListener('click', () => { if (rejectedRows) downloadCSV(rejectedRows, 'contatos-para-revisar.csv'); });
+}); }
+if (document.getElementById("csv-download")) { $('csv-download').addEventListener('click', () => { if (importRows) downloadCSV(importRows, 'contatos-limpos.csv'); }); }
+if (document.getElementById("csv-download-rejected")) { $('csv-download-rejected').addEventListener('click', () => { if (rejectedRows) downloadCSV(rejectedRows, 'contatos-para-revisar.csv'); }); }
 
 // Follow-up reminders persisted in browser storage.
 function renderFollowups() {
+  if (!$('f-list')) return;
   const entries = readStore('followups').filter((x) => typeof x.name === 'string' && typeof x.action === 'string' && typeof x.id === 'string' && validISODate(x.date) && ['normal', 'alta', 'baixa'].includes(x.priority || 'normal'));
   const filter = $('f-filter').value, today = todayISO();
   const daysSinceContact = (item) => item.lastContactDate && validISODate(item.lastContactDate) ? Math.floor((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${item.lastContactDate}T00:00:00Z`)) / 86400000) : 0;
@@ -765,7 +776,7 @@ function renderFollowups() {
     return `<div class="saved-row task-row opportunity-row ${x.done ? 'is-done' : stale || x.date < today ? 'is-overdue' : ''}"><span><b>${esc(x.name)}</b>${x.company ? ` · ${esc(x.company)}` : ''}<small>${deal}${esc(x.stage || 'Relacionamento')} · último contato ${esc(x.lastContactDate || 'não informado')} · ${status} · próximo passo: ${esc(x.action)} · ${esc(x.date)} · prioridade ${esc(x.priority || 'normal')}${Number.isFinite(Number(x.leadScore)) ? ` · qualificação ${Number(x.leadScore)}/100` : ''}${x.crmProvider ? ` · origem ${esc(x.crmProvider)}` : ''}</small></span><span class="row-actions">${x.done ? `<button class="text-button" data-followup-reopen="${esc(x.id)}">Reabrir</button>` : `<button class="text-button" data-contact-followup="${esc(x.id)}">Registrar contato</button><button class="text-button" data-postpone="${esc(x.id)}">Adiar 1 dia</button><button class="text-button" data-complete-followup="${esc(x.id)}">Concluir</button>${isOpportunity ? `<button class="text-button" data-followup-outcome="won" data-followup-id="${esc(x.id)}">Marcar ganha</button><button class="text-button" data-followup-outcome="lost" data-followup-id="${esc(x.id)}">Marcar perdida</button>` : ''}` }<button class="text-button" data-delete-followup="${esc(x.id)}" aria-label="Excluir oportunidade">Excluir</button></span></div>`;
   }).join('');
 }
-$('f-last-contact').value ||= todayISO();
+if (document.getElementById("f-last-contact")) { $('f-last-contact').value ||= todayISO(); }
 function migrateLegacyStaleOpportunities() {
   const legacy = readStore('stale'); if (!legacy.length) return;
   const entries = readStore('followups');
@@ -791,18 +802,19 @@ function createOpportunity(record) {
   const entry = { ...record, done: Boolean(record.done), outcome: record.outcome || '', createdAt: new Date().toISOString() };
   entries.unshift(entry); writeStore('followups', entries); renderFollowups(); return { entry, created: true };
 }
-function onWorkspaceSynced() { migrateLegacyStaleOpportunities(); migrateLegacyLeads(); renderFollowups(); renderLeads(); }
-window.addEventListener('kit:workspace-synced', onWorkspaceSynced);
-migrateLegacyStaleOpportunities();
-$('f-filter').addEventListener('change', renderFollowups);
-$('f-add').addEventListener('click', () => {
+function onWorkspaceSynced() { if ($('f-list')) { migrateLegacyStaleOpportunities(); renderFollowups(); } if ($('l-result')) { migrateLegacyLeads(); renderLeads(); } }
+if (document.getElementById("f-list")) { window.addEventListener('kit:workspace-synced', onWorkspaceSynced); }
+if (document.getElementById("f-list")) { migrateLegacyStaleOpportunities(); }
+if (document.getElementById("f-filter")) { $('f-filter').addEventListener('change', renderFollowups); }
+if (document.getElementById("f-add")) { $('f-add').addEventListener('click', () => {
   const name = $('f-name').value.trim(), company = $('f-company').value.trim(), action = $('f-action').value.trim(), date = $('f-date').value, lastContactDate = $('f-last-contact').value, valueText = $('f-value').value.trim(), opportunityValue = valueText ? Number(valueText) : 0, staleAfterDays = Number($('f-stale-days').value), stage = $('f-stage').value;
   if (!name || !action || !date) return say('f-list', 'Preencha cliente, ação e data.');
   if (name.length > 120 || company.length > 160 || action.length > 500 || !validISODate(date) || !validISODate(lastContactDate) || !Number.isInteger(staleAfterDays) || staleAfterDays < 1 || staleAfterDays > 3650 || !Number.isFinite(opportunityValue) || opportunityValue < 0 || opportunityValue > 1e12) return say('f-list', 'Confira os campos, os limites de valor e as datas.');
   const entries = readStore('followups'); if (entries.length >= 1000) return say('f-list', 'Limite de 1.000 oportunidades e próximos passos atingido. Exporte ou remova alguns registros.'); entries.push({ id: crypto.randomUUID(), name, company, action, date, lastContactDate, staleAfterDays, opportunityValue, stage, priority: $('f-priority').value, done: false, createdAt: new Date().toISOString() }); writeStore('followups', entries);
   $('f-name').value = ''; $('f-company').value = ''; $('f-action').value = ''; $('f-value').value = ''; $('f-last-contact').value = todayISO(); $('f-filter').value = 'open'; renderFollowups();
-});
-$('f-list').addEventListener('click', (e) => {
+  window.kitOfferNext?.($('f-list'));
+}); }
+if (document.getElementById("f-list")) { $('f-list').addEventListener('click', (e) => {
   const postpone=e.target.dataset.postpone;
   if(postpone){
     const entries=readStore('followups').map(row=>row.id===postpone && !row.done
@@ -820,8 +832,8 @@ $('f-list').addEventListener('click', (e) => {
   if (outcomeId && ['won', 'lost'].includes(outcome)) { writeStore('followups', readStore('followups').map((x) => x.id === outcomeId ? { ...x, done: true, outcome, closedAt: new Date().toISOString() } : x)); renderFollowups(); return; }
   const doneId = e.target.dataset.completeFollowup;
   if (doneId) { writeStore('followups', readStore('followups').map((x) => x.id === doneId ? { ...x, done: true, completedAt: new Date().toISOString() } : x)); renderFollowups(); }
-});
-renderFollowups();
+}); }
+if (document.getElementById("f-list")) { renderFollowups(); }
 
 // Meeting notes become structured decisions and due-dated follow-up tasks locally.
 let meetingSummary = '', meetingTasks = [], lastMeetingRecord = null;
@@ -848,7 +860,7 @@ async function requestProAI(path, payload, statusId) {
   finally { button.disabled = false; }
 }
 
-$('m-summarize').addEventListener('click', () => {
+if (document.getElementById("m-summarize")) { $('m-summarize').addEventListener('click', () => {
   const notes = $('m-notes').value;
   if (notes.length > 20000) return say('m-result', 'As notas podem ter no máximo 20.000 caracteres.');
   const lines = notes.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
@@ -871,8 +883,8 @@ $('m-summarize').addEventListener('click', () => {
   say('m-result', meetingSummary);
   $('m-create-tasks').hidden = meetingTasks.length === 0; $('m-copy').hidden = false;
   lastMeetingRecord = { meeting: $('m-client').value.trim(), summary: meetingSummary }; meetingHistoryAction.markReady();
-});
-$('m-create-tasks').addEventListener('click', async () => {
+}); }
+if (document.getElementById("m-create-tasks")) { $('m-create-tasks').addEventListener('click', async () => {
   const meeting = $('m-client').value.trim() || 'Reunião comercial';
   if (!meetingTasks.length) return;
   const followups = readStore('followups');
@@ -881,12 +893,12 @@ $('m-create-tasks').addEventListener('click', async () => {
   if (followups.some((entry) => entry.sourceMeetingId === sourceMeetingId && entry.name === meeting)) return say('m-result', 'As tarefas desta reunião já foram adicionadas à agenda.');
   if (followups.length + meetingTasks.length > 1000) return say('m-result', 'Limite de tarefas atingido. Exclua algumas antes de criar as ações da reunião.');
   for (const task of meetingTasks) followups.push({ id: crypto.randomUUID(), sourceMeetingId, name: meeting, action: `${task.action}${task.owner ? ` (responsável: ${task.owner})` : ''}${task.suggestedDue ? ' (prazo sugerido para amanhã; confirme)' : ''}${task.originalDue && task.originalDue < todayISO() ? ` — prazo original vencido em ${task.originalDue}` : ''}`, date: task.date, priority: task.originalDue && task.originalDue < todayISO() ? 'alta' : 'normal', done: false, createdAt: new Date().toISOString() });
-  writeStore('followups', followups); $('f-filter').value = 'open'; renderFollowups();
+  writeStore('followups', followups); if ($('f-filter')) $('f-filter').value = 'open'; renderFollowups();
   say('m-result', `${meetingTasks.length} tarefa(s) adicionada(s) à agenda. ${meetingSummary}`);
   window.kitNavigateToTool?.('tool-followup');
-});
-$('m-copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(meetingSummary); say('m-copy', 'Copiado ✓'); } catch { say('m-result', 'Não foi possível acessar a área de transferência neste navegador.'); } });
-$('m-ai-summarize').addEventListener('click', async () => {
+}); }
+if (document.getElementById("m-copy")) { $('m-copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(meetingSummary); say('m-copy', 'Copiado ✓'); } catch { say('m-result', 'Não foi possível acessar a área de transferência neste navegador.'); } }); }
+if (document.getElementById("m-ai-summarize")) { $('m-ai-summarize').addEventListener('click', async () => {
   const notes = $('m-notes').value, client = $('m-client').value.trim();
   if (!notes.trim()) return say('m-ai-status', 'Cole as notas da reunião primeiro.');
   if (new TextEncoder().encode(notes).length > 14000 || client.length > 120) return say('m-ai-status', 'As notas podem ter até 14 KB e o nome da reunião até 120 caracteres.');
@@ -898,12 +910,12 @@ $('m-ai-summarize').addEventListener('click', async () => {
   meetingTasks = (result.actions || []).map(item => { const due = item.due ? normalizeCRMDate(item.due) : ''; const usableDue = due && due >= today ? due : ''; return { action: item.task, owner: item.owner || '', date: usableDue || addDaysISO(today, 1), originalDue: due, suggestedDue: !due }; });
   say('m-result', meetingSummary || 'Não há tópicos para mostrar.'); $('m-create-tasks').hidden = meetingTasks.length === 0; $('m-copy').hidden = false;
   lastMeetingRecord = { meeting: client, summary: meetingSummary }; meetingHistoryAction.markReady();
-});
+}); }
 
 // Contextual messages with a concrete CTA; WhatsApp opens only after the user asks.
 let generatedMessage = '', lastMessageRecord = null;
 const messageHistoryAction = addHistoryAction('msg-result', 'message-draft', 'Rascunho de mensagem', () => lastMessageRecord);
-$('msg-generate').addEventListener('click', () => {
+if (document.getElementById("msg-generate")) { $('msg-generate').addEventListener('click', () => {
   const channel = $('msg-channel').value, kind = $('msg-kind').value, name = $('msg-name').value.trim(), company = $('msg-company').value.trim(), context = $('msg-context').value.trim(), cta = $('msg-cta').value.trim();
   if (!name || !company || !context) return say('msg-result', 'Informe contato, assinatura e o assunto concreto da conversa para evitar uma mensagem genérica.');
   if (name.length > 120 || company.length > 120 || context.length > 300 || cta.length > 240) return say('msg-result', 'Confira os limites dos campos: 120 caracteres para nomes, 300 para contexto e 240 para o próximo passo.');
@@ -922,10 +934,10 @@ $('msg-generate').addEventListener('click', () => {
   say('msg-result', generatedMessage); $('msg-count').textContent = `${generatedMessage.length} caracteres · Revise o tom, as informações e o próximo passo antes de enviar.`;
   $('msg-copy').hidden = false; $('msg-open').hidden = channel !== 'WhatsApp';
   lastMessageRecord = { channel, kind, recipient: name, signature: company, context, nextStep: next, draft: generatedMessage }; messageHistoryAction.markReady();
-});
-$('msg-copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(generatedMessage); say('msg-copy', 'Copiado ✓'); } catch { say('msg-result', 'Não foi possível acessar a área de transferência neste navegador.'); } });
-$('msg-open').addEventListener('click', () => { if (generatedMessage) window.open(`https://wa.me/?text=${encodeURIComponent(generatedMessage)}`, '_blank', 'noopener,noreferrer'); });
-$('msg-ai-generate').addEventListener('click', async () => {
+}); }
+if (document.getElementById("msg-copy")) { $('msg-copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(generatedMessage); say('msg-copy', 'Copiado ✓'); } catch { say('msg-result', 'Não foi possível acessar a área de transferência neste navegador.'); } }); }
+if (document.getElementById("msg-open")) { $('msg-open').addEventListener('click', () => { if (generatedMessage) window.open(`https://wa.me/?text=${encodeURIComponent(generatedMessage)}`, '_blank', 'noopener,noreferrer'); }); }
+if (document.getElementById("msg-ai-generate")) { $('msg-ai-generate').addEventListener('click', async () => {
   const payload = { channel: $('msg-channel').value, purpose: $('msg-kind').value, recipient: $('msg-name').value.trim(), signature: $('msg-company').value.trim(), context: $('msg-context').value.trim(), nextStep: $('msg-cta').value.trim() };
   if (!payload.recipient || !payload.signature || !payload.context) return say('msg-ai-status', 'Informe destinatário, assinatura e contexto antes de gerar.');
   const result = await requestProAI('/api/ai/message-draft', payload, 'msg-ai-status');
@@ -934,10 +946,11 @@ $('msg-ai-generate').addEventListener('click', async () => {
   say('msg-result', generatedMessage); $('msg-count').textContent = `${generatedMessage.length} caracteres · Revise nomes, fatos e próximo passo antes de enviar.`;
   $('msg-copy').hidden = false; $('msg-open').hidden = payload.channel !== 'WhatsApp';
   lastMessageRecord = { ...payload, draft: generatedMessage }; messageHistoryAction.markReady();
-});
+}); }
 
 // Goal dashboard shows pace, gap, and pipeline coverage, then stores named snapshots.
 function renderGoalScenarios() {
+  if (!$('g-scenarios')) return;
   const scenarios = readStore('goal-scenarios').filter((x) => typeof x.id === 'string' && typeof x.name === 'string' && Number.isFinite(x.goal) && Number.isFinite(x.percent) && Number.isFinite(x.sold));
   $('g-scenarios-title').textContent = `Cenários salvos ${storageDescription()}`;
   $('g-export').hidden = !scenarios.length;
@@ -945,7 +958,7 @@ function renderGoalScenarios() {
 }
 const monthStart = `${todayISO().slice(0, 7)}-01`;
 const monthEndDate = new Date(`${monthStart}T00:00:00Z`); monthEndDate.setUTCMonth(monthEndDate.getUTCMonth() + 1, 0);
-$('g-start').value = monthStart; $('g-end').value = monthEndDate.toISOString().slice(0, 10);
+if (document.getElementById("g-start")) { $('g-start').value = monthStart; } if (document.getElementById("g-end")) { $('g-end').value = monthEndDate.toISOString().slice(0, 10); }
 function calculateGoal() {
   if ($('g-result').dataset.calculated === 'true') $('g-result').dataset.calculated = 'false';
   const [goal, sold, pipeline, conversion] = readNumbers(['g-goal', 'g-sold', 'g-pipe', 'g-conversion']) || [];
@@ -964,10 +977,11 @@ function calculateGoal() {
   $('g-progress').setAttribute('aria-valuenow', String(Math.min(100, Math.max(0, percent))));
   $('g-result').dataset.calculated = 'true';
   say('g-result', `Atingimento ${percent.toFixed(1)}% · ${brl(sold)} de ${brl(goal)}\nGap ${brl(remaining)} · Projeção simples ${brl(forecast)} (${forecast >= goal ? 'acima' : 'abaixo'} da meta)\nPipeline ponderado ${brl(weighted)} · Cobertura do gap ${Number.isFinite(coverage) ? `${coverage.toFixed(2)}×` : 'meta atingida'}\nRitmo esperado hoje ${brl(expected)} · Ritmo diário necessário daqui até o fim ${brl(neededPerDay)}\n\n${status}`);
+  window.kitOfferNext?.($('g-result'));
   return { goal, sold, pipeline, conversion, percent, remaining, weighted, coverage: Number.isFinite(coverage) ? coverage : 0, forecast, start, end, daysLeft };
 }
-$('g-calc').addEventListener('click', calculateGoal);
-$('g-save').addEventListener('click', () => {
+if (document.getElementById("g-calc")) { $('g-calc').addEventListener('click', calculateGoal); }
+if (document.getElementById("g-save")) { $('g-save').addEventListener('click', () => {
   if ($('g-result').dataset.calculated !== 'true') return say('g-result', 'Recalcule antes de salvar o cenário.');
   const result = calculateGoal(); if (!result) return;
   const label = $('g-name').value.trim().slice(0, 100);
@@ -976,24 +990,24 @@ $('g-save').addEventListener('click', () => {
   if (scenarios.length >= 100) return say('g-result', 'Limite de 100 cenários atingido. Exclua algum antes de salvar.');
   scenarios.unshift({ ...result, id: crypto.randomUUID(), name: label, period: `${result.start} a ${result.end}`, createdAt: new Date().toISOString() });
   writeStore('goal-scenarios', scenarios); renderGoalScenarios();
-});
-$('g-scenarios').addEventListener('click', (event) => {
+}); }
+if (document.getElementById("g-scenarios")) { $('g-scenarios').addEventListener('click', (event) => {
   const id = event.target.dataset.goalDelete;
   if (id) { writeStore('goal-scenarios', readStore('goal-scenarios').filter((x) => x.id !== id)); renderGoalScenarios(); return; }
   const loadId = event.target.dataset.goalLoad;
   if (loadId) { const x = readStore('goal-scenarios').find((item) => item.id === loadId); if (x) { $('g-name').value = x.name; $('g-goal').value = x.goal; $('g-sold').value = x.sold; $('g-pipe').value = x.pipeline; $('g-conversion').value = x.conversion; $('g-start').value = x.start; $('g-end').value = x.end; calculateGoal(); } }
-});
-for (const id of ['g-goal','g-sold','g-pipe','g-conversion','g-start','g-end']) $(id).addEventListener('input', () => {
+}); }
+if (document.getElementById('g-goal')) for (const id of ['g-goal','g-sold','g-pipe','g-conversion','g-start','g-end']) $(id).addEventListener('input', () => {
   $('g-result').dataset.calculated = 'false';
   $('g-save').hidden = true;
   $('g-result').textContent = 'Dados alterados. Calcule novamente para salvar o cenário atualizado.';
 });
-$('g-export').addEventListener('click', () => {
+if (document.getElementById("g-export")) { $('g-export').addEventListener('click', () => {
   const rows = readStore('goal-scenarios');
   if (!rows.length) return say('g-result', 'Salve ao menos um cenário antes de exportar.');
   downloadCSV([['cenario', 'periodo', 'meta', 'vendido', 'pipeline_aberto', 'conversao_pct', 'atingimento_pct', 'pipeline_ponderado', 'projecao'], ...rows.map((x) => [x.name, x.period, x.goal, x.sold, x.pipeline, x.conversion, x.percent.toFixed(1), x.weighted, x.forecast])], 'cenarios-de-metas.csv');
-});
-renderGoalScenarios();
+}); }
+if (document.getElementById("g-scenarios")) { renderGoalScenarios(); }
 
 // In-browser text index for selected sales materials.
 let materials = [];
@@ -1019,7 +1033,7 @@ async function loadSharedMaterials(query = '') {
   try { const params = new URLSearchParams({ organizationId }); if (query) params.set('q', query); const response = await fetch(`/api/materials?${params}`, { credentials: 'same-origin', cache: 'no-store' }); const data = await response.json(); if (!response.ok) throw new Error(data.error || 'Biblioteca indisponível.'); renderSharedMaterials(data.files || [], query); say('materials-share-status', `${data.files?.length || 0} arquivo(s) na organização. Busca indexada; até 100 arquivos compartilhados.`); }
   catch (error) { say('materials-share-status', error.message || 'Não foi possível carregar a biblioteca.'); }
 }
-$('materials-files').addEventListener('change', async (e) => {
+if (document.getElementById("materials-files")) { $('materials-files').addEventListener('change', async (e) => {
   const selection = ++materialSelection;
   const files = [...e.target.files];
   materials = []; $('materials-share').disabled = true; $('materials-search').disabled = true;
@@ -1046,8 +1060,8 @@ $('materials-files').addEventListener('change', async (e) => {
   $('materials-mode').disabled = !files.length; $('materials-search').disabled = !files.length;
   say('materials-result', `${materials.length} arquivos carregados em memória nesta sessão. Digite termos para encontrar materiais e trechos correspondentes.`);
   $('materials-share').disabled = !files.length || !activeOrg();
-});
-$('materials-share').addEventListener('click', async () => {
+}); }
+if (document.getElementById("materials-share")) { $('materials-share').addEventListener('click', async () => {
   if (!activeOrg() || !materials.length) return say('materials-share-status', 'Entre na sua conta, selecione uma organização e escolha os arquivos primeiro.');
   $('materials-share').disabled = true;
   try {
@@ -1060,10 +1074,10 @@ $('materials-share').addEventListener('click', async () => {
     say('materials-share-status', `${materials.length} arquivo(s) enviados à biblioteca da organização.`); await loadSharedMaterials('');
   } catch (error) { say('materials-share-status', error.message || 'O envio foi interrompido. Os arquivos já enviados continuam na biblioteca.'); await loadSharedMaterials(''); }
   finally { $('materials-share').disabled = false; }
-});
-$('materials-library-refresh').addEventListener('click', () => loadSharedMaterials(''));
-window.addEventListener('kit:organization-changed', () => { $('materials-share').disabled = !materials.length || !activeOrg(); loadSharedMaterials(''); });
-$('materials-search-shared').addEventListener('click', () => { const query = $('materials-query').value.trim(); if (query.length < 2) return say('materials-share-status', 'Digite ao menos dois caracteres para buscar na biblioteca.'); loadSharedMaterials(query); });
+}); }
+if (document.getElementById("materials-library-refresh")) { $('materials-library-refresh').addEventListener('click', () => loadSharedMaterials('')); }
+if (document.getElementById("materials-share")) { window.addEventListener('kit:organization-changed', () => { $('materials-share').disabled = !materials.length || !activeOrg(); loadSharedMaterials(''); }); }
+if (document.getElementById("materials-search-shared")) { $('materials-search-shared').addEventListener('click', () => { const query = $('materials-query').value.trim(); if (query.length < 2) return say('materials-share-status', 'Digite ao menos dois caracteres para buscar na biblioteca.'); loadSharedMaterials(query); }); }
 function normalizeSearch(value) { return String(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-BR'); }
 function searchMaterials() {
   const raw = $('materials-query').value.trim().replace(/^"|"$/g, '');
@@ -1096,8 +1110,8 @@ function searchMaterials() {
   }
   if (hits.length > 100) { const note = document.createElement('p'); note.textContent = `Exibindo 100 de ${hits.length} arquivos.`; result.append(note); }
 }
-$('materials-search').addEventListener('click', searchMaterials);
-$('materials-query').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (materials.length) searchMaterials(); else $('materials-search-shared').click(); } });
+if (document.getElementById("materials-search")) { $('materials-search').addEventListener('click', searchMaterials); }
+if (document.getElementById("materials-query")) { $('materials-query').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (materials.length) searchMaterials(); else $('materials-search-shared').click(); } }); }
 
 // UTM-aware short links, with D1-backed per-owner click counters on Cloudflare.
 async function refreshLinks() {
@@ -1111,7 +1125,7 @@ async function refreshLinks() {
     $('short-result').innerHTML = items.length ? items.map((x) => `<div class="saved-row"><span><a href="/r/${encodeURIComponent(x.code)}" target="_blank" rel="noopener noreferrer">${location.origin}/r/${esc(x.code)}</a><small>${esc(x.url)} · ${Number(x.clicks) || 0} cliques</small></span><button class="text-button" data-copy-link="${esc(x.code)}">Copiar</button></div>`).join('') : `Os links criados aparecem aqui e ficam associados a ${scope}.`;
   } catch { say('short-result', 'Não foi possível carregar os links agora.'); }
 }
-$('short-create').addEventListener('click', async () => {
+if (document.getElementById("short-create")) { $('short-create').addEventListener('click', async () => {
   let destination;
   try { destination = new URL($('short-url').value.trim()); } catch { return say('short-result', 'Informe uma URL completa começando com https://.'); }
   if (destination.protocol !== 'https:' || destination.username || destination.password || destination.hostname.length > 253) return say('short-result', 'Use uma URL HTTPS pública sem credenciais embutidas.');
@@ -1126,27 +1140,35 @@ $('short-create').addEventListener('click', async () => {
     if (!response.ok) return say('short-result', await response.text());
     $('short-url').value = ''; $('short-source').value = ''; $('short-medium').value = ''; $('short-campaign').value = '';
     await refreshLinks(); say('short-stats', 'Link criado com os parâmetros informados. Envie-o ao cliente e acompanhe os cliques abaixo.');
+    window.kitOfferNext?.($('short-stats'));
   } catch { say('short-result', 'Não foi possível criar o link. Tente novamente.'); }
-});
-$('short-result').addEventListener('click', async (e) => { const code = e.target.dataset.copyLink; if (code) { try { await navigator.clipboard.writeText(`${location.origin}/r/${code}`); e.target.textContent = 'Copiado'; } catch { say('short-stats', 'Não foi possível acessar a área de transferência neste navegador.'); } } });
-refreshLinks(); window.setInterval(refreshLinks, 30000);
+}); }
+if (document.getElementById("short-result")) { $('short-result').addEventListener('click', async (e) => { const code = e.target.dataset.copyLink; if (code) { try { await navigator.clipboard.writeText(`${location.origin}/r/${code}`); e.target.textContent = 'Copiado'; } catch { say('short-stats', 'Não foi possível acessar a área de transferência neste navegador.'); } } }); }
+if (document.body.dataset.toolSlug === 'links-rastreaveis') {
+  void refreshLinks();
+  const refreshVisibleLinks = () => { if (!document.hidden) void refreshLinks(); };
+  const linkRefreshTimer = window.setInterval(refreshVisibleLinks, 60000);
+  document.addEventListener('visibilitychange', refreshVisibleLinks);
+  window.addEventListener('pagehide', () => window.clearInterval(linkRefreshTimer), { once: true });
+}
 
 // Estimated payout, with base rate and accelerator shown separately.
-$('c-calc').addEventListener('click', () => {
-  const [sales, cancelled, goal, base, accelerator] = readNumbers(['c-sales', 'c-cancelled', 'c-goal', 'c-base', 'c-bonus']) || [];
+if (document.getElementById("c-calc")) { $('c-calc').addEventListener('click', () => {
+  const optionalNumber = (id) => { const value = $(id).value.trim(); return value === '' ? 0 : Number(value); };
+  const sales = Number($('c-sales').value), cancelled = optionalNumber('c-cancelled'), goal = optionalNumber('c-goal'), base = Number($('c-base').value), accelerator = Number($('c-bonus').value);
   if (![sales, cancelled, goal, base, accelerator].every(Number.isFinite) || [sales, cancelled, goal].some((x) => x < 0 || x > 1e12) || cancelled > sales || base < 0 || accelerator < 0 || base > 100 || accelerator > 100) return say('c-result', 'Confira vendas, cancelamentos (que não podem exceder as vendas), meta e percentuais.');
-  const eligible = sales - cancelled, excess = goal ? Math.max(0, eligible - goal) : eligible, attainment = goal ? eligible / goal * 100 : null;
+  const eligible = sales - cancelled, excess = goal ? Math.max(0, eligible - goal) : 0, attainment = goal ? eligible / goal * 100 : null;
   const basePay = eligible * base / 100, acceleratorPay = excess * accelerator / 100, total = basePay + acceleratorPay, effective = eligible ? total / eligible * 100 : 0;
-  say('c-result', `Vendas líquidas elegíveis: ${brl(eligible)}\nAtingimento: ${attainment === null ? 'meta não informada' : `${attainment.toFixed(1)}%`} · Parcela acima da meta: ${brl(excess)}\nComissão base (${base}%): ${brl(basePay)}\nAdicional (${accelerator}% somente no excedente): ${brl(acceleratorPay)}\nEstimativa total: ${brl(total)} · taxa efetiva: ${effective.toFixed(2)}%\n\nEstimativa baseada nas regras preenchidas; valide a base de cálculo e as condições do plano de comissão da empresa.`);
+  say('c-result', `Resumo de comissão\nVendas líquidas elegíveis: ${brl(eligible)}\nAtingimento: ${attainment === null ? 'meta não informada' : `${attainment.toFixed(1)}%`} · Parcela acima da meta: ${brl(excess)}\nComissão base (${base}%): ${brl(basePay)}\nAdicional (${accelerator}% somente no excedente): ${brl(acceleratorPay)}${attainment === null ? ' · informe uma meta para calcular o adicional' : ''}\nEstimativa total: ${brl(total)} · taxa efetiva: ${effective.toFixed(2)}%\n\nEstimativa baseada nas regras preenchidas; valide a base de cálculo e as condições do plano de comissão da empresa.`);
   lastCommissionRecord = { sales, cancelled, goal, basePercent: base, acceleratorPercent: accelerator, eligible, basePay, acceleratorPay, total };
   commissionHistoryAction.markReady();
-});
+}); }
 let lastCommissionRecord = null;
 const commissionHistoryAction = addHistoryAction('c-result', 'commission', 'Estimativa de comissão', () => lastCommissionRecord);
 
 // Calendar invite download; event is created locally.
 function icsEscape(value) { return String(value).replaceAll('\\', '\\\\').replaceAll('\n', '\\n').replaceAll(',', '\\,').replaceAll(';', '\\;'); }
-$('cal-create').addEventListener('click', () => {
+if (document.getElementById("cal-create")) { $('cal-create').addEventListener('click', () => {
   const client = $('cal-client').value.trim(), contact = $('cal-contact').value.trim(), owner = $('cal-owner').value.trim(), email = $('cal-email').value.trim(), description = $('cal-description').value.trim(), start = $('cal-date').value, duration = Number($('cal-duration').value), begin = new Date(start);
   if (!client || client.length > 160 || !owner || owner.length > 120 || contact.length > 120 || description.length > 500 || !start || Number.isNaN(begin.getTime()) || !Number.isFinite(duration) || !Number.isInteger(duration) || duration < 15 || duration > 1440 || (email && (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)))) return say('cal-result', 'Confira cliente, contato, responsável, data, descrição, duração inteira entre 15 minutos e 24 horas e e-mail válido se houver convidado.');
   const end = new Date(begin.getTime() + duration * 60000), stamp = (d) => d.toISOString().replaceAll('-', '').replaceAll(':', '').replace(/\.\d{3}Z$/, 'Z');
@@ -1162,14 +1184,14 @@ $('cal-create').addEventListener('click', () => {
   say('cal-result', `Convite criado para ${begin.toLocaleString('pt-BR')} até ${end.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}. O arquivo .ics pode ser anexado a um e-mail ou aberto no calendário. ${email ? `Convidado: ${email}.` : 'Adicione o e-mail do cliente se quiser incluí-lo como convidado.'}`);
   lastCalendarRecord = { client, contact, owner, email, start: begin.toISOString(), end: end.toISOString(), durationMinutes: duration, description };
   calendarHistoryAction.markReady();
-});
+}); }
 let lastCalendarRecord = null;
 let lastCalendarOperationKey = "";
 const calendarOperations = new Map();
 const calendarNewButton = document.createElement('button');
 calendarNewButton.type = 'button'; calendarNewButton.className = 'tool-button secondary';
 calendarNewButton.textContent = 'Criar outro evento'; calendarNewButton.hidden = true;
-$('cal-create-connected').after(calendarNewButton);
+if (document.getElementById("cal-create-connected")) { $('cal-create-connected').after(calendarNewButton); }
 calendarNewButton.addEventListener('click', () => {
   calendarOperations.delete(lastCalendarOperationKey);
   try { sessionStorage.removeItem(lastCalendarOperationKey); } catch {}
@@ -1189,14 +1211,14 @@ async function calendarOperationId(provider, payload) {
   return operationId;
 }
 const calendarHistoryAction = addHistoryAction('cal-result', 'calendar-invite', 'Convite de demonstração', () => lastCalendarRecord);
-$('cal-google').addEventListener('click', () => { const url = $('cal-google').dataset.url; if (url) window.open(url, '_blank', 'noopener,noreferrer'); });
-$('cal-provider').addEventListener('change', async () => {
+if (document.getElementById("cal-google")) { $('cal-google').addEventListener('click', () => { const url = $('cal-google').dataset.url; if (url) window.open(url, '_blank', 'noopener,noreferrer'); }); }
+if (document.getElementById("cal-provider")) { $('cal-provider').addEventListener('change', async () => {
   const provider = $('cal-provider').value, org = activeOrganizationForStorage();
   $('cal-check-availability').disabled = !provider || !org; $('cal-create-connected').disabled = !provider || !org;
   if (!provider || !org) return;
   try { const response = await fetch(`/api/integrations?organizationId=${encodeURIComponent(org)}`, { credentials: 'same-origin', cache: 'no-store' }); const data = await response.json(); const connected = data.providers?.some((item) => item.id === provider && item.connected); $('cal-check-availability').disabled = !connected; $('cal-create-connected').disabled = !connected; if (!connected) say('cal-result', `Conecte ${provider === 'google' ? 'Google Calendar' : 'Outlook Calendar'} em Minha conta antes de continuar.`); }
   catch { $('cal-check-availability').disabled = true; $('cal-create-connected').disabled = true; say('cal-result', 'Não foi possível verificar a conexão do calendário.'); }
-});
+}); }
 function calendarPayload() {
   const start = new Date($('cal-date').value), duration = Number($('cal-duration').value), end = new Date(start.getTime() + duration * 60000);
   if (!Number.isFinite(start.getTime()) || !Number.isInteger(duration) || duration < 15 || duration > 1440) { say('cal-result', 'Informe data e duração válida antes de consultar o calendário.'); return null; }
@@ -1204,14 +1226,14 @@ function calendarPayload() {
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { say('cal-result', 'Confira o e-mail do contato.'); return null; }
   return { organizationId: activeOrganizationForStorage(), start: start.toISOString(), end: end.toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', subject: `Demonstração · ${$('cal-client').value.trim()}`, description: `${$('cal-description').value.trim()}\nResponsável: ${$('cal-owner').value.trim()}${$('cal-contact').value.trim() ? `\nContato: ${$('cal-contact').value.trim()}` : ''}`, email, sendInvite: $('cal-send-invite').checked };
 }
-$('cal-check-availability').addEventListener('click', async () => {
+if (document.getElementById("cal-check-availability")) { $('cal-check-availability').addEventListener('click', async () => {
   const payload = calendarPayload(); if (!payload) return;
   const provider = $('cal-provider').value; $('cal-check-availability').disabled = true; say('cal-result', 'Consultando horários ocupados…');
   try { const response = await fetch(`/api/integrations/${provider}/calendar/availability`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }); const data = await response.json(); if (!response.ok) throw new Error(data.error || 'Não foi possível consultar a disponibilidade.'); const busy = provider === 'google' ? Object.values(data.result.calendars || {}).flatMap((calendar) => calendar.busy || []) : (data.result.value || []).flatMap((schedule) => schedule.scheduleItems || []); say('cal-result', busy.length ? `Este intervalo tem ${busy.length} período(s) ocupado(s). Escolha outro horário e consulte novamente.` : 'Nenhum compromisso ocupado neste intervalo. Confira a data e o fuso antes de criar o evento.'); }
   catch (error) { say('cal-result', error.message || 'Falha ao consultar o calendário.'); }
   finally { $('cal-check-availability').disabled = false; }
-});
-$('cal-create-connected').addEventListener('click', async () => {
+}); }
+if (document.getElementById("cal-create-connected")) { $('cal-create-connected').addEventListener('click', async () => {
   const payload = calendarPayload(); if (!payload) return;
   if (!$('cal-client').value.trim() || !$('cal-owner').value.trim()) return say('cal-result', 'Informe cliente e responsável antes de criar o evento.');
   if (payload.sendInvite && !payload.email) return say('cal-result', 'Informe o e-mail do contato para enviar o convite.');
@@ -1220,7 +1242,7 @@ $('cal-create-connected').addEventListener('click', async () => {
   try { const operationId = await calendarOperationId(provider, payload); const response = await fetch(`/api/integrations/${provider}/calendar/events`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...payload, operationId }) }); const data = await response.json(); if (!response.ok) throw new Error(data.error || 'Não foi possível criar o evento.'); const link = data.url ? ` ${data.url}` : ''; say('cal-result', `Evento criado no calendário conectado.${link}`); lastCalendarRecord = { ...payload, provider, eventId: data.id, eventUrl: data.url }; calendarHistoryAction.markReady(); calendarNewButton.hidden = false; }
   catch (error) { say('cal-result', (error.message || 'Falha ao criar o evento.') + ' Tente novamente sem alterar os dados para consultar a mesma operação.'); }
   finally { $('cal-create-connected').disabled = false; }
-});
+}); }
 
 // CRM CSV mini-assistant. Deterministic lookups, not generative AI.
 let crmHeaders = [], crmViewRows = [];
@@ -1314,9 +1336,12 @@ function filterCRM() {
   const list = connectedList ? `<div class="crm-deal-list">${crmViewRows.slice(0, 200).map(row => `<article class="crm-deal"><div><strong>${esc(row.name || row.externalId)}</strong><p>${esc([row.company, row.status, row.owner].filter(Boolean).join(' · '))}</p>${row.next ? `<p>Próximo contato: ${esc(row.next)}</p>` : ''}</div><div class="row-actions"><button class="tool-button secondary" data-crm-followup="${row.id}">Adicionar à agenda</button><button class="tool-button secondary" data-crm-qualify="${row.id}">Registrar qualificação</button></div></article>`).join('')}</div>` : `<div class="table-scroll"><table class="data-preview"><thead><tr>${head}<th>Ação</th></tr></thead><tbody>${body}</tbody></table></div>`;
   $('crm-result').innerHTML = crmViewRows.length ? `${list}${crmViewRows.length > 200 ? `<p class="tool-help">Exibindo 200 de ${crmViewRows.length}. A exportação contém todos os resultados.</p>` : ''}` : 'Nenhuma oportunidade corresponde a esses filtros.';
   $('crm-export').hidden = crmViewRows.length === 0;
+  if (crmViewRows.length) window.kitOfferNext?.($('crm-result'));
 }
-$('crm-file').addEventListener('change', async (e) => {
+if (document.getElementById("crm-file")) { $('crm-file').addEventListener('change', async (e) => {
   const file = e.target.files[0]; if (!file) return;
+  $('crm-ask').disabled = true;
+  try {
   crmRows = []; crmViewRows = []; $('crm-owner').replaceChildren(new Option('Todos', '')); $('crm-stage').replaceChildren(new Option('Todas as etapas', '')); $('crm-export').hidden = true; $('crm-summary').replaceChildren(); $('crm-result').replaceChildren(); say('crm-loaded', 'Lendo a exportação localmente…');
   if (file.size > 10 * 1024 * 1024) return say('crm-loaded', 'O arquivo excede o limite de 10 MB.');
   let text; try { text = await file.text(); } catch { return say('crm-loaded', 'Não foi possível ler o arquivo.'); }
@@ -1329,20 +1354,21 @@ $('crm-file').addEventListener('change', async (e) => {
   const known = [['empresa', /empresa|company|account|organization/i], ['contato', /nome|contato|contact|lead/i], ['etapa', /status|etapa|fase|stage/i], ['responsável', /responsável|responsavel|vendedor|owner/i], ['valor', /valor|value|amount|receita|revenue/i], ['próximo contato', /próximo|proximo|follow.?up|retorno|next.?activity/i]].filter(([, pattern]) => crmHeaders.some((header) => pattern.test(header))).map(([name]) => name);
   say('crm-loaded', `${file.name} · ${crmRows.length} registros lidos. Campos reconhecidos: ${known.length ? known.join(', ') : 'nenhum campo padrão; a busca ainda consulta todas as colunas.'}`);
   filterCRM();
-});
-$('crm-ask').addEventListener('click', filterCRM);
-$('crm-view').addEventListener('change', filterCRM);
-$('crm-owner').addEventListener('change', filterCRM);
-$('crm-stage').addEventListener('change', filterCRM);
-$('crm-question').addEventListener('keydown', (event) => { if (event.key === 'Enter') filterCRM(); });
-$('crm-export').addEventListener('click', () => { if (crmViewRows.length) downloadCSV([crmHeaders, ...crmViewRows.map((row) => row.raw)], 'oportunidades-filtradas.csv'); });
+  } finally { $('crm-ask').disabled = false; }
+}); }
+if (document.getElementById("crm-ask")) { $('crm-ask').addEventListener('click', filterCRM); }
+if (document.getElementById("crm-view")) { $('crm-view').addEventListener('change', filterCRM); }
+if (document.getElementById("crm-owner")) { $('crm-owner').addEventListener('change', filterCRM); }
+if (document.getElementById("crm-stage")) { $('crm-stage').addEventListener('change', filterCRM); }
+if (document.getElementById("crm-question")) { $('crm-question').addEventListener('keydown', (event) => { if (event.key === 'Enter') filterCRM(); }); }
+if (document.getElementById("crm-export")) { $('crm-export').addEventListener('click', () => { if (crmViewRows.length) downloadCSV([crmHeaders, ...crmViewRows.map((row) => row.raw)], 'oportunidades-filtradas.csv'); }); }
 let crmPageCursors = [''], crmPageIndex = 0, crmNextCursor = null;
 const crmPagination = document.createElement('nav');
 crmPagination.className = 'crm-pagination'; crmPagination.setAttribute('aria-label', 'Páginas do CRM'); crmPagination.hidden = true;
 const crmPrevious = document.createElement('button'), crmNext = document.createElement('button'), crmPageLabel = document.createElement('span');
 for (const button of [crmPrevious, crmNext]) { button.type = 'button'; button.className = 'tool-button secondary'; }
 crmPrevious.textContent = 'Página anterior'; crmNext.textContent = 'Próxima página';
-crmPagination.append(crmPrevious, crmPageLabel, crmNext); $('crm-result').after(crmPagination);
+crmPagination.append(crmPrevious, crmPageLabel, crmNext); if (document.getElementById("crm-result")) { $('crm-result').after(crmPagination); }
 async function loadCRMPage(index, cursor = '') {
   const provider = $('crm-provider').value, organizationId = activeOrganizationForStorage();
   if (!provider || !organizationId) return say('crm-loaded', 'Entre na sua conta, selecione uma organização e conecte HubSpot ou Pipedrive em Minha conta.');
@@ -1363,10 +1389,10 @@ async function loadCRMPage(index, cursor = '') {
   } catch (error) { crmPagination.hidden = true; say('crm-loaded', error.message || 'Não foi possível consultar o CRM. Confira a conexão em Minha conta.'); }
   finally { $('crm-load-provider').disabled = $('crm-provider').disabled = false; crmPrevious.disabled = crmPageIndex === 0; crmNext.disabled = !crmNextCursor; }
 }
-$('crm-load-provider').addEventListener('click', () => { void loadCRMPage(0); });
+if (document.getElementById("crm-load-provider")) { $('crm-load-provider').addEventListener('click', () => { void loadCRMPage(0); }); }
 crmPrevious.addEventListener('click', () => { if (crmPageIndex > 0) void loadCRMPage(crmPageIndex - 1, crmPageCursors[crmPageIndex - 1]); });
 crmNext.addEventListener('click', () => { if (crmNextCursor) void loadCRMPage(crmPageIndex + 1, crmNextCursor); });
-$('crm-provider').addEventListener('change', () => { crmPagination.hidden = true; crmPageCursors = ['']; crmPageIndex = 0; crmNextCursor = null; crmRows = []; crmViewRows = []; $('crm-result').replaceChildren(); $('crm-summary').replaceChildren(); $('crm-load-provider').disabled = $('crm-provider').selectedOptions[0]?.disabled || !activeOrganizationForStorage(); });
+if (document.getElementById("crm-provider")) { $('crm-provider').addEventListener('change', () => { crmPagination.hidden = true; crmPageCursors = ['']; crmPageIndex = 0; crmNextCursor = null; crmRows = []; crmViewRows = []; $('crm-result').replaceChildren(); $('crm-summary').replaceChildren(); $('crm-load-provider').disabled = $('crm-provider').selectedOptions[0]?.disabled || !activeOrganizationForStorage(); }); }
 async function refreshProviderChoices() {
   const organizationId = activeOrganizationForStorage();
   if (!organizationId) { $('crm-load-provider').disabled = true; $('crm-loaded').textContent = 'Conecte um CRM em Minha conta para consultar dados online.'; return; }
@@ -1374,14 +1400,14 @@ async function refreshProviderChoices() {
     const response = await fetch(`/api/integrations?organizationId=${encodeURIComponent(organizationId)}`, { credentials: 'same-origin', cache: 'no-store' }), data = await response.json();
     if (!response.ok) return;
     const connected = new Set((data.providers || []).filter((provider) => provider.connected).map((provider) => provider.id));
-    for (const option of $('crm-provider').options) if (option.value) option.disabled = !connected.has(option.value);
-    for (const option of $('cal-provider').options) if (option.value) option.disabled = !connected.has(option.value);
+    for (const option of ($('crm-provider')?.options || [])) if (option.value) option.disabled = !connected.has(option.value);
+    for (const option of ($('cal-provider')?.options || [])) if (option.value) option.disabled = !connected.has(option.value);
     $('crm-load-provider').disabled = !connected.has($('crm-provider').value);
     if (!connected.has($('crm-provider').value)) say('crm-loaded', 'Conecte HubSpot ou Pipedrive em Minha conta para consultar negócios.');
   } catch { /* Local CSV tools remain available without account integrations. */ }
 }
-refreshProviderChoices();
-$('crm-result').addEventListener('click', (event) => {
+if (document.getElementById("crm-provider")) { refreshProviderChoices(); }
+if (document.getElementById("crm-result")) { $('crm-result').addEventListener('click', (event) => {
   const button = event.target.closest('[data-crm-followup]'); if (!button) return;
   const row = crmRows.find((item) => item.id === Number(button.dataset.crmFollowup)); if (!row) return;
   const crmProvider = row.provider || 'csv';
@@ -1394,7 +1420,7 @@ $('crm-result').addEventListener('click', (event) => {
   const result = createOpportunity({ id: stableKey, crmProvider, crmDealId: String(stableId), name: row.name || row.company || 'Oportunidade do CRM', company: row.company || '', action: row.status ? `Retomar ${row.status.toLocaleLowerCase('pt-BR')} e confirmar o próximo passo.` : 'Retomar contato e confirmar o próximo passo.', date: row.date && row.date >= todayISO() ? row.date : addDaysISO(todayISO(), 1), lastContactDate, staleAfterDays: 7, opportunityValue: row.amount || 0, stage: row.status || 'Importada do CRM', priority: row.date && row.date < todayISO() ? 'alta' : 'normal', source: row.provider ? 'crm-connected' : 'crm-csv', done: Boolean(outcome), outcome });
   say('f-list', result.created ? `${result.entry.name} adicionada à agenda única. O registro mantém a referência do CRM/CSV para evitar criar cópias na próxima consulta.` : `${result.entry.name} já está na agenda única; nenhum duplicado foi criado.`);
   window.kitNavigateToTool?.('tool-followup');
-});
+}); }
 
 function normalizeCRMDate(value) {
   const raw = String(value ?? '').trim();
@@ -1485,13 +1511,13 @@ function validBackupRecord(key, item) {
   }
   return false;
 }
-$('backup-export').addEventListener('click', () => {
+if (document.getElementById("backup-export")) { $('backup-export').addEventListener('click', () => {
   const data = Object.fromEntries(backupKeys.map((key) => [key, readStore(key)]));
   const blob = new Blob([JSON.stringify({ format: 'kitvolupai-backup', version: 2, exportedAt: new Date().toISOString(), data }, null, 2)], { type: 'application/json' });
   const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = `kit-volupai-backup-${todayISO()}.json`; link.click(); window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   say('backup-status', 'Backup baixado. Guarde o arquivo em um local protegido; ele pode conter dados de clientes.');
-});
-$('backup-file').addEventListener('change', async (event) => {
+}); }
+if (document.getElementById("backup-file")) { $('backup-file').addEventListener('change', async (event) => {
   const file = event.target.files[0]; event.target.value = ''; if (!file) return;
   say('backup-status', '');
   if (file.size > 5 * 1024 * 1024) return say('backup-status', 'O arquivo de backup excede o limite de 5 MB.');
@@ -1551,4 +1577,4 @@ $('backup-file').addEventListener('change', async (event) => {
   for(const [key,diff] of pending) window.kitSyncStore?.(key,diff);
   migrateLegacyStaleOpportunities(); migrateLegacyLeads(); renderCompanies(); renderLeads(); renderFollowups(); renderGoalScenarios(); renderToolHistory(); loadPricingPolicy(); loadLeadPolicy();
   say('backup-status', 'Backup importado e mesclado.');
-});
+}); }

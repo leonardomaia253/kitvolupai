@@ -53,8 +53,10 @@ export async function checkBillingProvider(env, mode, fetcher = fetch) {
   const p = product.data;
   const productStatus = product.error || (p?.id === productId && p.devMode === sandbox && p.status === 'ACTIVE' && p.currency === 'BRL' && p.price === PLAN_PRICE_CENTS && String(p.cycle).toUpperCase() === 'MONTHLY' ? 'ok' : 'mismatch');
   const matches = Array.isArray(hooks.data) ? hooks.data.filter(h => h.endpoint === endpoint && h.devMode === sandbox) : [];
-  const webhook = hooks.error || (!Array.isArray(hooks.data) ? 'invalid_response' : matches.length === 0 ? (hooks.pagination?.hasMore ? 'incomplete_list' : 'missing') : matches.length > 1 ? 'duplicate' : matches[0].v2 !== true ? 'wrong_version' : EVENTS.every(event => matches[0].events?.includes(event)) ? 'ok' : 'missing_events');
-  return { product: productStatus, webhook };
+  const missingEvents = matches.length === 1 && matches[0].v2 === true
+    ? EVENTS.filter(event => !Array.isArray(matches[0].events) || !matches[0].events.includes(event)) : [];
+  const webhook = hooks.error || (!Array.isArray(hooks.data) ? 'invalid_response' : matches.length === 0 ? (hooks.pagination?.hasMore ? 'incomplete_list' : 'missing') : matches.length > 1 ? 'duplicate' : matches[0].v2 !== true ? 'wrong_version' : missingEvents.length === 0 ? 'ok' : 'missing_events');
+  return { product: productStatus, webhook, ...(webhook === 'missing_events' ? { missingEvents } : {}) };
 }
 
 export async function refreshBillingHealth(env) {

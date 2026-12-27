@@ -19,11 +19,15 @@
       if (current!==generation) return;
       const table=document.createElement('table'), body=document.createElement('tbody');
       for (const item of data.items) {
-        const row=document.createElement('tr'), label=cell('th',names[item.key] || ({documents:'Documentos',ai:'IA'})[item.key] || item.key);
-        label.scope='row'; row.append(label,cell('td',`${item.used} / ${item.limit}`)); body.append(row);
+        const row=document.createElement('tr'), label=cell('th',names[item.key] || ({documents:'Documentos',ai:'IA',seo_hour:'SEO por hora',seo_day:'SEO por dia'})[item.key] || item.key);
+        const renewal=item.renewsAt?new Date(item.renewsAt).toLocaleString('pt-BR'): 'Sem uso na janela';
+        label.scope='row'; row.append(label,cell('td',`${item.used} / ${item.limit}`),cell('td',String(item.remaining)),cell('td',renewal)); body.append(row);
       }
-      table.append(body);
-      usageRoot.replaceChildren(cell('p',`${data.tier==='pro'?'Pro':'Gratuito'} · desde ${new Date(data.periodStart).toLocaleDateString('pt-BR',{timeZone:'UTC'})}`),table);
+      const head=document.createElement('thead'), header=document.createElement('tr');
+      for(const title of ['Recurso','Usado / limite','Restante','Próxima renovação']) { const th=cell('th',title); th.scope='col'; header.append(th); }
+      head.append(header); table.append(head,body);
+      const cost=(data.estimatedAiCostMicroBrl/1000000).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+      usageRoot.replaceChildren(cell('p',`${data.tier==='pro'?'Pro':'Gratuito'} · desde ${new Date(data.periodStart).toLocaleDateString('pt-BR',{timeZone:'UTC'})}`),table,cell('p',`Custo estimado de IA no período: ${cost}. SEO usa janelas móveis.`));
     } catch { if (current===generation) usageRoot.textContent='Não foi possível consultar o consumo. Tente atualizar.'; }
   }
   window.addEventListener('kit:organization-changed',()=>void loadUsage());

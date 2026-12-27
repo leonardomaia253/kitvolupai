@@ -1,0 +1,34 @@
+---
+import VolupBrand from '../components/VolupBrand.astro';
+---
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex,nofollow" />
+  <title>Suporte · Kit Volup AI</title>
+  <link rel="stylesheet" href="/static/volup-brand.css?v=7" />
+  <link rel="stylesheet" href="/static/support.css?v=1" />
+  <script is:inline src="/static/support.js?v=1" defer></script>
+</head>
+<body class="support-page">
+  <header class="support-header"><VolupBrand /><nav><a href="/ferramentas/">Ferramentas</a><a href="/conta/">Minha conta</a></nav></header>
+  <main>
+    <a class="support-back" href="/conta/">← Voltar à conta</a>
+    <h1 id="support-title">Suporte</h1>
+    <p id="support-intro">Abra um chamado e acompanhe o andamento pelo seu histórico.</p>
+    <p id="support-status" role="status" aria-live="polite"></p>
+    <form id="support-form" hidden>
+      <h2>Novo chamado</h2>
+      <label>Categoria<select name="category" aria-label="Categoria" required><option value="">Selecione</option><option value="account">Conta</option><option value="billing">Cobrança</option><option value="technical">Problema técnico</option><option value="other">Outro assunto</option></select></label>
+      <label>Assunto<input name="subject" required minlength="5" maxlength="160" /></label>
+      <label>Descrição<textarea name="message" required minlength="10" maxlength="4000" rows="5" aria-describedby="support-hint"></textarea></label>
+      <p id="support-hint">Descreva o problema e os passos para reproduzi-lo. Não inclua senhas, tokens ou dados de cartão.</p>
+      <button type="submit">Enviar chamado</button>
+    </form>
+    <section class="support-history"><h2>Chamados</h2><div id="support-list"></div></section>
+    <p>Também pode escrever para <a href="mailto:contato@volupai.com">contato@volupai.com</a>.</p>
+  </main>
+</body>
+</html>

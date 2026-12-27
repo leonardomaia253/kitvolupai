@@ -6,8 +6,8 @@
   "routes": [{ "pattern": "kit.volupai.com", "custom_domain": true }],
   "compatibility_date": "2026-12-12",
   "compatibility_flags": ["nodejs_compat", "fetch_redirect_error"],
-  "assets": { "directory": "./frontend/dist", "binding": "ASSETS", "run_worker_first": true },
-  "triggers": { "crons": ["* * * * *"] },
+  "assets": { "directory": "./frontend/dist", "binding": "ASSETS", "run_worker_first": ["/*", "!/_astro/*", "!/static/*", "!/ferramentas/*"] },
+  "triggers": { "crons": ["*/5 * * * *"] },
   "observability": {
     "enabled": true,
     "redact_query_string": true,
@@ -15,6 +15,10 @@
     "traces": { "enabled": true, "head_sampling_rate": 0.1 }
   },
   "vars": {
+    "AI_ESTIMATED_COST_MICRO_BRL": "50000",
+    "AI_MONTHLY_BUDGET_MICRO_BRL": "500000000",
+    "SEO_MONTHLY_REQUEST_BUDGET": "10000",
+    "BUDGET_ALERT_EMAIL_ENABLED": "true",
     "APP_ORIGIN": "https://kit.volupai.com",
     "TRANSPARENT_BILLING_ENABLED": "true",
     "ABACATEPAY_PUBLIC_KEY": "pk_z51eYMQ20skyrhQ4yPRf5xRk",

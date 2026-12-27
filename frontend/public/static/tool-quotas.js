@@ -1,7 +1,7 @@
 void (async () => {
   const policy = {
     'tool-discount': { tool: 'pricing', actions: ['d-calc'] },
-    'tool-cnpj': { tool: 'cnpj', actions: ['cnpj-search'] },
+    'tool-cnpj': { tool: 'cnpj' },
     'tool-lead': { tool: 'leads', actions: ['l-score'] },
     'tool-csv': { tool: 'csv', changes: ['csv-file'] },
     'tool-followup': { tool: 'followups', actions: ['f-add'] },
@@ -9,18 +9,22 @@ void (async () => {
     'tool-messages': { tool: 'messages', actions: ['msg-generate'] },
     'tool-goals': { tool: 'goals', actions: ['g-calc'] },
     'tool-search': { tool: 'materials', actions: ['materials-search', 'materials-search-shared', 'materials-share'] },
-    'tool-short': { tool: 'links', actions: ['short-create'] },
+    'tool-short': { tool: 'links' },
     'tool-commission': { tool: 'commission', actions: ['c-calc'] },
-    'tool-calendar': { tool: 'calendar', actions: ['cal-create', 'cal-check-availability', 'cal-create-connected'] },
+    'tool-calendar': { tool: 'calendar', actions: ['cal-create', 'cal-check-availability'] },
     'tool-crm': { tool: 'crm', actions: ['crm-load-provider', 'crm-ask'], changes: ['crm-file'] },
-    'tool-duns': { tool: 'duns', actions: ['duns-prepare', 'duns-lookup-cnpj'] },
+    'tool-duns': { tool: 'duns', actions: ['duns-prepare'] },
   };
   const proposalPolicy = { tool: 'proposal' };
   // Keep the interface aligned with the server's current limits.
   const guardedIds = new Set(Object.values(policy).flatMap(item => [...(item.actions || []), ...(item.changes || [])]));
+  const queued = new Map();
   const guard = event => {
     const target = event.target instanceof Element ? event.target.closest('[id]') : null;
-    if (target && guardedIds.has(target.id)) { event.preventDefault(); event.stopImmediatePropagation(); }
+    if (target && guardedIds.has(target.id)) {
+      event.preventDefault(); event.stopImmediatePropagation();
+      queued.set(target, event.type);
+    }
   };
   document.addEventListener('click', guard, true);
   document.addEventListener('change', guard, true);
@@ -71,7 +75,7 @@ void (async () => {
     if (!notice) { notice = document.createElement('p'); notice.className = 'tool-quota-notice'; notice.setAttribute('role', 'alert'); card.querySelector('.tool-content')?.prepend(notice); }
     notice.replaceChildren(document.createTextNode(message));
     if (showPlan) {
-      const link = document.createElement('a'); link.href = '/conta/'; link.textContent = ' Ver plano Pro, R$ 99,90 por mês.'; notice.append(link);
+      const link = document.createElement('a'); link.href = '/planos/'; link.textContent = 'Comparar com o Pro'; notice.append(link);
     }
   };
   async function reserve(card, item) {
@@ -109,6 +113,28 @@ void (async () => {
     if (node.id === 'duns-lookup-cnpj') {
       const cnpj = document.getElementById('duns-cnpj').value.toUpperCase().replace(/[^0-9A-Z]/g, '');
       if (!/^[0-9A-Z]{12}[0-9]{2}$/.test(cnpj)) { node.dispatchEvent(new CustomEvent('duns-invalid')); return; }
+    } else if (node.id === 'c-calc') {
+      const requiredValues = ['c-sales', 'c-base', 'c-bonus'].map((id) => document.getElementById(id));
+      const missing = requiredValues.find((input) => !input.value.trim());
+      if (missing) {
+        missing.setCustomValidity('Preencha este campo para calcular a estimativa.');
+        missing.reportValidity();
+        missing.addEventListener('input', () => missing.setCustomValidity(''), { once: true });
+        return;
+      }
+      const commissionInputs = [...requiredValues, document.getElementById('c-cancelled'), document.getElementById('c-goal')];
+      const invalid = commissionInputs.find((input) => !input.checkValidity());
+      if (invalid) { invalid.reportValidity(); return; }
+      const sales = Number(requiredValues[0].value);
+      const cancelled = document.getElementById('c-cancelled');
+      if (Number(cancelled.value) > sales || commissionInputs.slice(0, 1).concat(commissionInputs.slice(3)).some(input => Number(input.value) > 1e12)) {
+        const field = Number(cancelled.value) > sales ? cancelled : commissionInputs.find(input => Number(input.value) > 1e12);
+        field.setCustomValidity('Confira os valores. Cancelamentos não podem exceder as vendas e valores monetários devem ser até 1 trilhão.');
+        field.reportValidity();
+        field.addEventListener('input', () => field.setCustomValidity(''), { once: true });
+        return;
+      }
+      if (node.form && !node.form.reportValidity()) return;
     } else if (node.form && !node.form.reportValidity()) return;
     if (node.disabled) return;
     node.disabled = true;
@@ -139,4 +165,11 @@ void (async () => {
     }
     organization.value = activeOrg();
   });
+  // A file may be selected while the catalog is loading. Deliver its change
+  // after the quota listeners are installed so the selection is not lost.
+  for (const [node, type] of queued) {
+    if (!node.isConnected) continue;
+    if (type === 'change') node.dispatchEvent(new Event('change', { bubbles: true }));
+    else node.click();
+  }
 })();

@@ -32,9 +32,25 @@
 
 .layout .fields input,.layout .fields select,.layout .fields textarea,.layout .item-row input{min-height:46px;font-size:16px}
 .layout .items-heading .text-button{min-height:44px;padding:10px}
-.layout .item-row{grid-template-columns:minmax(0,1fr) 62px 115px 44px}
-.layout .remove-item{width:44px;min-width:44px;height:44px;min-height:44px;display:grid;place-items:center;font-size:22px}
+.layout .item-row{grid-template-columns:minmax(0,1fr) 62px 115px minmax(86px,auto)}
+.layout .remove-item{width:100%;min-width:86px;height:44px;min-height:44px;padding:0 8px;display:grid;place-items:center;border:1px solid var(--line);background:var(--paper);border-radius:4px;font-size:14px;white-space:nowrap;color:#58645c}
+.layout .remove-item:hover{border-color:#a44437;background:#fff8f6;color:#8f3327}
 .layout :focus-visible{outline:2px solid var(--green);outline-offset:3px}
+
+/* Author-controlled select spacing with a consistent caret. */
+.tools-page select,.account-page select,.layout select,.catalog-shortcuts select{appearance:none!important;-webkit-appearance:none!important;padding-right:32px!important}
+.tools-page select,.account-page select,.layout select,.catalog-shortcuts select{background-image:url("/static/select-chevron.svg")!important;background-repeat:no-repeat!important;background-position:right 12px center!important}
+.tools-page .history-panel:not([open])>.tool-help,.tools-page .backup-panel:not([open])>.backup-content,.tools-page details:not([open])>.backup-content{display:none!important}
+.tools-page #cnpj-saved .tool-empty-state{color:#46534b}
+.tools-page #cnpj-count,.tools-page #history-count,.tools-page .tool-list-heading>span{color:#46534b}
+.tools-page .history-panel>summary span{color:#46534b}
+.proposal-document .doc-kicker,.proposal-document .label-small{color:#536057}
+.proposal-document .doc-number span{color:#46534b}
+.proposal-document .doc-footer{color:#46534b}
+.tools-page .tool-help,.tools-page .saved-row small{color:#46534b}
+.tools-page .cnpj-history>summary span,.tools-page .history-panel>summary span{color:#46534b;font-size:14px}
+.tools-page details:not([open])> :not(summary){display:none!important}
+.tools-page .top-nav a{font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
 
 /* Keep the tool directory and focused task pages on the shared site theme. */
 .tools-page .top-nav a{font-size:14px}
@@ -65,12 +81,15 @@
   .tools-page .flow-step-text{font-size:12px}
   .tools-page .focus-stage .flow-prev,.tools-page .focus-stage .flow-next{min-height:46px}
   .tools-page .focus-stage .tool-content>.tool-button{min-height:48px}
-  .layout .item-row{grid-template-columns:minmax(0,1fr) 54px 100px 44px;gap:5px}
+  .layout .item-row{grid-template-columns:minmax(0,1fr) 54px 100px minmax(86px,auto);gap:5px}
   .layout .item-row input{font-size:16px}
   .account-shell{width:min(1070px,calc(100% - 32px))}
 }
 
 @media(max-width:760px){
+  .layout .item-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 86px;gap:8px}
+  .layout .item-row>label:first-child{grid-column:1/-1}
+  .layout .remove-item{grid-column:3;grid-row:2}
   .tools-page.focused-tool-page .topbar{height:auto;min-height:54px;padding:8px 16px;flex-wrap:wrap;row-gap:4px}
   .tools-page.focused-tool-page .top-nav{order:2;flex:0 0 100%;width:100%;justify-content:space-between;gap:8px;overflow-x:auto;scrollbar-width:none}
   .tools-page.focused-tool-page .top-nav::-webkit-scrollbar{display:none}

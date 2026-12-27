@@ -12,12 +12,15 @@ import VolupBrand from "../components/VolupBrand.astro";
   <meta property="og:url" content="https://kit.volupai.com/">
   <title>Kit Comercial Volup AI — ferramentas para vender melhor</title>
   <link rel="stylesheet" href="/static/style.css?v=3"><link rel="stylesheet" href="/static/volup-brand.css?v=6"><link rel="stylesheet" href="/static/home.css?v=6">
+  <link rel="stylesheet" href="/static/conversion.css?v=1">
+  <script is:inline src="/static/funnel.js?v=2" defer></script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Kit Comercial Volup AI","applicationCategory":"BusinessApplication","operatingSystem":"Web","description":"Kit gratuito e open source com ferramentas práticas para times comerciais.","offers":{"@type":"Offer","price":"0","priceCurrency":"BRL"},"publisher":{"@type":"Organization","name":"Volup AI"}}</script>
+<script>import "../scripts/web-vitals.js";</script>
 </head>
 <body class="home-page">
   <header class="site-nav">
     <VolupBrand />
-    <nav aria-label="Navegação principal"><a href="#o-kit">O kit</a><a href="#como-funciona">Como funciona</a><a href="/ferramentas/">Ferramentas</a><a href="/conta/">Minha conta</a></nav>
+    <nav aria-label="Navegação principal"><a href="#o-kit">O kit</a><a href="#como-funciona">Como funciona</a><a href="/ferramentas/">Ferramentas</a><a href="/planos/">Planos</a><a href="/conta/">Minha conta</a></nav>
     <a class="nav-action" href="/proposta/">Criar proposta</a>
   </header>
 
@@ -62,6 +65,7 @@ import VolupBrand from "../components/VolupBrand.astro";
       <div class="method-list"><article><div><h3>Encontre a ferramenta certa.</h3><p>Abra um fluxo para preço, prospecção, retorno, reunião ou proposta.</p></div></article><article><div><h3>Use com o processo atual.</h3><p>O kit complementa seu CRM. Os dados ficam no navegador ou no espaço da organização, conforme a ferramenta.</p></div></article><article><div><h3>Inspecione e adapte.</h3><p>O código é aberto para seu time revisar e ajustar às próprias necessidades.</p></div></article></div>
     </section>
 
+    <aside class="kit-plan-callout"><div><strong>Mais capacidade para sua equipe</strong><p>Compare as cotas gratuitas e os recursos de IA do Pro.</p></div><a href="/planos/">Comparar planos</a></aside>
     <section class="closing-scene"><div><h2>Comece pelo próximo<br>passo da venda.</h2></div><div class="closing-action"><p>Use as ferramentas sem cadastro. Alguns recursos com conta sincronizam dados da organização.</p><a href="/ferramentas/">Ver ferramentas</a><a href="/proposta/">Criar uma proposta</a></div></section>
   </main>
   <footer class="site-footer"><VolupBrand /><span>Uma iniciativa aberta da Volup AI.</span><div><a href="/privacidade/">Privacidade</a><a href="/termos/">Termos</a><a href="mailto:contato@volupai.com">Suporte</a><a href="https://github.com/leonardomaia253/kitvolupai" target="_blank" rel="noopener noreferrer">GitHub</a></div></footer>

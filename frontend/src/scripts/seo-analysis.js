@@ -17,7 +17,7 @@ if (runButton) {
     status.classList.add('is-error');
     if (data.upgradeRequired) {
       const link = document.createElement('a');
-      link.href = data.planUrl === '/conta/' ? '/conta/' : '/conta/';
+      link.href = '/planos/';
       link.className = 'seo-upgrade-link';
       link.textContent = 'Ver plano Pro';
       status.append(document.createTextNode(' '), link);
@@ -245,9 +245,11 @@ if (runButton) {
     const footnote = element('p', 'tool-help', 'Esta análise cobre somente a URL informada. Ela não mede posições de busca, backlinks, volume de palavras-chave nem indexação no Search Console.');
     report.append(footnote);
     report.hidden = false;
+    window.kitOfferNext?.(report);
     setStatus(data.fetchTime ? `Relatório recebido · medido em ${new Date(data.fetchTime).toLocaleString('pt-BR')}.` : 'Relatório recebido.');
   }
 
+  runButton.disabled = false;
   runButton.addEventListener('click', async () => {
     let target;
     try { target = publicUrl(urlInput.value); }

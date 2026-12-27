@@ -57,6 +57,9 @@ h1,h2,h3,.brand,.board-brand,.form-heading h2,.section-title h3,.tool-card summa
 .proposal-document .totals .grand-total{font-size:16px}
 .proposal-document .grand-total strong{font-size:20px}
 .proposal-document .doc-footer{font-size:13px}
+.proposal-document .doc-kicker,.proposal-document .label-small{color:#536057}
+.proposal-document .doc-number span,.proposal-document .doc-footer{color:#46534b}
+.proposal-document .doc-section th,.proposal-document .validity span{color:#536057}
 .top-nav{display:flex;align-items:center;gap:clamp(14px,3vw,32px)}
 .top-nav a{min-height:44px;display:inline-flex;align-items:center;color:var(--muted);font-size:15px;text-decoration:none}
 .top-nav a:hover{color:var(--green)}

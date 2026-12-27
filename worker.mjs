@@ -3,6 +3,8 @@ import { createAuth, verifiedSession } from "./auth.mjs";
 import { abacateWebhook, billingConfigured, cancelSubscription, getBillingMode, reconcileBilling } from "./billing.mjs";
 import { platformBillingMode } from "./platform-admin.mjs";
 import { aiFeature } from "./ai.mjs";
+import { supportApi } from "./support.mjs";
+import { readiness } from './health.mjs';
 import { acceptCurrentLegal, hasCurrentLegalAcceptance, PRIVACY_VERSION, TERMS_VERSION } from "./legal.mjs";
 import { readBoundedBytes, readBoundedText } from "./request-body.mjs";
 import { integrationApi, materialsApi } from "./integrations.mjs";
@@ -13,7 +15,7 @@ import { reconcileScheduled, recordBillingSchedulerHealth } from "./billing-sche
 import { scheduleTransparentSubscriptions } from './transparent-subscription-scheduler.mjs';
 import { transparentBillingApi, transparentCheckoutAvailable } from './transparent-billing-api.mjs';
 import { refreshBillingHealth, registerMissingProductionWebhook } from "./billing-health.mjs";
-import { reserveSeoQuota } from "./seo-quota.mjs";
+import { reserveSeoQuota, reserveOrganizationSeo } from "./seo-quota.mjs";
 import { needsLighthouseReview } from "./lighthouse-audits.mjs";
 import { scanPlayRepository, validPlayInput } from "./play-audit.mjs";
 import { signPlayCursor, readPlayCursor } from "./play-cursor.mjs";
@@ -23,8 +25,11 @@ import { saveProposal, savedProposalApi } from "./saved-proposals.mjs";
 import { validWorkspaceTimestamp, validPricingPolicy, validLeadPolicy, upsertWorkspaceChange, upsertWorkspaceDeletion } from './workspace-records.mjs';
 import { pricingApprovals, verifyProposalPricing } from './pricing-approvals.mjs';
 import { funnelMetricsApi } from './funnel-metrics.mjs';
+import { webVitalsApi } from './web-vitals-api.mjs';
+import { checkBudgetAlerts } from './budget-alerts.mjs';
 import { TOOL_LIMITS, SEO_LIMITS, publicPricing } from './pricing-catalog.mjs';
 import { organizationPlanUsage } from './pricing-usage.mjs';
+import { reserveServiceRequest } from './ai-cost.mjs';
 
 const encoder = new TextEncoder();
 const memory = new Map();
@@ -389,6 +394,31 @@ async function toolUsage(request, env, url, reservation = null) {
   } catch { return noStoreJson({ code: "quota_unavailable", error: "Não foi possível validar a cota agora." }, 503); }
 }
 
+// Server-owned operations reserve their own quota before contacting providers.
+async function meteredServerAction(request, env, url, tool, action) {
+  let organizationId='';
+  if (env.APP && env.AUTH_SECRET) {
+    const current=await currentSession(createAuth(env,request),request,env);
+    organizationId=current?.session?.activeOrganizationId || '';
+  }
+  const headers=new Headers(request.headers);
+  headers.set('Content-Type','application/json'); headers.delete('Content-Length');
+  const quotaUrl=new URL('/api/tools/usage',url);
+  const quotaRequest=new Request(quotaUrl,{method:'POST',headers,
+    body:JSON.stringify({tool,...(organizationId?{organizationId}:{})})});
+  const reservation={};
+  const quota=await toolUsage(quotaRequest,env,quotaUrl,reservation);
+  if (!quota.ok) return quota;
+  try {
+    const response=await action();
+    if (!response.ok && reservation.release) await reservation.release().catch(()=>{});
+    return response;
+  } catch (error) {
+    if (reservation.release) await reservation.release().catch(()=>{});
+    throw error;
+  }
+}
+
 async function staticAssetResponse(request, env) {
   if (!env.ASSETS) return new Response("Assets unavailable", { status: 503 });
   const url = new URL(request.url);
@@ -422,7 +452,7 @@ async function pagespeedApi(request, env, url) {
   const cacheDigest = new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(`v2\n${target.href}\n${strategy}`)));
   const cacheId = [...cacheDigest].map((byte) => byte.toString(16).padStart(2, "0")).join("");
   const cacheKey = new Request(`${url.origin}/__internal/pagespeed-cache/${cacheId}`);
-  let paid = false;
+  let paid = false, seoOrganization = null, seoUser = null, seoDevMode = 0;
   try {
     if (env.APP && env.AUTH_SECRET) {
       const session = await currentSession(createAuth(env, request), request, env);
@@ -431,6 +461,9 @@ async function pagespeedApi(request, env, url) {
         const billingMode = await getBillingMode(env);
         const subscription = await findEntitlement(env, organizationId, billingMode);
         paid = Boolean(subscription);
+        seoOrganization = organizationId;
+        seoUser = session.user.id;
+        seoDevMode = subscription?.dev_mode ?? 0;
       }
     }
   } catch { /* Billing/session lookup failure must retain the free quota. */ }
@@ -442,7 +475,9 @@ async function pagespeedApi(request, env, url) {
     if (!await allowDurable(env, request, "pagespeed-ip-hour", 60, 3600000) || !await allowDurable(env, request, "pagespeed-ip-day", 300, 86400000)) {
       return reply({ code: "network_rate_limited", error: "Esta rede atingiu o limite temporário de análises. Aguarde antes de tentar novamente." }, 429, { "Retry-After": "3600" });
     }
-    reservation = await reserveSeoQuota(env.LINKS, `ip-v1:${paid ? "pro" : "free"}:${ipKey}`, hourlyLimit, dailyLimit);
+    reservation = seoOrganization
+      ? await reserveOrganizationSeo(env.APP, seoOrganization, seoUser, seoDevMode, {hour:hourlyLimit,day:dailyLimit})
+      : await reserveSeoQuota(env.LINKS, `ip-v1:free:${ipKey}`, hourlyLimit, dailyLimit);
     if (!reservation) {
       return reply({ code: "rate_limited", error: paid ? "O limite Pro de análises foi atingido. Aguarde a renovação da cota." : "O limite gratuito de análises foi atingido. Aguarde a renovação da cota ou consulte o plano Pro.", upgradeRequired: !paid, planUrl: "/conta/", tier: paid ? "pro" : "free", hourlyLimit, dailyLimit }, 429);
     }
@@ -459,6 +494,16 @@ async function pagespeedApi(request, env, url) {
     const cached = await cache.match(cacheKey);
     if (cached) return reply(await cached.json());
   } catch { /* Cache failures must not prevent a fresh PageSpeed analysis. */ }
+
+  try {
+    const configured=Number(env.SEO_MONTHLY_REQUEST_BUDGET || 10000);
+    const limit=Number.isSafeInteger(configured) && configured>0 ? configured : 10000;
+    if (!await reserveServiceRequest(env,'pagespeed',limit)) {
+      return await failed({code:'service_budget_reached',error:'O limite operacional de análises SEO foi atingido. Tente no próximo mês.'},503);
+    }
+  } catch {
+    return await failed({code:'quota_unavailable',error:'Não foi possível reservar o uso do serviço SEO.'},503);
+  }
 
   const endpoint = new URL("https://www.googleapis.com/pagespeedonline/v5/runPagespeed");
   endpoint.searchParams.set("url", target.href);
@@ -628,7 +673,7 @@ function proposalData(form) {
 function proposalHtml(p) {
   const money = value => new Intl.NumberFormat("pt-BR", { style: "currency", currency: p.currency }).format(value);
   const rows = p.items.map(item => `<tr><td>${enc(item.description)}</td><td>${item.quantity}</td><td>${money(item.unitPrice)}</td><td>${money(item.total)}</td></tr>`).join("");
-  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#f7f6f2"><title>Proposta ${enc(p.number)}</title><script src="/static/proposal-print.js" defer></script><link rel="stylesheet" href="/static/style.css?v=3"><link rel="stylesheet" href="/static/volup-brand.css?v=6"></head><body class="document-body"><nav class="document-actions no-print" aria-label="Ações da proposta"><a class="volup-brand" href="/ferramentas/" aria-label="Volup AI — ferramentas"><img src="/static/volup-logo-cropped.png" width="401" height="144" alt=""></a><button class="print-button" type="button" id="print-proposal">Imprimir ou salvar PDF</button></nav><main class="proposal-document"><header class="doc-header"><div><h1>${enc(p.title)}</h1></div><p class="doc-number">${enc(p.number)}<br><span>Emitida em ${enc(p.date)}<br>Válida até ${enc(p.validUntil)}</span></p></header><div class="accent-rule" aria-hidden="true"></div><section class="parties" aria-label="Partes da proposta"><div><p class="label-small">Cliente</p><h2>${enc(p.client)}</h2><p>${enc(p.clientEmail)}</p></div><div><p class="label-small">Proponente</p><h2>${enc(p.seller)}</h2><p>${enc(p.sellerEmail)}</p></div></section>${p.summary ? `<section class="doc-section"><h2>Resumo</h2><p class="doc-copy">${enc(p.summary).replace(/\n/g,"<br>")}</p></section>` : ""}<section class="doc-section"><h2>Itens da proposta</h2><div class="proposal-table-wrap"><table><thead><tr><th scope="col">Descrição</th><th scope="col">Qtd.</th><th scope="col">Valor unitário</th><th scope="col">Total</th></tr></thead><tbody>${rows}</tbody></table></div><div class="totals"><div><span>Subtotal</span><strong>${money(p.subtotal)}</strong></div><div><span>Desconto</span><strong>${p.discount}%</strong></div><div><span>Impostos</span><strong>${p.tax}%</strong></div><div class="grand-total"><span>Total</span><strong>${money(p.grandTotal)}</strong></div></div></section>${p.terms ? `<section class="doc-section"><h2>Condições comerciais</h2><p class="doc-copy">${enc(p.terms).replace(/\n/g,"<br>")}</p></section>` : ""}<footer class="doc-footer"><span>Volup AI · Kit Comercial</span><span>${enc(p.number)}</span></footer></main></body></html>`;
+  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#f7f6f2"><title>Proposta ${enc(p.number)}</title><script src="/static/proposal-print.js" defer></script><link rel="stylesheet" href="/static/style.css?v=3"><link rel="stylesheet" href="/static/volup-brand.css?v=7"></head><body class="document-body"><nav class="document-actions no-print" aria-label="Ações da proposta"><a class="volup-brand" href="/ferramentas/" aria-label="Volup AI — ferramentas"><img src="/static/volup-logo-cropped.png" width="401" height="144" alt=""></a><button class="print-button" type="button" id="print-proposal">Imprimir ou salvar PDF</button></nav><main class="proposal-document"><header class="doc-header"><div><h1>${enc(p.title)}</h1></div><p class="doc-number">${enc(p.number)}<br><span>Emitida em ${enc(p.date)}<br>Válida até ${enc(p.validUntil)}</span></p></header><div class="accent-rule" aria-hidden="true"></div><section class="parties" aria-label="Partes da proposta"><div><p class="label-small">Cliente</p><h2>${enc(p.client)}</h2><p>${enc(p.clientEmail)}</p></div><div><p class="label-small">Proponente</p><h2>${enc(p.seller)}</h2><p>${enc(p.sellerEmail)}</p></div></section>${p.summary ? `<section class="doc-section"><h2>Resumo</h2><p class="doc-copy">${enc(p.summary).replace(/\n/g,"<br>")}</p></section>` : ""}<section class="doc-section"><h2>Itens da proposta</h2><div class="proposal-table-wrap"><table><thead><tr><th scope="col">Descrição</th><th scope="col">Qtd.</th><th scope="col">Valor unitário</th><th scope="col">Total</th></tr></thead><tbody>${rows}</tbody></table></div><div class="totals"><div><span>Subtotal</span><strong>${money(p.subtotal)}</strong></div><div><span>Desconto</span><strong>${p.discount}%</strong></div><div><span>Impostos</span><strong>${p.tax}%</strong></div><div class="grand-total"><span>Total</span><strong>${money(p.grandTotal)}</strong></div></div></section>${p.terms ? `<section class="doc-section"><h2>Condições comerciais</h2><p class="doc-copy">${enc(p.terms).replace(/\n/g,"<br>")}</p></section>` : ""}<footer class="doc-footer"><span>Volup AI · Kit Comercial</span><span>${enc(p.number)}</span></footer></main></body></html>`;
 }
 
 function restoreProposalForm(html, form) {
@@ -669,6 +714,14 @@ export default {
     if (maintenance && env.APP) ctx.waitUntil(env.APP.prepare(
       "DELETE FROM funnel_event_dedupe WHERE event_id IN (SELECT event_id FROM funnel_event_dedupe WHERE created_at<? LIMIT 1000)"
     ).bind(new Date(Date.now()-2*86400000).toISOString()).run().catch(()=>{}));
+    if (maintenance && env.APP) ctx.waitUntil(env.APP.prepare(
+      "DELETE FROM guest_document_usage WHERE rowid IN (SELECT rowid FROM guest_document_usage WHERE month_utc<? LIMIT 1000)"
+    ).bind(new Date(Date.UTC(new Date(scheduledTime).getUTCFullYear(),new Date(scheduledTime).getUTCMonth()-2,1)).toISOString().slice(0,7)).run().catch(()=>console.error('Guest quota cleanup failed.')));
+    if (maintenance && env.APP) {
+      ctx.waitUntil(checkBudgetAlerts(env,new Date(scheduledTime)).catch(()=>console.error('Budget monitoring failed.')));
+      ctx.waitUntil(env.APP.prepare("DELETE FROM web_vital_histogram WHERE rowid IN (SELECT rowid FROM web_vital_histogram WHERE day<? LIMIT 1000)")
+        .bind(new Date(scheduledTime-35*86400000).toISOString().slice(0,10)).run().catch(()=>console.error('Vitals cleanup failed.')));
+    }
     if (env.REGISTER_KIT_PRODUCTION_WEBHOOK_ONCE === 'true') {
       ctx.waitUntil(registerMissingProductionWebhook(env).catch(() => console.error('Webhook registration requires review.')));
     }
@@ -676,6 +729,7 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     try {
+      if (url.pathname === '/api/ready' && request.method === 'GET') return await readiness(env);
       if ((request.method === "GET" || request.method === "HEAD") && url.pathname === "/") {
         const destination = new URL("/ferramentas/", url);
         destination.search = url.search;
@@ -695,6 +749,10 @@ export default {
       if (url.pathname === "/api/auth-config" && request.method === "GET") {
         return json({ signupEnabled: signupConfigured(env), siteKey: signupConfigured(env) ? env.TURNSTILE_SITE_KEY : null }, 200, { "Cache-Control": "no-store" });
       }
+      if (url.pathname === '/api/web-vitals') return await webVitalsApi(request,env,url,async()=>{
+        const subject=await crypto.subtle.digest('SHA-256',encoder.encode((env.AUTH_SECRET || 'vitals')+new Date().toISOString().slice(0,10)+clientKey(request)));
+        return allowDurable(env,request,'web-vitals',60,60000,Array.from(new Uint8Array(subject),n=>n.toString(16).padStart(2,'0')).join(''));
+      });
       if (url.pathname === '/api/funnel') return await funnelMetricsApi(request,env,url,async()=>{
         const subject=await crypto.subtle.digest('SHA-256',encoder.encode((env.AUTH_SECRET || 'funnel')+new Date().toISOString().slice(0,10)+clientKey(request)));
         return allowDurable(env,request,'funnel',120,60000,Array.from(new Uint8Array(subject),n=>n.toString(16).padStart(2,'0')).join(''));
@@ -720,6 +778,7 @@ export default {
       }
       if (url.pathname === "/api/materials" || url.pathname.startsWith("/api/materials/")) return await materialsApi(request, env, url);
       if (url.pathname === "/api/legal/accept") return await acceptCurrentLegal(request, env, url);
+      if (url.pathname === "/api/support" || url.pathname === "/api/admin/support") return await supportApi(request, env, url);
       if (url.pathname === "/api/admin/billing-mode") return await platformBillingMode(request, env, url);
       if (url.pathname === "/api/admin/refunds") return await refundPayment(request, env, url);
       if (url.pathname === "/api/webhooks/abacatepay") return await abacateWebhook(request, env, url);
@@ -757,7 +816,7 @@ export default {
         return await workspaceApi(request, env, url);
       }
       if (url.pathname.startsWith("/api/cnpj/") && request.method === "GET") {
-        const response = await cnpj(request, url, env);
+        const response = await meteredServerAction(request,env,url,url.searchParams.get('purpose')==='duns'?'duns':'cnpj',()=>cnpj(request,url,env));
         const headers = new Headers(response.headers);
         for (const [key, value] of Object.entries(headersFor(request, headers.get("Content-Type") || "text/plain; charset=utf-8"))) headers.set(key, value);
         return new Response(response.body, { status: response.status, headers });
@@ -767,7 +826,7 @@ export default {
         return json(items, 200, { ...cookieHeaders(own), "Cache-Control": "no-store", "Vary": "Cookie", "X-Link-Scope": own.shared ? "workspace" : "browser" });
       }
       if (url.pathname === "/api/links" && request.method === "POST") {
-        const response = await createLink(request, env, url);
+        const response = await meteredServerAction(request,env,url,'links',()=>createLink(request,env,url));
         const headers = new Headers(response.headers);
         for (const [key, value] of Object.entries(headersFor(request, headers.get("Content-Type") || "text/plain; charset=utf-8"))) headers.set(key, value);
         return new Response(response.body, { status: response.status, headers });
@@ -777,7 +836,7 @@ export default {
         const item = await getLink(env, short[1], Boolean(short[2]));
         if (!item) return new Response("Not Found", { status: 404 });
         if (short[2]) return Response.redirect(item.url, 302);
-        return new Response(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#f7f6f2"><title>Abrir link · Kit Comercial</title><link rel="stylesheet" href="/static/style.css?v=3"><link rel="stylesheet" href="/static/volup-brand.css?v=6"></head><body class="document-body"><main class="redirect-layout"><p class="doc-kicker">LINK EXTERNO</p><h1>Você está saindo do Kit Comercial</h1><p>O destino deste link é</p><p class="redirect-url"><strong>${enc(new URL(item.url).hostname)}</strong></p><p class="redirect-disclosure">O link foi criado por um usuário e o destino não é verificado pela Volup AI.</p><a class="redirect-confirm print-button" href="/r/${item.code}/open" rel="nofollow noopener noreferrer">Continuar para o destino</a><a class="redirect-back" href="/ferramentas/">Voltar às ferramentas</a></main></body></html>`, { headers: headersFor(request, "text/html; charset=utf-8") });
+        return new Response(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#f7f6f2"><title>Abrir link · Kit Comercial</title><link rel="stylesheet" href="/static/style.css?v=3"><link rel="stylesheet" href="/static/volup-brand.css?v=7"></head><body class="document-body"><main class="redirect-layout"><p class="doc-kicker">LINK EXTERNO</p><h1>Você está saindo do Kit Comercial</h1><p>O destino deste link é</p><p class="redirect-url"><strong>${enc(new URL(item.url).hostname)}</strong></p><p class="redirect-disclosure">O link foi criado por um usuário e o destino não é verificado pela Volup AI.</p><a class="redirect-confirm print-button" href="/r/${item.code}/open" rel="nofollow noopener noreferrer">Continuar para o destino</a><a class="redirect-back" href="/ferramentas/">Voltar às ferramentas</a></main></body></html>`, { headers: headersFor(request, "text/html; charset=utf-8") });
       }
       if (url.pathname === "/proposta" && request.method === "POST") {
         if (!safeSameOrigin(request, url)) return error("Origem da requisição inválida.", 403);

@@ -6,6 +6,7 @@ import { execFileSync } from "node:child_process";
 import { getPlatformProxy } from "wrangler";
 import { createAuth } from "../auth.mjs";
 import { aiFeature } from "../ai.mjs";
+import { evaluationCases, evaluateResult } from '../ai-evaluation.mjs';
 
 if (!process.argv.includes("--live")) {
   console.error("Use --live para executar duas inferências reais no Workers AI.");
@@ -33,16 +34,17 @@ try {
     db.prepare("INSERT INTO abacate_subscription (id,organization_id,external_id,status,dev_mode,current_period_start,period_end,created_at,updated_at) VALUES ('ai-sub','ai-org','ai-ext','active',1,?,?,?,?)").bind(start, end, start, start),
     db.prepare("UPDATE platform_setting SET value='sandbox' WHERE id='billing_mode'"),
   ]);
-  for (const [feature, input] of [
-    ["meeting-summary", { client: "Empresa exemplo", notes: "Ana enviará a proposta na sexta-feira. O cliente pediu revisão do prazo." }],
-    ["message-draft", { channel: "E-mail", purpose: "followup", recipient: "Ana", signature: "João", context: "Confirmar a reunião combinada", nextStep: "Confirmar horário" }],
-  ]) {
+  for (const fixture of evaluationCases) {
+    const { feature, input } = fixture;
     const url = new URL("https://kit.volupai.com/api/ai/" + feature);
     const request = new Request(url, { method: "POST", headers: { Cookie: cookie, Origin: url.origin, "Content-Type": "application/json", "CF-Connecting-IP": "192.0.2.1" }, body: JSON.stringify({ organizationId: "ai-org", ...input }) });
+    const started = Date.now();
     const response = await aiFeature(request, env, url, feature), data = await response.json();
     assert.equal(response.status, 200, `${feature}: ${data.code || response.status}`);
     assert.ok(data.result);
-    console.log(`${feature} OK, ${data.remaining} gerações restantes`);
+    const evaluation = evaluateResult(data.result, fixture);
+    assert.equal(evaluation.passed, true, `${feature}: ${JSON.stringify(evaluation)}`);
+    console.log(JSON.stringify({ feature, evaluation:'passed', latencyMs:Date.now()-started, remaining:data.remaining }));
   }
 } finally {
   if (proxy) await proxy.dispose();

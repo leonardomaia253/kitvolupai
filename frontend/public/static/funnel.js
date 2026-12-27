@@ -8,9 +8,11 @@
   };
   window.kitMeasure=measure;
   if(slug) measure('tool_open',slug);
+  if(location.pathname==='/planos/') measure('plans_view');
   document.addEventListener('click',event=>{
     const button=event.target.closest('button,a');
     if(!button) return;
+    if(button.matches('[data-next-step]') && slug) measure('next_step',slug);
     if(slug && button.matches('#m-ai-summarize,#msg-ai-generate')) measure('pro_view');
     if(slug && button.matches('.tool-button:not(.secondary):not(.history-save-action)')) measure('tool_action',slug);
   });

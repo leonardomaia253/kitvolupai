@@ -59,6 +59,22 @@ test('CSV export neutralizes invisible formula prefixes and rejects unidentified
   expect(output).not.toContain('Sem identificador');
 });
 
+test('CSV selection survives a slow quota catalog', async ({ page }) => {
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  await page.route('**/api/pricing/catalog', async route => {
+    await gate;
+    await route.continue();
+  });
+  await page.goto('/ferramentas/limpar-planilha/');
+  await expect(page.locator('body')).toHaveClass(/js-tools-ready/);
+  await page.locator('#csv-file').setInputFiles({
+    name: 'contacts.csv', mimeType: 'text/csv', buffer: Buffer.from('Nome;Email\nAna;ana@example.com'),
+  });
+  release();
+  await expect(page.locator('#csv-result')).toContainText('1 contato no arquivo limpo');
+});
+
 test('PDF merge produces a downloadable file', async ({ page }) => {
   const pdf = await PDFDocument.create();
   pdf.addPage();
@@ -113,7 +129,7 @@ test('meeting notes create follow-up tasks once', async ({ page }) => {
   await page.locator('#m-summarize').click();
   await expect(page.locator('#m-result')).toContainText('Enviar proposta');
   await page.locator('#m-create-tasks').click();
-  await expect(page.locator('.tool-panel:not([hidden])')).toHaveAttribute('data-tool-id', 'tool-followup');
+  await expect(page).toHaveURL(/\/ferramentas\/follow-ups\/$/);
   await expect(page.locator('#f-list')).toContainText('Enviar proposta');
 });
 
@@ -160,13 +176,13 @@ test('company lookup transfers the company to lead qualification', async ({ page
   await page.locator('#cnpj-search').click();
   await expect(page.locator('#cnpj-result')).toContainText('Acme');
   await page.locator('#cnpj-fill-lead').click();
-  await expect(page.locator('.tool-panel:not([hidden])')).toHaveAttribute('data-tool-id', 'tool-lead');
+  await expect(page).toHaveURL(/\/ferramentas\/qualificar-leads\/$/);
   await expect(page.locator('#l-company')).toHaveValue('Acme');
   await completeSteps(page, { '#l-name': 'Ana', '#l-need': 'Automatizar vendas', '#l-source': 'Prospecção da equipe', '#l-fit': '2', '#l-urgency': '2', '#l-decision': '2', '#l-budget': '2' });
   await page.locator('#l-score').click();
   await expect(page.locator('#l-result')).toContainText('100/100');
   await page.locator('#l-save').click();
-  await expect(page.locator('.tool-panel:not([hidden])')).toHaveAttribute('data-tool-id', 'tool-followup');
+  await expect(page).toHaveURL(/\/ferramentas\/follow-ups\/$/);
 });
 
 test('materials search returns matching local text', async ({ page }) => {
@@ -207,12 +223,13 @@ test('reimporting one CRM deal updates its agenda record without duplicates',asy
   await completeSteps(page,{'#crm-question':'Acme'});
   await page.locator('#crm-ask').click();
   await page.locator('[data-crm-followup]').click();
-  await expect(page.locator('.tool-panel:not([hidden])')).toHaveAttribute('data-tool-id','tool-followup');
+  await expect(page).toHaveURL(/\/ferramentas\/follow-ups\/$/);
   await page.goto('/ferramentas/pipeline-crm/');
   await upload();
   await completeSteps(page,{'#crm-question':'Acme'});
   await page.locator('#crm-ask').click();
   await page.locator('[data-crm-followup]').click();
+  await expect(page).toHaveURL(/\/ferramentas\/follow-ups\/$/);
   await expect(page.locator('#f-list .opportunity-row')).toHaveCount(1);
   await expect(page.locator('#f-list')).toContainText('Retomar aberta');
 });

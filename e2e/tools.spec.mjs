@@ -40,9 +40,9 @@ test('pricing policy is saved and reused without treating a simulation as approv
   await page.locator('#d-price').fill('1000');
   await page.locator('#d-rate').fill('15');
   while(await next.isVisible()) await next.click();
-  await page.locator('.tool-panel:not([hidden]) .pricing-policy-panel summary').click();
+  await page.locator('.tool-panel:not([hidden]) .pricing-policy-panel > summary').filter({ hasText:'Política de preços' }).click();
   await page.getByRole('button',{name:'Salvar limites como política'}).click();
-  await expect(page.locator('.tool-panel:not([hidden]) .pricing-policy-panel [role=status]')).toContainText('Política salva');
+  await expect(page.getByText('Política salva neste navegador.')).toBeVisible();
   await page.reload();
   await expect(page.locator('#d-limit')).toHaveValue('12');
   await page.locator('#d-price').fill('1000');
@@ -55,11 +55,11 @@ test('pricing policy is saved and reused without treating a simulation as approv
 test('lead weights persist and explain the resulting score',async({page})=>{
   await page.goto('/ferramentas/qualificar-leads/');
   await expect(page.locator('body')).toHaveClass(/js-tools-ready/);
-  await page.locator('.tool-panel:not([hidden]) .pricing-policy-panel summary').click();
+  await page.locator('.tool-panel:not([hidden]) .pricing-policy-panel > summary').filter({ hasText:'Pesos da qualificação' }).click();
   for(const [key,value] of Object.entries({fit:'40',urgency:'20',decision:'20',budget:'20'}))
     await page.locator('#lead-weight-'+key).fill(value);
   await page.getByRole('button',{name:'Salvar pesos'}).click();
-  await expect(page.locator('.tool-panel:not([hidden]) .pricing-policy-panel [role=status]')).toContainText('Pesos salvos');
+  await expect(page.getByText('Pesos salvos neste espaço.')).toBeVisible();
   await page.reload();
   await page.locator('#l-name').fill('Ana');
   await page.locator('#l-company').fill('Acme');
@@ -98,3 +98,20 @@ test('saved tool results confirm inline and do not duplicate',async({page})=>{
   await expect(page.locator('.history-panel')).toHaveAttribute('open','');
   await expect(page.locator('#tool-history-list')).toContainText('Condição comercial');
 });
+
+for (const slug of ['precos-e-descontos','documentos','auditoria-seo','google-play','pipeline-crm']) {
+  test(`${slug} initializes without disruptive layout shifts`, async ({ page }) => {
+    await page.addInitScript(() => {
+      window.__layoutShift = 0;
+      new PerformanceObserver(list => {
+        for (const entry of list.getEntries()) if (!entry.hadRecentInput) window.__layoutShift += entry.value;
+      }).observe({ type:'layout-shift', buffered:true });
+    });
+    await page.goto('/ferramentas/' + slug + '/', { waitUntil:'load' });
+    await expect(page.locator('body')).toHaveClass(/js-tools-ready/);
+    await page.waitForTimeout(1000);
+    const shift = await page.evaluate(() => window.__layoutShift);
+    expect(shift).toBeLessThan(0.1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+  });
+}

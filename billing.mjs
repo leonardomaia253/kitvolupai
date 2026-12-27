@@ -20,7 +20,14 @@ export async function getBillingMode(env) {
 export async function productionCheckoutAllowed(env) {
   if (!env.APP || !billingConfigured(env, "production")) return false;
   const row = await env.APP.prepare("SELECT value FROM platform_setting WHERE id='billing_production_authorized' LIMIT 1").first();
-  return row?.value === "production";
+  if (row?.value !== "production") return false;
+  const health = await env.APP.prepare("SELECT checked_at,result FROM billing_provider_health WHERE mode='production'").first();
+  if (!health?.checked_at || !Number.isFinite(Date.parse(health.checked_at)) ||
+      Date.now() - Date.parse(health.checked_at) > 26 * 3600000 || Date.parse(health.checked_at) > Date.now() + 60000) return false;
+  try {
+    const result = JSON.parse(health.result);
+    return result.product === 'ok' && result.webhook === 'ok';
+  } catch { return false; }
 }
 
 function billingSettings(env, mode = "production") {

@@ -83,7 +83,7 @@ if (operation) {
     note.textContent = message;
     const link = document.createElement('a');
     link.className = 'document-quota-link';
-    link.href = '/conta/';
+    link.href = '/planos/';
     link.textContent = 'Ver plano Pro e uso da organização';
     result.append(note, link);
   }
@@ -94,8 +94,7 @@ if (operation) {
 
   async function fetchQuota() {
     const organizationId = storageOrganization();
-    if (!organizationId) return currentMonthUsage();
-    const response = await fetch(`/api/documents/usage?organizationId=${encodeURIComponent(organizationId)}`, {
+    const response = await fetch(`/api/documents/usage${organizationId ? `?organizationId=${encodeURIComponent(organizationId)}` : ''}`, {
       credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' },
     });
     const payload = await response.json().catch(() => ({}));
@@ -110,10 +109,10 @@ if (operation) {
     usageStatus.replaceChildren(line);
     if (quota.tier === 'free') {
       const note = document.createElement('span');
-      note.textContent = storageOrganization() ? ' A cota é compartilhada pela equipe. O Pro inclui até 1.000 unidades por ciclo.' : ' Sem espaço ativo, a cota gratuita é controlada neste navegador. Entre e selecione um espaço para ver a cota compartilhada da equipe.';
+      note.textContent = storageOrganization() ? ' A cota é compartilhada pela equipe. O Pro inclui até 1.000 unidades por ciclo.' : ' Sem espaço ativo, a cota gratuita é compartilhada pela rede.';
       usageStatus.append(note);
       if (storageOrganization()) {
-        const link = document.createElement('a'); link.className = 'document-quota-link'; link.href = '/conta/'; link.textContent = ' Ver plano Pro'; usageStatus.append(link);
+        const link = document.createElement('a'); link.className = 'document-quota-link'; link.href = '/planos/'; link.textContent = ' Ver plano Pro'; usageStatus.append(link);
       }
     }
   }
@@ -558,25 +557,17 @@ if (operation) {
     return Math.max(1, Math.ceil(bytes / (10 * 1024 * 1024)) + Math.ceil(pageCount / 50) + Math.ceil(fileCount / 10));
   }
 
-  async function consumeUsage(units, key) {
+  async function consumeUsage(workload, key) {
     const organizationId = storageOrganization();
-    if (organizationId) {
       const response = await fetch('/api/documents/usage', {
         method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({ organizationId, idempotencyKey: key, units }),
+        body: JSON.stringify({ ...(organizationId ? { organizationId } : {}), idempotencyKey: key, workload }),
       });
       const data = await response.json().catch(() => ({}));
       if (response.status === 402) return { quotaReached: true, data };
       if (!response.ok) throw new Error(data.error || 'Não foi possível confirmar o uso. Tente novamente para liberar o arquivo.');
       showQuota(data);
       return { quotaReached: false, data };
-    }
-    const current = currentMonthUsage();
-    if (current.used + units > current.limit) return { quotaReached: true, data: current };
-    const usage = { used: current.used + units };
-    localStorage.setItem(monthKey(), JSON.stringify(usage));
-    showQuota({ tier: 'free', used: usage.used, limit: current.limit });
-    return { quotaReached: false, data: usage };
   }
 
   function setReady(output) {
@@ -584,6 +575,7 @@ if (operation) {
     downloadButton.textContent = `Baixar ${output.name}`;
     downloadButton.hidden = !output.blob;
     downloadRow.hidden = false;
+    window.kitOfferNext?.(downloadRow);
     printButton.hidden = !output.printText && !output.printHtml;
     result.className = 'tool-result';
     result.textContent = output.printText || output.printHtml
@@ -593,7 +585,7 @@ if (operation) {
 
   async function finalizeOutput() {
     if (!pendingOutput) return;
-    const usageResult = await consumeUsage(pendingOutput.units, pendingOutput.key);
+    const usageResult = await consumeUsage(pendingOutput.workload, pendingOutput.key);
     if (usageResult.quotaReached) {
       showUpgrade(usageResult.data?.error || 'A cota gratuita desta organização terminou neste ciclo. Assine o Pro para continuar; nenhuma cobrança por operação é feita automaticamente.');
       return;
@@ -624,7 +616,8 @@ if (operation) {
       const units = workloadUnits(bytes, output.pageCount || 0);
       if (quota.remaining < units) { showUpgrade('O tamanho e o número de páginas excedem o que resta da cota gratuita. Assine o Pro para concluir esta conversão.'); return; }
       if (!pendingUsageKey) pendingUsageKey = crypto.randomUUID();
-      pendingOutput = { output, units, key: pendingUsageKey, operation: operation.value };
+      pendingOutput = { output, units, key: pendingUsageKey, operation: operation.value,
+        workload: {bytes, pages:output.pageCount || 0, files:selectedFiles.length} };
       await finalizeOutput();
     } catch (error) {
       showError(error?.message || 'A operação falhou. Confira os arquivos e tente novamente.');
@@ -682,6 +675,7 @@ if (operation) {
     selectedFiles.splice(0); fileInput.value = ''; renderSelectedFiles(); resetOutput(); clearResult();
   });
   runButton.addEventListener('click', run);
+  runButton.disabled = false;
   downloadButton.addEventListener('click', downloadReadyOutput);
   printButton.addEventListener('click', openPrintVersion);
   updateOperation();

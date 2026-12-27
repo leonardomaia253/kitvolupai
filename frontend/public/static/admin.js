@@ -22,7 +22,7 @@ const status = document.getElementById("admin-status");
         productionAuthorized = Boolean(data.productionCheckoutEnabled);
         const readiness = document.getElementById("readiness-list");
         const funnel=document.getElementById('funnel-list');
-        const labels={tool_open:'Ferramenta aberta',tool_action:'Ação iniciada',tool_saved:'Resultado salvo',proposal_start:'Proposta iniciada',account_start:'Cadastro iniciado',signup_complete:'Cadastro enviado',pro_view:'IA Pro selecionada',checkout_start:'Checkout iniciado',subscription_confirmed:'Assinatura confirmada na interface'};
+        const labels={tool_open:'Ferramenta aberta',tool_action:'Ação iniciada',tool_saved:'Resultado salvo',next_step:'Próximo passo selecionado',plans_view:'Planos visitados',proposal_start:'Proposta iniciada',account_start:'Cadastro iniciado',signup_complete:'Cadastro enviado',pro_view:'IA Pro selecionada',checkout_start:'Checkout iniciado',subscription_confirmed:'Assinatura confirmada na interface'};
         funnel.replaceChildren(...(data.funnel?.length ? data.funnel.map(row=>{
           const item=document.createElement('li'),label=document.createElement('span'),value=document.createElement('span');
           label.textContent=(labels[row.event]||row.event)+(row.tool?' · '+row.tool:'');value.textContent=String(row.total);
@@ -30,6 +30,25 @@ const status = document.getElementById("admin-status");
         }) : [Object.assign(document.createElement('li'),{textContent:'Ainda não há eventos registrados.'})]));
         const ledger=document.getElementById('ledger-list');
         const money=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'});
+        const observation=data.observability;
+        const budgetList=document.getElementById('budget-list'),vitalsList=document.getElementById('vitals-list');
+        const listRow=(name,detail)=>{
+          const item=document.createElement('li'),label=document.createElement('span'),value=document.createElement('span');
+          label.textContent=name; value.textContent=detail; item.append(label,value); return item;
+        };
+        if (budgetList && observation) {
+          const rows=observation.budget.services.map(row=>listRow(row.service==='ai'?'IA':'SEO',
+            (row.service==='ai'?money.format(row.used/1000000)+' / '+money.format(row.budget/1000000):row.used+' / '+row.budget+' chamadas')+
+            ' · '+Math.round(row.used/row.budget*100)+'%'));
+          for (const alert of observation.alerts) rows.push(listRow('Alerta '+(alert.service==='ai'?'IA':'SEO')+' · '+alert.month_utc,
+            alert.threshold+'%'+(alert.notified_at?' · e-mail enviado':'')));
+          budgetList.replaceChildren(...rows);
+        }
+        if (vitalsList && observation) {
+          const rows=observation.vitals.map(row=>listRow(row.route+' · '+row.metric,
+            'p75 ≈ '+row.p75+(row.metric==='CLS'?'':' ms')+' · '+row.count+' amostras'));
+          vitalsList.replaceChildren(...(rows.length?rows:[listRow('Aguardando amostras','')]));
+        }
         ledger.replaceChildren(...(data.billingTransitions?.length ? data.billingTransitions.map(row=>{
           const item=document.createElement('li'),label=document.createElement('span'),value=document.createElement('span');
           const date=Number.isFinite(Date.parse(row.recorded_at))?new Date(row.recorded_at).toLocaleString('pt-BR'):'Data indisponível';
@@ -50,7 +69,7 @@ const status = document.getElementById("admin-status");
         if (!scheduler?.completed_at) rows.push(['Reconciliação agendada', 'Aguardando execução']);
         else {
           const completed = Date.parse(scheduler.completed_at);
-          const stale = !Number.isFinite(completed) || Date.now() - completed > 5 * 60000;
+          const stale = !Number.isFinite(completed) || Date.now() - completed > 15 * 60000;
           const date = new Date(scheduler.completed_at).toLocaleString('pt-BR');
           rows.push(['Reconciliação agendada', `${stale ? 'Atrasada' : 'Executada'} · ${date}`]);
           rows.push(['Último lote', `${scheduler.processed} processados · ${scheduler.review_required} para revisão`]);
@@ -63,6 +82,7 @@ const status = document.getElementById("admin-status");
           const describe = value => reasons[value] || value || 'Indisponível';
           rows.push([`Produto ${label}`, `${describe(health.product)} · ${date}`]);
           rows.push([`Webhook ${label}`, `${describe(health.webhook)} · ${date}`]);
+          if (health.missingEvents?.length) rows.push([`Eventos pendentes · ${label}`, health.missingEvents.join(', ')]);
         }
         readiness.replaceChildren(...rows.map(([name, state]) => {
           const item = document.createElement("li");

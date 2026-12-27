@@ -98,7 +98,11 @@ function initializeToolExperience() {
       const step=document.createElement('section'); step.className='flow-step'; step.hidden=index>0;step.setAttribute('role','group');step.setAttribute('aria-label',`Etapa ${index+1}`);
       const copy=flowCopy[entry.id]?.[index];
       const heading=document.createElement('header'); heading.className='flow-step-heading';
-      const stepTitle=document.createElement('h2');stepTitle.id=`${entry.id}-step-${index+1}-title`;stepTitle.tabIndex=-1;stepTitle.textContent=copy?.[0]||'Configure sua tarefa';step.setAttribute('aria-labelledby',stepTitle.id);
+      const stepTitle=document.createElement('h2');stepTitle.id=`${entry.id}-step-${index+1}-title`;stepTitle.tabIndex=-1;
+      const firstField=group.labels?.[0];
+      const fieldName=firstField?.childNodes[0]?.textContent?.trim().replace(/\s+/g,' ');
+      stepTitle.textContent=copy?.[0]||(fieldName?`Informe ${fieldName.toLocaleLowerCase('pt-BR')}`:'Configure sua tarefa');
+      step.setAttribute('aria-labelledby',stepTitle.id);
       heading.append(stepTitle);
       if(copy?.[1]){const stepDescription=document.createElement('p');stepDescription.textContent=copy[1];heading.append(stepDescription);}
       step.append(heading);
@@ -120,19 +124,37 @@ function initializeToolExperience() {
     buttonsBox.append(prev,next);nav.append(progress,buttonsBox);wrap.after(nav);
     let active=0;
     const render=()=>{
-      steps.forEach((step,index)=>{step.hidden=active!==index;tracks.children[index].classList.toggle('is-complete',index<=active);});
+      steps.forEach((step,index)=>{
+        step.hidden=active!==index;
+        tracks.children[index].classList.toggle('is-complete',index<active);
+        tracks.children[index].classList.toggle('is-current',index===active);
+        if(index===active)tracks.children[index].setAttribute('aria-current','step');
+        else tracks.children[index].removeAttribute('aria-current');
+      });
       counter.textContent='Etapa '+(active+1)+' de '+steps.length;
       prev.hidden=active===0;next.hidden=active===steps.length-1;
-      next.textContent=active===steps.length-2?'Revisar informações':'Próxima etapa';
+      next.textContent='Próxima etapa';
       content.classList.toggle('flow-not-ready',active!==steps.length-1);
     };
     const moveTo=(index)=>{active=index;render();steps[active].querySelector('h2')?.focus({preventScroll:true});wrap.scrollIntoView({behavior:scrollBehavior(),block:'start'});};
     prev.addEventListener('click',()=>{if(active>0)moveTo(active-1);});
     next.addEventListener('click',()=>{
       if(active>=steps.length-1)return;
-      const invalid=[...steps[active].querySelectorAll('input,select,textarea')].find((field)=>!field.checkValidity());
+      const invalid=[...steps[active].querySelectorAll('input,select,textarea')].find((field)=>!field.disabled&&!field.checkValidity());
       if(invalid){invalid.reportValidity();invalid.focus();return;}
       moveTo(active+1);
+    });
+    content.querySelectorAll('form').forEach((form)=>{
+      form.noValidate=true;
+      form.addEventListener('submit',(event)=>{
+        const invalid=[...steps.flatMap((step)=>[...step.querySelectorAll('input,select,textarea')])]
+          .find((field)=>!field.disabled&&!field.checkValidity());
+        if(!invalid)return;
+        event.preventDefault();
+        const invalidStep=steps.findIndex((step)=>step.contains(invalid));
+        if(invalidStep>=0)moveTo(invalidStep);
+        requestAnimationFrame(()=>{invalid.reportValidity();invalid.focus();});
+      },true);
     });
     render();
   }
@@ -166,7 +188,12 @@ function initializeToolExperience() {
     if(path==='propostas-paradas')path='follow-ups';
     const entry=entries.find((item)=>item.slug===path);if(entry)openTool(entry,false);else showDirectory(false,true);
   });
-  window.kitNavigateToTool=(id)=>openTool(entries.find((entry)=>entry.id===id||entry.slug===id),true);
+  const routes=JSON.parse(document.body.dataset.toolRoutes || '{}');
+  window.kitNavigateToTool=(id)=>{
+    const entry=entries.find((item)=>item.id===id||item.slug===id);
+    if(entry) return openTool(entry,true);
+    if(Object.hasOwn(routes,id)) location.assign('/ferramentas/'+routes[id]+'/');
+  };
   let path=decodeURIComponent(location.pathname.split('/').filter(Boolean).at(-1)||'');
   const originalPath=path;
   if(path==='propostas-paradas')path='follow-ups';

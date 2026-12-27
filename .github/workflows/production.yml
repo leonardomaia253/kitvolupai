@@ -18,7 +18,7 @@ jobs:
   verify:
     name: Tests and build
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -35,6 +35,8 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Run tests
         run: pnpm test
+      - name: Rehearse database recovery with local synthetic data
+        run: node scripts/verify-recovery.mjs
       - name: Verify tenant isolation and account recovery with local D1
         run: node scripts/verify-tenant-isolation.mjs
       - name: Build Astro site
@@ -69,9 +71,24 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Require deployment credential
         run: test -n "$CLOUDFLARE_API_TOKEN"
+      - name: Capture D1 recovery points before migrations
+        run: node scripts/capture-recovery-points.mjs
+      - name: Retain recovery points
+        uses: actions/upload-artifact@v4
+        with:
+          name: d1-recovery-points-${{ github.run_id }}
+          path: release-evidence/d1-recovery-points.json
+          if-no-files-found: error
+          retention-days: 30
       - name: Apply application database migrations
         run: pnpm exec wrangler d1 migrations apply kitvolupai-app --remote
       - name: Apply links database migrations
         run: pnpm exec wrangler d1 migrations apply kitvolupai-links --remote
       - name: Deploy
         run: pnpm run deploy
+      - name: Verify deployed readiness
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --retry 5 --retry-delay 5 --max-time 20 https://kit.volupai.com/api/ready | jq -e '.status == "ok"'
+          curl --fail --silent --show-error --retry 5 --retry-delay 5 --max-time 20 https://kit.volupai.com/ferramentas/ > /dev/null

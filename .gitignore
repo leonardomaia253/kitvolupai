@@ -12,3 +12,9 @@
 Thumbs.db
 /playwright-report/
 /test-results/
+frontend/public/static/tool-bundles/
+/release-evidence/
+/.e2e-wrangler-*.jsonc
+/e2e-final.log
+/unit-final.log
+/test-results-recheck/

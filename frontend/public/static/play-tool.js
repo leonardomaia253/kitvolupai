@@ -262,6 +262,7 @@ function initialize() {
       const checklist='Checklist de publicação — '+val('app')+'\nRepositório: '+report.repository+'\nCommit: '+report.commit+'\n\n'+gaps.map(g=>'[ ] '+g).join('\n')+
         '\n\nReferências oficiais\nhttps://developer.android.com/google/play/requirements/target-sdk\nhttps://support.google.com/googleplay/android-developer/answer/10787469';
       generated={csv:fillPlayCsv(template,answers),policy,checklist}; el('preview').textContent=policy; el('output').hidden=false;
+      window.kitOfferNext?.(el('output'));
       status('review-status','Rascunhos gerados. Revise antes de publicar.');
     } catch { status('review-status','Não foi possível gerar o CSV oficial.'); }
   });

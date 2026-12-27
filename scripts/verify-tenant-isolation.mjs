@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { BILLING_WEBHOOK_EVENTS } from '../billing-health.mjs';
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
@@ -37,8 +38,24 @@ try {
   }
   env.ACCOUNT_EMAIL_ENABLED = "true";
   const [a, b] = users, origin = "https://kit.volupai.com", now = new Date().toISOString();
+  // Support tickets are private to the requester; administrative access is separately restricted.
+  const supportRequest = (user, path, body, config = env) => worker.fetch(new Request(origin + path, {
+    method: body ? 'POST' : 'GET',
+    headers: { Cookie:user.cookie, Origin:origin, ...(body ? { 'Content-Type':'application/json' } : {}) },
+    ...(body ? { body:JSON.stringify(body) } : {}),
+  }), config);
+  const ticketInput = { requestKey:crypto.randomUUID(), category:'technical', subject:'Falha no relatório', message:'O relatório não abriu após a seleção.' };
+  const createdTicket = await supportRequest(a, '/api/support', ticketInput);
+  assert.equal(createdTicket.status, 201);
+  const ticketId = (await createdTicket.json()).ticket.id;
+  assert.equal((await supportRequest(a, '/api/support', ticketInput)).status, 200);
+  assert.equal((await (await supportRequest(b, '/api/support')).json()).tickets.length, 0);
+  const supportAdmin = { ...env, PLATFORM_ADMIN_EMAIL:'audit-a@example.test' };
+  assert.equal((await supportRequest(b, '/api/admin/support', undefined, supportAdmin)).status, 403);
+  assert.equal((await supportRequest(a, '/api/admin/support', { id:ticketId, status:'in_progress' }, supportAdmin)).status, 200);
+  assert.equal((await (await supportRequest(a, '/api/support')).json()).tickets[0].status, 'in_progress');
   async function proposal(user, organizationId, valid = true) {
-    const form = new URLSearchParams({ organization_id: organizationId, seller: "Equipe", client: "Cliente", title: valid ? "Projeto" : "", valid_until: "2028-01-01", item_description: "Serviço", item_quantity: "1", item_price: "100" });
+    const form = new URLSearchParams({ pricing_organization_id: organizationId, seller: "Equipe", client: "Cliente", title: valid ? "Projeto" : "", valid_until: "2028-01-01", item_description: "Serviço", item_quantity: "1", item_price: "100" });
     return worker.fetch(new Request(origin + "/proposta", { method: "POST", headers: { Cookie: user.cookie, Origin: origin, "Content-Type": "application/x-www-form-urlencoded" }, body: form }), env);
   }
   assert.equal((await proposal(a, a.org, false)).status, 422);
@@ -94,7 +111,7 @@ try {
     globalThis.fetch = async target => {
       const path = new URL(target).pathname;
       if (path.endsWith('/products/get')) return Response.json({ success: true, data: { id: 'prod_fixture', devMode: false, status: 'ACTIVE', currency: 'BRL', price: 9990, cycle: 'MONTHLY' } });
-      if (path.endsWith('/webhooks/list')) return Response.json({ success: true, data: healthy ? [{ endpoint: origin + '/api/webhooks/abacatepay', devMode: false, v2: true, events: ['subscription.completed','subscription.renewed','subscription.payment_failed','subscription.plan_changed','subscription.cancelled'] }] : [] });
+      if (path.endsWith('/webhooks/list')) return Response.json({ success: true, data: healthy ? [{ endpoint: origin + '/api/webhooks/abacatepay', devMode: false, v2: true, events: [...BILLING_WEBHOOK_EVENTS] }] : [] });
       throw new Error('Unexpected external request');
     };
     assert.equal((await changeMode(b, 'production')).status, 403);
@@ -141,17 +158,21 @@ try {
   assert.equal((await call(b, `/api/materials/${pdfId}?organizationId=${a.org}`)).status, 403);
   assert.equal(await (await call(a, `/api/materials/${pdfId}?organizationId=${a.org}`)).text(), "%PDF-1.4\noriginal");
   assert.equal((await call(a, `/api/materials/${pdfId}?organizationId=${a.org}`, "DELETE")).status, 200);
-  const documentUse = { organizationId: b.org, idempotencyKey: crypto.randomUUID(), units: 1 };
+  const documentUse = { organizationId: b.org, idempotencyKey: crypto.randomUUID(), workload: { bytes: 1, pages: 0, files: 1 } };
   const reservations = await Promise.all([
     call(b, "/api/documents/usage", "POST", documentUse),
     call(b, "/api/documents/usage", "POST", documentUse),
   ]);
   assert.deepEqual(reservations.map(response => response.status), [200, 200]);
-  assert.equal((await call(b, "/api/documents/usage", "POST", { ...documentUse, units: 2 })).status, 409);
+  assert.equal((await call(b, "/api/documents/usage", "POST", { ...documentUse, workload: { bytes: 1, pages: 1, files: 1 } })).status, 409);
   assert.equal((await call(a, "/api/documents/usage", "POST", documentUse)).status, 403);
-  assert.equal((await call(b, "/api/documents/usage", "POST", { ...documentUse, idempotencyKey: crypto.randomUUID(), units: 30 })).status, 402);
+  for (let i=0;i<2;i++) {
+    const fill = await call(b, "/api/documents/usage", "POST", { ...documentUse, idempotencyKey:crypto.randomUUID(), workload:{ bytes:52428800, pages:200, files:1 } });
+    assert.equal(fill.status, 200);
+  }
+  assert.equal((await call(b, "/api/documents/usage", "POST", { ...documentUse, idempotencyKey: crypto.randomUUID(), workload: { bytes: 52428800, pages: 200, files: 1 } })).status, 402);
   const documentCount = await db.prepare("SELECT COUNT(*) AS n FROM usage_ledger WHERE organization_id=? AND feature='documents'").bind(b.org).first();
-  assert.equal(documentCount.n, 1);
+  assert.equal(documentCount.n, 3);
   const oauthEnv = { ...env, GOOGLE_CLIENT_ID: "test-client", GOOGLE_CLIENT_SECRET: "test-secret", INTEGRATION_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64") };
   const connect = await worker.fetch(new Request(origin + "/api/integrations/google/connect", {
     method: "POST", headers: { Cookie: a.cookie, Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify({ organizationId: a.org }),

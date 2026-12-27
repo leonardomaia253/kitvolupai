@@ -6,8 +6,9 @@ import VolupBrand from "../components/VolupBrand.astro";
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#f7f6f2">
   <meta name="robots" content="noindex,nofollow"><title>Administração — Kit Comercial</title>
-  <link rel="stylesheet" href="/static/style.css?v=3"><link rel="stylesheet" href="/static/volup-brand.css?v=6">
+  <link rel="stylesheet" href="/static/style.css?v=3"><link rel="stylesheet" href="/static/volup-brand.css?v=7">
   <link rel="stylesheet" href="/static/admin.css?v=2">
+<script>import "../scripts/web-vitals.js";</script>
 </head>
 <body>
   <main class="admin-shell">
@@ -19,8 +20,19 @@ import VolupBrand from "../components/VolupBrand.astro";
       <div id="admin-controls" hidden>
         <section class="admin-readiness" aria-labelledby="readiness-title">
           <h2 id="readiness-title">Configuração operacional</h2>
+          <p><a href="/suporte/?modo=admin">Abrir fila de atendimento</a></p>
           <p class="admin-help">Indica a presença de configurações. A conexão com cada provedor precisa ser validada separadamente.</p>
           <ul id="readiness-list"></ul>
+        </section>
+        <section class="admin-readiness" aria-labelledby="budget-title">
+          <h2 id="budget-title">Orçamentos operacionais</h2>
+          <p class="admin-help">Alertas registrados aos 80% e 100% dos limites mensais.</p>
+          <ul id="budget-list"></ul>
+        </section>
+        <section class="admin-readiness" aria-labelledby="vitals-title">
+          <h2 id="vitals-title">Performance em campo</h2>
+          <p class="admin-help">Percentil 75 aproximado dos últimos 30 dias. Amostragem de 10%, com respeito às preferências de privacidade.</p>
+          <ul id="vitals-list"></ul>
         </section>
         <section class="admin-readiness" aria-labelledby="funnel-title">
           <h2 id="funnel-title">Conversão nos últimos 30 dias</h2>
@@ -55,6 +67,6 @@ import VolupBrand from "../components/VolupBrand.astro";
       <p><a id="admin-login" href="/conta/" hidden>Entre na conta Volup autorizada e recarregue esta página.</a></p>
     </section>
   </main>
-  <script is:inline type="module" src="/static/admin.js?v=8"></script>
+  <script is:inline type="module" src="/static/admin.js?v=11"></script>
 </body>
 </html>
