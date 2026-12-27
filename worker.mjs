@@ -14,7 +14,7 @@ import { refundPayment } from "./refunds.mjs";
 import { reconcileScheduled, recordBillingSchedulerHealth } from "./billing-scheduler.mjs";
 import { scheduleTransparentSubscriptions } from './transparent-subscription-scheduler.mjs';
 import { transparentBillingApi, transparentCheckoutAvailable } from './transparent-billing-api.mjs';
-import { refreshBillingHealth, registerMissingProductionWebhook } from "./billing-health.mjs";
+import { refreshBillingHealth, registerMissingProductionWebhook, registerTransparentWebhookSupplement } from "./billing-health.mjs";
 import { reserveSeoQuota, reserveOrganizationSeo } from "./seo-quota.mjs";
 import { needsLighthouseReview } from "./lighthouse-audits.mjs";
 import { scanPlayRepository, validPlayInput } from "./play-audit.mjs";
@@ -725,6 +725,10 @@ export default {
     if (env.REGISTER_KIT_PRODUCTION_WEBHOOK_ONCE === 'true') {
       ctx.waitUntil(registerMissingProductionWebhook(env).catch(() => console.error('Webhook registration requires review.')));
     }
+    if (env.REGISTER_KIT_TRANSPARENT_WEBHOOK_ONCE) {
+      for (const mode of ['sandbox','production']) ctx.waitUntil(
+        registerTransparentWebhookSupplement(env, mode).catch(() => console.error('Transparent webhook registration requires review.')));
+    }
   },
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -781,7 +785,7 @@ export default {
       if (url.pathname === "/api/support" || url.pathname === "/api/admin/support") return await supportApi(request, env, url);
       if (url.pathname === "/api/admin/billing-mode") return await platformBillingMode(request, env, url);
       if (url.pathname === "/api/admin/refunds") return await refundPayment(request, env, url);
-      if (url.pathname === "/api/webhooks/abacatepay") return await abacateWebhook(request, env, url);
+      if (["/api/webhooks/abacatepay", "/api/webhooks/abacatepay/transparent"].includes(url.pathname)) return await abacateWebhook(request, env, url);
       if (url.pathname === "/api/webhooks/stripe" || url.pathname.startsWith("/api/billing/stripe/")) return error("Provedor indisponível.", 404);
       if (url.pathname === "/api/billing/checkout" && request.method === "POST") return noStoreJson({error:"Checkout hospedado desativado. Use o checkout transparente."}, 410);
       if (url.pathname === '/api/billing/transparent/config' && request.method === 'POST') return await transparentBillingApi(request,env,url);

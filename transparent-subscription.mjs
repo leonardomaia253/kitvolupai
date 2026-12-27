@@ -91,3 +91,25 @@ export async function reconcileTransparentSubscription(env, subscriptionId, fetc
     .bind(new Date().toISOString(),subscriptionId).run();
   return result;
 }
+
+// A completion notification only triggers a fresh provider reconciliation.
+// The notification itself never grants access.
+export async function reconcileTransparentCompletion(env, event, fetcher) {
+  const charge = event.data?.transparent, reference = charge?.metadata?.billingReference;
+  if (typeof reference !== 'string' || !/^kit_[0-9a-f-]{36}$/i.test(reference)) return 'unrelated';
+  if (!/^card_[A-Za-z0-9_-]+$/.test(charge.id || '') || !Number.isSafeInteger(charge.amount) ||
+      charge.devMode !== event.devMode || !['PAID','APPROVED'].includes(charge.status)) return 'review';
+  const row = await env.APP.prepare(`SELECT o.id,o.status,s.id AS subscription_id FROM transparent_billing_operation o
+    JOIN abacate_subscription s ON s.organization_id=o.organization_id AND s.dev_mode=o.dev_mode
+    JOIN transparent_subscription_profile p ON p.subscription_id=s.id
+    WHERE o.reference=? AND o.dev_mode=? AND o.amount=? AND s.billing_kind='transparent'
+    AND (o.provider_charge_id IS NULL OR o.provider_charge_id=?)
+    AND (o.cycle_start=s.period_end OR (s.status='creating' AND o.cycle_start=p.initial_cycle_start)
+      OR (o.status='approved' AND o.cycle_start=s.current_period_start)) LIMIT 1`)
+    .bind(reference,event.devMode?1:0,charge.amount,charge.id).first();
+  if (!row) return 'review';
+  if (row.status==='approved') return 'confirmed';
+  if (!['submitted','unknown'].includes(row.status)) return 'review';
+  const result = await reconcileTransparentSubscription(env,row.subscription_id,fetcher);
+  return result.status==='approved' ? 'confirmed' : 'review';
+}

@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { readdirSync,readFileSync } from 'node:fs';
 import { recordTransparentIncident } from './transparent-payment-incidents.mjs';
 import { claimTransparentSubmission } from './transparent-billing-ledger.mjs';
+import { reconcileTransparentCompletion } from './transparent-subscription.mjs';
 
 test('verified incidents pause charges, resolve disputes and revoke refunded access idempotently',async()=>{
   const sql=new DatabaseSync(':memory:');
@@ -24,6 +25,13 @@ test('verified incidents pause charges, resolve disputes and revoke refunded acc
     sql.prepare("INSERT INTO transparent_subscription_profile(subscription_id,customer_cipher,consent_user_id,consent_at,consent_amount,initial_cycle_start,updated_at) VALUES ('sub','cipher','user',?,9990,?,?)").run(now,cycle,now);
     sql.prepare("INSERT INTO transparent_billing_operation(id,organization_id,dev_mode,cycle_start,amount,reference,status,provider_charge_id,created_at,updated_at) VALUES ('op','org',1,?,9990,'ref','approved','card_one',?,?)").run(cycle,now,now);
     sql.prepare("INSERT INTO transparent_billing_operation(id,organization_id,dev_mode,cycle_start,amount,reference,status,created_at,updated_at) VALUES ('next','org',1,'2027-01-01T00:00:00.000Z',9990,'nextref','reserved',?,?)").run(now,now);
+    const reference='kit_11111111-1111-4111-8111-111111111111';
+    sql.prepare("UPDATE transparent_billing_operation SET reference=? WHERE id='op'").run(reference);
+    const completion={devMode:true,data:{transparent:{id:'card_one',amount:9990,devMode:true,status:'PAID',metadata:{billingReference:reference}}}};
+    assert.equal(await reconcileTransparentCompletion({APP},completion),'confirmed');
+    assert.equal(await reconcileTransparentCompletion({APP},{...completion,devMode:false}),'review');
+    assert.equal(await reconcileTransparentCompletion({APP},{...completion,data:{transparent:{...completion.data.transparent,amount:1}}}),'review');
+    sql.prepare("UPDATE transparent_billing_operation SET reference='ref' WHERE id='op'").run();
     const event=(event,status,updatedAt,overrides={})=>({event,devMode:true,data:{transparent:{id:'card_one',amount:9990,devMode:true,status,updatedAt,metadata:{billingReference:'ref'},...overrides}}});
     assert.equal((await recordTransparentIncident(APP,event('transparent.disputed','UNDER_DISPUTE',now,{amount:1}))).matched,false);
     await recordTransparentIncident(APP,event('transparent.disputed','UNDER_DISPUTE',now));

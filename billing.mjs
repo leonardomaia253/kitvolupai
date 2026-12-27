@@ -526,6 +526,15 @@ export async function abacateWebhook(request, env, url) {
   const isDevKey = config.apiKey.startsWith("abc_dev_");
   if (Boolean(event.devMode) !== isDevKey) return failure("Modo do evento não corresponde à chave configurada.", 403);
 
+  if (event.event === 'transparent.completed') {
+    try {
+      const { reconcileTransparentCompletion } = await import('./transparent-subscription.mjs');
+      const result = await reconcileTransparentCompletion(env,event);
+      if (result === 'review') return failure("Conclusão pendente de conciliação.",503);
+      return json({received:true});
+    } catch { return failure("Não foi possível conciliar esta cobrança.",503); }
+  }
+
   if (['transparent.refunded','transparent.disputed','transparent.lost'].includes(event.event)) {
     try {
       const {recordTransparentIncident}=await import('./transparent-payment-incidents.mjs');

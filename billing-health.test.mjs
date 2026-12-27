@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { checkBillingProvider, refreshBillingHealth, registerMissingProductionWebhook, BILLING_WEBHOOK_EVENTS } from './billing-health.mjs';
+import { checkBillingProvider, refreshBillingHealth, registerMissingProductionWebhook, registerTransparentWebhookSupplement, BILLING_WEBHOOK_EVENTS } from './billing-health.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 
@@ -55,5 +55,43 @@ test('production webhook registration requires explicit flag and never repeats a
     prod.REGISTER_KIT_PRODUCTION_WEBHOOK_ONCE = 'true';
     await registerMissingProductionWebhook(prod, fetcher); await registerMissingProductionWebhook(prod, fetcher);
     assert.equal(posts, 1); assert.equal(db.prepare('SELECT status FROM billing_webhook_registration').get().status, 'unknown');
+  } finally { db.close(); }
+});
+
+test('transparent supplement preserves existing events and claims creation once', async () => {
+  const db = new DatabaseSync(':memory:');
+  db.exec(readFileSync('migrations-app/0022_billing_provider_health.sql','utf8'));
+  db.exec(readFileSync('migrations-app/0036_webhook_supplement.sql','utf8'));
+  const APP = { prepare(sql) { return { bind(...args) { return {
+    async first() { return db.prepare(sql).get(...args); },
+    async run() { return db.prepare(sql).run(...args); },
+  }; } }; } };
+  const config = { APP, APP_ORIGIN:env.APP_ORIGIN, ABACATEPAY_API_KEY:'abc_prod_test',
+    ABACATEPAY_WEBHOOK_SECRET:'x'.repeat(32), ABACATEPAY_PRO_PRODUCT_ID:'prod_live',
+    REGISTER_KIT_TRANSPARENT_WEBHOOK_ONCE:'production' };
+  const hooks = [{ endpoint:env.APP_ORIGIN+'/api/webhooks/abacatepay', devMode:false, v2:true,
+    events:events.filter(e=>!e.startsWith('transparent.')) }];
+  let posts=0;
+  const fetcher=async (target, init) => {
+    if (init.method==='POST') {
+      posts++;
+      const body=JSON.parse(init.body);
+      assert.deepEqual(body.events,events.filter(e=>e.startsWith('transparent.')));
+      hooks.push({endpoint:body.endpoint,events:body.events,devMode:false,v2:true});
+      return Response.json({success:true});
+    }
+    return new URL(target).pathname.endsWith('/products/get')
+      ? Response.json({success:true,data:{id:'prod_live',devMode:false,status:'ACTIVE',currency:'BRL',price:9990,cycle:'MONTHLY'}})
+      : Response.json({success:true,data:hooks});
+  };
+  try {
+    await registerTransparentWebhookSupplement(config,'sandbox',fetcher);
+    await registerTransparentWebhookSupplement(config,'production',fetcher);
+    await registerTransparentWebhookSupplement(config,'production',fetcher);
+    assert.equal(posts,1);
+    assert.equal(db.prepare('SELECT status FROM billing_webhook_supplement').get().status,'confirmed');
+    assert.equal((await checkBillingProvider(config,'production',fetcher)).webhook,'ok');
+    hooks[1].events.push('subscription.completed');
+    assert.equal((await checkBillingProvider(config,'production',fetcher)).webhook,'invalid_supplement');
   } finally { db.close(); }
 });
