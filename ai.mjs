@@ -183,12 +183,12 @@ export async function aiFeature(request, env, url, feature) {
   let reservation;
   try {
     const devMode = subscription.dev_mode;
-    reservation = await env.APP.prepare("INSERT INTO usage_ledger (id,organization_id,user_id,feature,units,idempotency_key,created_at,dev_mode) SELECT ?,?,?, 'ai',1,?,?,? WHERE (SELECT COUNT(*) FROM usage_ledger WHERE organization_id=? AND feature='ai' AND dev_mode=? AND created_at>=?) < ?")
-      .bind(requestId, member.id, current.user.id, idempotencyKey, timestamp, devMode, member.id, devMode, subscription.current_period_start, AI_MONTHLY_LIMIT).run();
+    reservation = await env.APP.prepare("INSERT INTO usage_ledger (id,organization_id,user_id,feature,units,idempotency_key,created_at,dev_mode) SELECT ?,?,?, 'ai',1,?,?,? WHERE (SELECT COUNT(*) FROM usage_ledger WHERE organization_id=? AND feature='ai' AND dev_mode=? AND created_at>=?) < ? RETURNING id")
+      .bind(requestId, member.id, current.user.id, idempotencyKey, timestamp, devMode, member.id, devMode, subscription.current_period_start, AI_MONTHLY_LIMIT).first();
   } catch {
     return fail("quota_unavailable", "Não foi possível reservar o uso de IA. Tente novamente.", 503);
   }
-  if (Number(reservation?.meta?.changes || 0) !== 1) return fail("monthly_limit_reached", "O plano Pro inclui 100 gerações de IA por ciclo; o limite desta organização foi atingido.", 429);
+  if (!reservation?.id) return fail("monthly_limit_reached", "O plano Pro inclui 100 gerações de IA por ciclo; o limite desta organização foi atingido.", 429);
 
   try {
     if (!await reserveAiCost(env, requestId, member.id, subscription.dev_mode)) {

@@ -22,6 +22,24 @@ export async function supportApi(request, env, url) {
   if (admin && (!env.PLATFORM_ADMIN_EMAIL || String(session.user.email || "").toLowerCase() !== env.PLATFORM_ADMIN_EMAIL.toLowerCase()))
     return reply({ error:'Acesso restrito.' }, 403);
   const db = env.APP, userId = session.user.id;
+  const ticketId = request.method === 'GET' ? url.searchParams.get('ticket') : null;
+  async function allowedTicket(id) {
+    if (!uuid.test(id || '')) return null;
+    return admin ? db.prepare('SELECT id FROM support_ticket WHERE id=?').bind(id).first()
+      : db.prepare('SELECT id FROM support_ticket WHERE id=? AND user_id=?').bind(id,userId).first();
+  }
+  if (ticketId !== null) {
+    if (!await allowedTicket(ticketId)) return reply({ error:'Chamado não encontrado.' }, 404);
+    const before=url.searchParams.get('before'), id=url.searchParams.get('id');
+    if ((before || id) && (!uuid.test(id || '') || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(before || '')))
+      return reply({ error:'Cursor inválido.' }, 400);
+    const rows=(await db.prepare(`SELECT id,author_role,message,created_at FROM support_message
+      WHERE ticket_id=? AND (created_at<? OR (created_at=? AND id<?))
+      ORDER BY created_at DESC,id DESC LIMIT 51`)
+      .bind(ticketId,before || '9999-12-31T23:59:59.999Z',before || '9999-12-31T23:59:59.999Z',id || 'ffffffff-ffff-ffff-ffff-ffffffffffff').all()).results || [];
+    const messages=rows.slice(0,50), last=messages.at(-1);
+    return reply({ messages, next:rows.length>50 ? { ticket:ticketId,before:last.created_at,id:last.id } : null });
+  }
   if (request.method === 'GET') {
     const cursorDate = url.searchParams.get('before') || '';
     const cursorId = url.searchParams.get('id') || '';
@@ -29,17 +47,35 @@ export async function supportApi(request, env, url) {
       return reply({ error:'Cursor inválido.' }, 400);
     const before = cursorDate || '9999-12-31T23:59:59.999Z';
     const id = cursorId || 'ffffffff-ffff-ffff-ffff-ffffffffffff';
-    const condition = '(t.created_at<? OR (t.created_at=? AND t.id<?))';
+    const condition = '(t.updated_at<? OR (t.updated_at=? AND t.id<?))';
     const query = admin
-      ? db.prepare(`SELECT t.*, u.email AS requester_email FROM support_ticket t LEFT JOIN user u ON u.id=t.user_id WHERE ${condition} ORDER BY t.created_at DESC,t.id DESC LIMIT 51`).bind(before,before,id)
-      : db.prepare(`SELECT t.id,t.category,t.subject,t.message,t.status,t.created_at,t.updated_at FROM support_ticket t WHERE t.user_id=? AND ${condition} ORDER BY t.created_at DESC,t.id DESC LIMIT 51`).bind(userId,before,before,id);
+      ? db.prepare(`SELECT t.*, u.email AS requester_email FROM support_ticket t LEFT JOIN user u ON u.id=t.user_id WHERE ${condition} ORDER BY t.updated_at DESC,t.id DESC LIMIT 51`).bind(before,before,id)
+      : db.prepare(`SELECT t.id,t.category,t.subject,t.message,t.status,t.created_at,t.updated_at FROM support_ticket t WHERE t.user_id=? AND ${condition} ORDER BY t.updated_at DESC,t.id DESC LIMIT 51`).bind(userId,before,before,id);
     const rows = (await query.all()).results || [];
     const tickets = rows.slice(0,50), last = tickets.at(-1);
-    return reply({ tickets, next:rows.length>50 ? { before:last.created_at, id:last.id } : null });
+    return reply({ tickets, next:rows.length>50 ? { before:last.updated_at, id:last.id } : null });
   }
   let body;
   try { body = JSON.parse(await readBoundedText(request, 12000)); } catch { return reply({ error:'Dados inválidos.' }, 400); }
   if (!body || typeof body !== 'object' || Array.isArray(body)) return reply({ error:'Dados inválidos.' }, 400);
+  if (body.action === 'reply') {
+    if (!await allowedTicket(body.id)) return reply({ error:'Chamado não encontrado.' }, 404);
+    const message=typeof body.message === 'string' ? body.message.trim() : '';
+    if (!uuid.test(body.requestKey || '') || message.length<10 || message.length>4000)
+      return reply({ error:'Informe uma resposta de 10 a 4.000 caracteres.' }, 400);
+    const find=()=>db.prepare('SELECT id,message FROM support_message WHERE ticket_id=? AND author_id=? AND request_key=?')
+      .bind(body.id,userId,body.requestKey).first();
+    const same=row=>row.message===message ? reply({ id:row.id,replayed:true }) : reply({ error:'Chave já utilizada.' },409);
+    const existing=await find(); if (existing) return same(existing);
+    const id=crypto.randomUUID(), now=new Date().toISOString(), since=new Date(Date.now()-86400000).toISOString();
+    const inserted=await db.prepare(`INSERT INTO support_message(id,ticket_id,author_id,author_role,request_key,message,created_at)
+      SELECT ?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM support_message WHERE ticket_id=? AND author_id=? AND created_at>=?)<30
+      ON CONFLICT(ticket_id,author_id,request_key) DO NOTHING RETURNING id`)
+      .bind(id,body.id,userId,admin?'admin':'customer',body.requestKey,message,now,body.id,userId,since).first();
+    if (inserted) return reply({ id:inserted.id },201);
+    const raced=await find(); if (raced) return same(raced);
+    return reply({ error:'Limite diário de respostas atingido.' },429);
+  }
   if (admin) {
     if (!uuid.test(body.id || '') || !statuses.has(body.status)) return reply({ error:'Dados inválidos.' }, 400);
     const result = await db.prepare('UPDATE support_ticket SET status=?,updated_at=? WHERE id=? RETURNING id').bind(body.status,new Date().toISOString(),body.id).first();

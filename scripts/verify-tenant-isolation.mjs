@@ -63,13 +63,28 @@ try {
   assert.equal((await supportRequest(b, '/api/admin/support', undefined, supportAdmin)).status, 403);
   assert.equal((await supportRequest(a, '/api/admin/support', { id:ticketId, status:'in_progress' }, supportAdmin)).status, 200);
   assert.equal((await (await supportRequest(a, '/api/support')).json()).tickets[0].status, 'in_progress');
+  const thread='/api/support?ticket='+ticketId;
+  assert.equal((await supportRequest(b,thread)).status,404);
+  const replyInput={action:'reply',id:ticketId,requestKey:crypto.randomUUID(),message:'Estamos verificando o relatório.'};
+  assert.equal((await supportRequest(b,'/api/support',replyInput)).status,404);
+  assert.equal((await supportRequest(a,'/api/admin/support',replyInput,supportAdmin)).status,201);
+  assert.equal((await supportRequest(a,'/api/admin/support',replyInput,supportAdmin)).status,200);
+  const conflict=await supportRequest(a,'/api/admin/support',{...replyInput,message:'Resposta diferente para o mesmo pedido.'},supportAdmin);
+  assert.equal(conflict.status,409,await conflict.text());
+  assert.equal((await (await supportRequest(a,thread)).json()).messages[0].author_role,'admin');
+  assert.equal((await supportRequest(a,'/api/admin/support',{id:ticketId,status:'resolved'},supportAdmin)).status,200);
+  assert.equal((await supportRequest(a,'/api/support',{action:'reply',id:ticketId,requestKey:crypto.randomUUID(),message:'Ainda preciso de ajuda com o relatório.'})).status,201);
+  assert.equal((await (await supportRequest(a,'/api/support')).json()).tickets[0].status,'open');
   async function proposal(user, organizationId, valid = true) {
     const form = new URLSearchParams({ pricing_organization_id: organizationId, seller: "Equipe", client: "Cliente", title: valid ? "Projeto" : "", valid_until: "2028-01-01", item_description: "Serviço", item_quantity: "1", item_price: "100" });
     return worker.fetch(new Request(origin + "/proposta", { method: "POST", headers: { Cookie: user.cookie, Origin: origin, "Content-Type": "application/x-www-form-urlencoded" }, body: form }), env);
   }
   assert.equal((await proposal(a, a.org, false)).status, 422);
   assert.equal((await proposal(b, a.org)).status, 403);
-  for (let i = 0; i < 10; i++) assert.equal((await proposal(a, a.org)).status, 200);
+  for (let i = 0; i < 10; i++) {
+    const response=await proposal(a,a.org);
+    assert.equal(response.status,200,`proposal ${i}: ${(await response.text()).match(/class="form-error"[^>]*>([^<]*)/)?.[1] || ''}`);
+  }
   assert.equal((await proposal(a, a.org)).status, 429);
   assert.equal((await proposal(b, b.org)).status, 200);
   const key = crypto.randomUUID();

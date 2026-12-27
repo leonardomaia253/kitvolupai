@@ -136,9 +136,9 @@ export async function documentUsage(request, env, url) {
 
     const now = new Date().toISOString();
     const inserted = await env.APP.prepare(
-      "INSERT OR IGNORE INTO usage_ledger (id,organization_id,user_id,feature,units,idempotency_key,created_at,dev_mode) SELECT ?,?,?, 'documents',?,?,?,? WHERE COALESCE((SELECT SUM(units) FROM usage_ledger WHERE organization_id=? AND feature='documents' AND dev_mode=? AND created_at>=?),0)+?<=?",
-    ).bind(crypto.randomUUID(), member.id, user.id, units, ledgerKey, now, policy.devMode, member.id, policy.devMode, policy.periodStart, units, policy.limit).run();
-    if (Number(inserted?.meta?.changes || 0) !== 1) {
+      "INSERT OR IGNORE INTO usage_ledger (id,organization_id,user_id,feature,units,idempotency_key,created_at,dev_mode) SELECT ?,?,?, 'documents',?,?,?,? WHERE COALESCE((SELECT SUM(units) FROM usage_ledger WHERE organization_id=? AND feature='documents' AND dev_mode=? AND created_at>=?),0)+?<=? RETURNING id",
+    ).bind(crypto.randomUUID(), member.id, user.id, units, ledgerKey, now, policy.devMode, member.id, policy.devMode, policy.periodStart, units, policy.limit).first();
+    if (!inserted?.id) {
       // A concurrent request may have reserved this key after the initial read.
       const concurrent = await env.APP.prepare("SELECT units,user_id,feature FROM usage_ledger WHERE organization_id=? AND idempotency_key=?").bind(member.id, ledgerKey).first();
       if (concurrent) {

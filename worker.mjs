@@ -368,9 +368,9 @@ async function toolUsage(request, env, url, reservation = null) {
   if (organizationId) {
     try {
       const usageId = crypto.randomUUID();
-      const result = await env.APP.prepare("INSERT INTO usage_ledger (id,organization_id,user_id,feature,units,idempotency_key,created_at,dev_mode) SELECT ?,?,?,?,1,?,?,? WHERE COALESCE((SELECT SUM(units) FROM usage_ledger WHERE organization_id=? AND feature=? AND dev_mode=? AND created_at>=?),0)<?")
-        .bind(usageId, organizationId, current.user.id, `tool:${tool}`, crypto.randomUUID(), now.toISOString(), devMode, organizationId, `tool:${tool}`, devMode, periodStart.toISOString(), limit).run();
-      if (Number(result?.meta?.changes || 0) !== 1) {
+      const result = await env.APP.prepare("INSERT INTO usage_ledger (id,organization_id,user_id,feature,units,idempotency_key,created_at,dev_mode) SELECT ?,?,?,?,1,?,?,? WHERE COALESCE((SELECT SUM(units) FROM usage_ledger WHERE organization_id=? AND feature=? AND dev_mode=? AND created_at>=?),0)<? RETURNING id")
+        .bind(usageId, organizationId, current.user.id, `tool:${tool}`, crypto.randomUUID(), now.toISOString(), devMode, organizationId, `tool:${tool}`, devMode, periodStart.toISOString(), limit).first();
+      if (!result?.id) {
         const count = await env.APP.prepare("SELECT COALESCE(SUM(units),0) AS used FROM usage_ledger WHERE organization_id=? AND feature=? AND dev_mode=? AND created_at>=?").bind(organizationId, `tool:${tool}`, devMode, periodStart.toISOString()).first();
         const used = Number(count?.used || limit);
         return noStoreJson({ code: "usage_limit_reached", error: tier === "free" ? "A cota gratuita desta ferramenta acabou. O plano Pro amplia seu limite." : "A cota Pro desta ferramenta foi atingida neste ciclo.", tier, used, limit, remaining: 0, upgradeRequired: tier === "free", planUrl: "/conta/" }, 429);

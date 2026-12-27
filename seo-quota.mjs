@@ -32,9 +32,9 @@ export async function reserveOrganizationSeo(db, organizationId, userId, devMode
     (id,organization_id,user_id,feature,units,idempotency_key,created_at,dev_mode)
     SELECT ?,?,?,'seo',1,?,?,? WHERE
     (SELECT COUNT(*) FROM usage_ledger WHERE organization_id=? AND feature='seo' AND dev_mode=? AND created_at>?)<? AND
-    (SELECT COUNT(*) FROM usage_ledger WHERE organization_id=? AND feature='seo' AND dev_mode=? AND created_at>?)<?`)
+    (SELECT COUNT(*) FROM usage_ledger WHERE organization_id=? AND feature='seo' AND dev_mode=? AND created_at>?)<? RETURNING id`)
     .bind(id,organizationId,userId,`seo:${id}`,timestamp,devMode,
-      organizationId,devMode,hour,limits.hour,organizationId,devMode,day,limits.day).run();
-  if (Number(result.meta?.changes || 0) !== 1) return null;
+      organizationId,devMode,hour,limits.hour,organizationId,devMode,day,limits.day).first();
+  if (!result?.id) return null;
   return { release: () => db.prepare('DELETE FROM usage_ledger WHERE id=?').bind(id).run() };
 }

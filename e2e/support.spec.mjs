@@ -32,3 +32,21 @@ test('support admin updates a ticket', async ({ page }) => {
   await expect(page.getByRole('status')).toContainText('Estado atualizado');
   await expect(page.locator('#support-list')).toContainText('Em atendimento');
 });
+
+test('support conversation sends and displays a reply', async ({page}) => {
+  const messages=[];
+  await page.route('**/api/support*',async route=>{
+    const request=route.request();
+    if(request.method()==='POST') {
+      messages.unshift({author_role:'customer',message:request.postDataJSON().message,created_at:new Date().toISOString()});
+      return route.fulfill({status:201,json:{id:'reply'}});
+    }
+    return route.fulfill({json:new URL(request.url()).searchParams.has('ticket') ? {messages,next:null} : {
+      tickets:[{id:'test-id',category:'technical',subject:'Erro no relatório',message:'Falha no relatório',status:'open',created_at:new Date().toISOString()}],next:null}});
+  });
+  await page.goto('/suporte/');
+  await page.getByText('Ver conversa e responder').click();
+  await page.getByLabel('Sua resposta').fill('O relatório continua com erro.');
+  await page.getByRole('button',{name:'Enviar resposta'}).click();
+  await expect(page.locator('#support-list')).toContainText('O relatório continua com erro.');
+});

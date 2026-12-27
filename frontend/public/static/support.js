@@ -17,6 +17,43 @@ async function api(method = 'GET', body, cursor) {
   return data;
 }
 function element(tag, text) { const node = document.createElement(tag); node.textContent = text; return node; }
+function conversation(ticket) {
+  const details=document.createElement('details');
+  details.append(element('summary','Ver conversa e responder'));
+  const messages=document.createElement('div'); messages.setAttribute('aria-live','polite');
+  const replyForm=document.createElement('form');
+  const label=element('label','Sua resposta'); const input=document.createElement('textarea');
+  input.required=true; input.minLength=10; input.maxLength=4000; input.rows=4; label.append(input);
+  const send=element('button','Enviar resposta'); send.type='submit';
+  const feedback=element('p',''); feedback.setAttribute('role','status');
+  replyForm.append(label,send,feedback); details.append(messages,replyForm);
+  let loaded=false, key=crypto.randomUUID();
+  async function read(cursor) {
+    const data=await api('GET',undefined,cursor || {ticket:ticket.id});
+    if (!cursor) messages.replaceChildren();
+    else messages.querySelector('button')?.remove();
+    if (!data.messages.length && !cursor) messages.append(element('p','Nenhuma resposta ainda.'));
+    for (const item of data.messages) messages.append(element('p',
+      (item.author_role==='admin'?'Suporte':'Cliente')+' · '+new Date(item.created_at).toLocaleString('pt-BR')+' — '+item.message));
+    if (data.next) {
+      const more=element('button','Carregar respostas anteriores'); more.type='button';
+      more.addEventListener('click',async()=>{more.disabled=true;try {await read(data.next);} catch(error){feedback.textContent=error.message;more.disabled=false;}});
+      messages.append(more);
+    }
+    loaded=true;
+  }
+  details.addEventListener('toggle',async()=>{if(details.open&&!loaded){try {await read();} catch(error){feedback.textContent=error.message;}}});
+  replyForm.addEventListener('submit',async event=>{
+    event.preventDefault(); send.disabled=true;
+    try {
+      await api('POST',{action:'reply',id:ticket.id,message:input.value,requestKey:key});
+      key=crypto.randomUUID(); input.value=''; feedback.textContent='Resposta enviada.';
+      await read();
+    } catch(error){feedback.textContent=error.message;}
+    finally {send.disabled=false;}
+  });
+  return details;
+}
 async function load(cursor) {
   try {
     const { tickets, next } = await api('GET', undefined, cursor);
@@ -26,7 +63,7 @@ async function load(cursor) {
     if (!tickets.length) list.append(element('p','Nenhum chamado registrado.'));
     for (const ticket of tickets) {
       const row = document.createElement('article'); row.className = 'support-ticket';
-      row.append(element('strong',ticket.subject), element('small',labels[ticket.category]+' · '+labels[ticket.status]+' · '+new Date(ticket.created_at).toLocaleDateString('pt-BR')), element('p',ticket.message));
+      row.append(element('strong',ticket.subject), element('small',labels[ticket.category]+' · '+labels[ticket.status]+' · Atualizado em '+new Date(ticket.updated_at || ticket.created_at).toLocaleDateString('pt-BR')), element('p',ticket.message));
       if (admin) {
         row.append(element('p',ticket.requester_email || 'Conta indisponível'));
         const select = document.createElement('select'); select.setAttribute('aria-label','Estado de '+ticket.subject);
@@ -40,7 +77,7 @@ async function load(cursor) {
         });
         row.append(select);
       }
-      list.append(row);
+      row.append(conversation(ticket)); list.append(row);
     }
     if (next) {
       const more = element('button','Carregar mais'); more.type='button'; more.className='support-more';
