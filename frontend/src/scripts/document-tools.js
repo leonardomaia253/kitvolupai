@@ -679,6 +679,7 @@ if (operation) {
   downloadButton.addEventListener('click', downloadReadyOutput);
   printButton.addEventListener('click', openPrintVersion);
   updateOperation();
+  operation.disabled = false;
   // Preserve a selection made while the document editor module was loading.
   if (fileInput.files?.length) selectFiles();
   refreshQuota().catch(() => {});

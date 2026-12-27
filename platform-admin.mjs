@@ -4,6 +4,7 @@ import { checkBillingProvider } from "./billing-health.mjs";
 import { readBoundedText } from "./request-body.mjs";
 import { integrationReadiness } from "./integrations.mjs";
 import { observabilitySummary } from './budget-alerts.mjs';
+import { retentionSummary } from './retention.mjs';
 
 function response(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -57,6 +58,7 @@ export async function platformBillingMode(request, env, url) {
       schedulerHealth,
       billingTransitions: ledger.results || [],
       funnel,
+      retention: await retentionSummary(env.APP),
       observability: await observabilitySummary(env),
     });
   }

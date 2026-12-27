@@ -17,4 +17,9 @@ frontend/public/static/tool-bundles/
 /.e2e-wrangler-*.jsonc
 /e2e-final.log
 /unit-final.log
+/release-verify.log
+/build-final.log
+/accessibility-prod.log
+/responsive-prod.log
+/e2e-recheck.log
 /test-results-recheck/

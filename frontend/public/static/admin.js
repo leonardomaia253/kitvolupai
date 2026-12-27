@@ -28,6 +28,14 @@ const status = document.getElementById("admin-status");
           label.textContent=(labels[row.event]||row.event)+(row.tool?' · '+row.tool:'');value.textContent=String(row.total);
           item.append(label,value);return item;
         }) : [Object.assign(document.createElement('li'),{textContent:'Ainda não há eventos registrados.'})]));
+        const retention=document.getElementById('retention-list');
+        if (retention) retention.replaceChildren(...(data.retention?.length ? data.retention.map(row=>{
+          const item=document.createElement('li'),label=document.createElement('span'),value=document.createElement('span');
+          label.textContent=row.month+' · '+row.organizations+' organizações';
+          value.textContent=row.retained===null?'Mês seguinte em aberto':
+            row.retained+' retornaram · '+(row.organizations?Math.round(100*row.retained/row.organizations):0)+'%';
+          item.append(label,value);return item;
+        }) : [Object.assign(document.createElement('li'),{textContent:'Ainda não há atividade de organizações.'})]));
         const ledger=document.getElementById('ledger-list');
         const money=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'});
         const observation=data.observability;

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { BILLING_WEBHOOK_EVENTS } from '../billing-health.mjs';
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { execFileSync } from "node:child_process";
@@ -14,9 +14,18 @@ import { saveConnection } from "../integrations.mjs";
 const root = await mkdtemp(join(tmpdir(), "kit-tenant-audit-"));
 let proxy, aiProxy;
 try {
-  execFileSync(process.execPath, ["node_modules/wrangler/bin/wrangler.js", "d1", "migrations", "apply", "kitvolupai-app", "--local", "--persist-to", root], { stdio: "pipe", env: { ...process.env, CI: "true" } });
-  execFileSync(process.execPath, ["node_modules/wrangler/bin/wrangler.js", "d1", "migrations", "apply", "kitvolupai-links", "--local", "--persist-to", root], { stdio: "pipe", env: { ...process.env, CI: "true" } });
-  proxy = await getPlatformProxy({ configPath: resolve("wrangler.jsonc"), persist: { path: join(root, "v3") }, remoteBindings: false, envFiles: [] });
+  execFileSync(process.execPath, ["node_modules/wrangler/bin/wrangler.js", "d1", "migrations", "apply", "kitvolupai-app", "--local", "--persist-to", root], { stdio: "pipe", env: { ...process.env, CI: "true", WRANGLER_SEND_METRICS:"false" } });
+  execFileSync(process.execPath, ["node_modules/wrangler/bin/wrangler.js", "d1", "migrations", "apply", "kitvolupai-links", "--local", "--persist-to", root], { stdio: "pipe", env: { ...process.env, CI: "true", WRANGLER_SEND_METRICS:"false" } });
+  // Keep the default audit entirely local. AI is bound separately only when
+  // --live-ai is requested, and email uses the test outbox.
+  const projectConfig = JSON.parse(await readFile('wrangler.jsonc','utf8'));
+  const localConfigPath = join(root,'local-config.json');
+  await writeFile(localConfigPath, JSON.stringify({
+    name:'kitvolupai-tenant-audit', compatibility_date:projectConfig.compatibility_date,
+    compatibility_flags:projectConfig.compatibility_flags, vars:projectConfig.vars,
+    d1_databases:projectConfig.d1_databases.map(({binding,database_name,database_id})=>({binding,database_name,database_id})),
+  }));
+  proxy = await getPlatformProxy({ configPath: localConfigPath, persist: { path: join(root, "v3") }, remoteBindings: false, envFiles: [] });
   const env = { ...proxy.env, AUTH_SECRET: "local-audit-secret-32-characters-minimum", ACCOUNT_EMAIL_ENABLED: "false" };
   const db = env.APP;
   assert.ok(await db.prepare("SELECT name FROM sqlite_master WHERE name='billing_subscription'").first(), "isolated migration database missing");

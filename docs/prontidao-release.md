@@ -9,6 +9,7 @@
 - `/api/ready` verifica as duas conexões D1 e tabelas necessárias. O workflow de disponibilidade verifica o endpoint e o catálogo a cada 15 minutos quando habilitado no branch padrão.
 - O Worker separado `kitvolupai-availability` verifica o serviço a cada cinco minutos e envia alertas ao contato operacional em falhas e recuperações. Ele usa o mesmo provedor de infraestrutura do Kit. A entrega de e-mail precisa ser confirmada em exercício controlado.
 - Em 27/12/2026, os jobs do GitHub Actions foram bloqueados pelo faturamento da conta. A verificação no Cloudflare funciona separadamente. Regularize a conta para reativar o pipeline do GitHub.
+- `pnpm release:verify` executa as verificações locais de release. `pnpm release:deploy` repete os testes, registra pontos de recuperação, aplica migrações e publica os dois Workers. Exige credenciais Cloudflare com permissão de implantação.
 
 ## Antes de liberar pagamentos
 

@@ -39,6 +39,11 @@ import VolupBrand from "../components/VolupBrand.astro";
           <p class="admin-help">Eventos agregados do navegador. Os números podem incluir repetições e não representam receita conciliada.</p>
           <ul id="funnel-list"></ul>
         </section>
+        <section class="admin-readiness" aria-labelledby="retention-title">
+          <h2 id="retention-title">Retenção de organizações</h2>
+          <p class="admin-help">Organizações com uso contabilizado por mês de primeira atividade. A retenção considera o mês seguinte completo.</p>
+          <ul id="retention-list"></ul>
+        </section>
         <section class="admin-readiness" aria-labelledby="ledger-title">
           <h2 id="ledger-title">Histórico financeiro</h2>
           <p class="admin-help">Transições registradas. Ajustes de saldo só aparecem quando confirmados pelo provedor.</p>
@@ -67,6 +72,6 @@ import VolupBrand from "../components/VolupBrand.astro";
       <p><a id="admin-login" href="/conta/" hidden>Entre na conta Volup autorizada e recarregue esta página.</a></p>
     </section>
   </main>
-  <script is:inline type="module" src="/static/admin.js?v=11"></script>
+  <script is:inline type="module" src="/static/admin.js?v=12"></script>
 </body>
 </html>
