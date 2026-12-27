@@ -24,3 +24,18 @@ test('retention counts production workspaces and only closed following months', 
     ]);
   } finally { db.close(); }
 });
+
+test('released reservations do not create retained activity', () => {
+  const db=new DatabaseSync(':memory:');
+  try {
+    db.exec(`CREATE TABLE organization(id TEXT PRIMARY KEY);
+      CREATE TABLE usage_ledger(organization_id TEXT,created_at TEXT,dev_mode INTEGER);
+      INSERT INTO organization VALUES ('a');`);
+    for(const file of ['0038_workspace_activity.sql','0040_activity_releases.sql'])
+      db.exec(readFileSync('migrations-app/'+file,'utf8'));
+    db.exec("INSERT INTO usage_ledger VALUES ('a','2026-01-01T00:00:00.000Z',0),('a','2026-01-02T00:00:00.000Z',0); DELETE FROM usage_ledger WHERE created_at LIKE '2026-01-01%';");
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM workspace_activity_month').get().n,1);
+    db.exec('DELETE FROM usage_ledger');
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM workspace_activity_month').get().n,0);
+  } finally { db.close(); }
+});
