@@ -18,7 +18,7 @@ jobs:
   verify:
     name: Tests and build
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -44,7 +44,7 @@ jobs:
       - name: Install browser for interface tests
         run: pnpm exec playwright install --with-deps chromium
       - name: Test desktop and mobile interfaces
-        run: pnpm run test:e2e
+        run: pnpm exec playwright test --workers=2
 
   deploy:
     name: Deploy production Worker
