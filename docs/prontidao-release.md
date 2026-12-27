@@ -7,6 +7,8 @@
 - `scripts/capture-recovery-points.mjs` registra bookmarks dos dois bancos D1 antes das migrações no pipeline. O artefato fica disponível por 30 dias.
 - `node scripts/smoke-workers-ai.mjs --live` usa inferência real, banco local isolado e verificações determinísticas de fatos. Consome recursos do Workers AI. Dois casos oferecem uma verificação básica, sem medir qualidade geral.
 - `/api/ready` verifica as duas conexões D1 e tabelas necessárias. O workflow de disponibilidade verifica o endpoint e o catálogo a cada 15 minutos quando habilitado no branch padrão.
+- O Worker separado `kitvolupai-availability` verifica o serviço a cada cinco minutos e envia alertas ao contato operacional em falhas e recuperações. Ele usa o mesmo provedor de infraestrutura do Kit. A entrega de e-mail precisa ser confirmada em exercício controlado.
+- Em 27/12/2026, os jobs do GitHub Actions foram bloqueados pelo faturamento da conta. A verificação no Cloudflare funciona separadamente. Regularize a conta para reativar o pipeline do GitHub.
 
 ## Antes de liberar pagamentos
 

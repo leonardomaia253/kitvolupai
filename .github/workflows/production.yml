@@ -86,6 +86,8 @@ jobs:
         run: pnpm exec wrangler d1 migrations apply kitvolupai-links --remote
       - name: Deploy
         run: pnpm run deploy
+      - name: Deploy availability monitor
+        run: pnpm exec wrangler deploy --config wrangler.monitor.jsonc
       - name: Verify deployed readiness
         shell: bash
         run: |

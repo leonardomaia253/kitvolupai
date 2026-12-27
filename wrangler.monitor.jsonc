@@ -1,0 +1,18 @@
+{
+  "name": "kitvolupai-availability",
+  "main": "scripts/availability-worker.mjs",
+  "compatibility_date": "2026-12-12",
+  "workers_dev": false,
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "vars": {
+    "ALERT_FROM": "contato@volupai.com",
+    "ALERT_TO": "leonardomaia253@gmail.com"
+  },
+  "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["contato@volupai.com"] }],
+  "d1_databases": [{
+    "binding": "APP",
+    "database_name": "kitvolupai-app",
+    "database_id": "919f43db-5bd1-4103-ad32-0e951f04dd20",
+    "migrations_dir": "./migrations-app"
+  }]
+}
