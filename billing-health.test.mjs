@@ -26,7 +26,7 @@ test('provider health checks product identity, price, environment and webhook ev
   assert.deepEqual(await checkBillingProvider(env, 'sandbox', async () => new Response('', { status: 403 })), { product: 'http_403', webhook: 'http_403' });
 });
 
-test('scheduled health checks claim each environment once per day', async () => {
+test('scheduled health checks claim each environment once and retry unhealthy checks sooner', async () => {
   const db = new DatabaseSync(':memory:');
   db.exec(readFileSync('migrations-app/0022_billing_provider_health.sql', 'utf8'));
   const APP = { prepare(sql) { return { bind(...args) { return { async first() { return db.prepare(sql).get(...args); }, async run() { return db.prepare(sql).run(...args); } }; } }; } };
@@ -34,6 +34,7 @@ test('scheduled health checks claim each environment once per day', async () => 
     await refreshBillingHealth({ APP }); await refreshBillingHealth({ APP });
     const rows = db.prepare('SELECT * FROM billing_provider_health').all();
     assert.equal(rows.length, 2); assert.ok(rows.every(row => row.checked_at && JSON.parse(row.result).product === 'not_configured'));
+    assert.ok(rows.every(row=>Date.parse(row.next_check_at)-Date.parse(row.checked_at)<=16*60000));
   } finally { db.close(); }
 });
 

@@ -115,7 +115,10 @@ export async function refreshBillingHealth(env) {
       .bind(mode, next, now).first();
     if (!claimed) continue;
     const result = await checkBillingProvider(env, mode);
-    await env.APP.prepare('UPDATE billing_provider_health SET checked_at=?,result=? WHERE mode=? AND next_check_at=?')
-      .bind(now, JSON.stringify(result), mode, next).run();
+    // Retry transient provider failures on the next maintenance cycle.
+    const healthy=result.product==='ok' && result.webhook==='ok';
+    const retryAt=healthy ? next : new Date(Date.now()+15*60000).toISOString();
+    await env.APP.prepare('UPDATE billing_provider_health SET checked_at=?,result=?,next_check_at=? WHERE mode=? AND next_check_at=?')
+      .bind(now, JSON.stringify(result), retryAt, mode, next).run();
   }
 }
