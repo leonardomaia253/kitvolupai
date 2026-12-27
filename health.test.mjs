@@ -4,7 +4,7 @@ import { readiness } from './health.mjs';
 
 test('readiness checks both databases and fails closed on missing migrations', async () => {
   const now = Date.now();
-  const ok = { prepare() { return { async all() { return { results:[] }; },
+  const ok = { prepare(sql) { return { async all() { return { results:sql.includes('sqlite_master') ? [{},{},{}] : [] }; },
     async first() { return { completed_at:new Date(now).toISOString() }; } }; } };
   const failed = { prepare() { return { async all() { throw Error('missing table'); },
     async first() { throw Error('missing table'); } }; } };
@@ -17,4 +17,6 @@ test('readiness checks both databases and fails closed on missing migrations', a
     ? { async first() { return { completed_at:new Date(now - 21 * 60000).toISOString() }; } }
     : ok.prepare(sql); } };
   assert.equal((await readiness({ APP:stale, LINKS:ok }, now)).status, 503);
+  const missingTrigger={prepare(sql){return sql.includes('sqlite_master') ? {async all(){return {results:[]};}} : ok.prepare(sql);}};
+  assert.equal((await readiness({APP:missingTrigger,LINKS:ok},now)).status,503);
 });
