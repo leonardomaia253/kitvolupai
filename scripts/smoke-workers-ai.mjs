@@ -34,7 +34,11 @@ try {
     db.prepare("INSERT INTO abacate_subscription (id,organization_id,external_id,status,dev_mode,current_period_start,period_end,created_at,updated_at) VALUES ('ai-sub','ai-org','ai-ext','active',1,?,?,?,?)").bind(start, end, start, start),
     db.prepare("UPDATE platform_setting SET value='sandbox' WHERE id='billing_mode'"),
   ]);
-  for (const fixture of evaluationCases) {
+  let failures=0;
+  const selected=process.argv.find(arg=>arg.startsWith('--case='));
+  const cases=selected ? evaluationCases.filter((_,index)=>index===Number(selected.slice(7))) : evaluationCases;
+  assert.ok(cases.length,'Caso de avaliação inválido.');
+  for (const fixture of cases) {
     const { feature, input } = fixture;
     const url = new URL("https://kit.volupai.com/api/ai/" + feature);
     const request = new Request(url, { method: "POST", headers: { Cookie: cookie, Origin: url.origin, "Content-Type": "application/json", "CF-Connecting-IP": "192.0.2.1" }, body: JSON.stringify({ organizationId: "ai-org", ...input }) });
@@ -43,9 +47,11 @@ try {
     assert.equal(response.status, 200, `${feature}: ${data.code || response.status}`);
     assert.ok(data.result);
     const evaluation = evaluateResult(data.result, fixture);
-    assert.equal(evaluation.passed, true, `${feature}: ${JSON.stringify(evaluation)}`);
-    console.log(JSON.stringify({ feature, evaluation:'passed', latencyMs:Date.now()-started, remaining:data.remaining }));
+    if (!evaluation.passed) console.log(JSON.stringify({syntheticResult:data.result}));
+    if (!evaluation.passed) failures++;
+    console.log(JSON.stringify({ feature, evaluation:evaluation.passed?'passed':'failed', missing:evaluation.missing, unsupported:evaluation.unsupported, latencyMs:Date.now()-started, remaining:data.remaining }));
   }
+  assert.equal(failures,0,'Avaliações com fatos ausentes ou afirmações indevidas.');
 } finally {
   if (proxy) await proxy.dispose();
   if (dirname(resolve(root)) === resolve(tmpdir())) await rm(root, { recursive: true, force: true });
