@@ -6,10 +6,10 @@ export async function probeAvailability(fetcher = fetch) {
       const response = await fetcher('https://kit.volupai.com' + path, {
         signal:AbortSignal.timeout(15000), redirect:'error', cache:'no-store',
       });
-      if (!response.ok) return false;
+      if (!response.ok) { console.warn('Availability probe HTTP failure.', {path,status:response.status}); return false; }
       if (path === '/api/ready') return (await response.json()).status === 'ok';
       return (await response.text()).includes('Volup');
-    } catch { return false; }
+    } catch { console.warn('Availability probe request failed.', {path}); return false; }
   }));
   return results.every(Boolean) ? 'ok' : 'down';
 }
