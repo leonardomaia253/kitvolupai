@@ -29,9 +29,11 @@ void (async () => {
   document.addEventListener('click', guard, true);
   document.addEventListener('change', guard, true);
   try {
-    const response = await fetch('/api/pricing/catalog', {cache:'no-store'});
-    if (!response.ok) throw new Error();
-    const catalog = await response.json();
+    const embedded=document.getElementById('kit-pricing');
+    const catalog=embedded ? JSON.parse(embedded.textContent) : await fetch('/api/pricing/catalog',{cache:'no-store'}).then(response=>{
+      if (!response.ok) throw new Error();
+      return response.json();
+    });
     for (const item of [...Object.values(policy), proposalPolicy]) {
       const limit = catalog.tools[item.tool];
       if (!Number.isInteger(limit?.free) || !Number.isInteger(limit?.pro)) throw new Error();

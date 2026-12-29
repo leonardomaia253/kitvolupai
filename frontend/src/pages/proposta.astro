@@ -1,4 +1,5 @@
 ---
+import { publicPricing } from '../../../pricing-catalog.mjs';
 import VolupBrand from "../components/VolupBrand.astro";
 ---
 <!doctype html>
@@ -22,6 +23,7 @@ import VolupBrand from "../components/VolupBrand.astro";
   <link rel="stylesheet" href="/static/product-ui.css?v=4">
   <link rel="stylesheet" href="/static/proposal-history.css?v=5">
 <script>import "../scripts/web-vitals.js";</script>
+<script is:inline type="application/json" id="kit-pricing" set:html={JSON.stringify(publicPricing())} />
 </head>
 <body>
   <header class="topbar"><VolupBrand /></header>
@@ -49,6 +51,6 @@ import VolupBrand from "../components/VolupBrand.astro";
     </section>
   </main>
   <footer class="footer"><span>Ferramentas comerciais open source da Volup AI.</span><a href="/privacidade/">Privacidade</a><a href="/termos/">Termos</a><a href="mailto:contato@volupai.com">Suporte</a></footer>
-  <script src="/static/proposal-flow.js?v=1" defer></script><script src="/static/proposal-form.js?v=5" defer></script><script src="/static/proposal-review.js?v=1" defer></script><script src="/static/tool-quotas.js?v=13" defer></script>
+  <script src="/static/proposal-flow.js?v=1" defer></script><script src="/static/proposal-form.js?v=5" defer></script><script src="/static/proposal-review.js?v=1" defer></script><script src="/static/tool-quotas.js?v=14" defer></script>
 </body>
 </html>

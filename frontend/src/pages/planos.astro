@@ -1,4 +1,5 @@
 ---
+import pageCss from '../generated/plans.css?url';
 import VolupBrand from '../components/VolupBrand.astro';
 import { publicPricing } from '../../../pricing-catalog.mjs';
 const pricing = publicPricing();
@@ -13,7 +14,7 @@ const rows = [
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Planos | Kit Volup AI</title><meta name="description" content="Compare as cotas gratuitas e os recursos do Kit Volup AI Pro para sua equipe.">
   <link rel="canonical" href="https://kit.volupai.com/planos/">
-  <link rel="stylesheet" href="/static/style.css?v=3"><link rel="stylesheet" href="/static/volup-brand.css?v=7"><link rel="stylesheet" href="/static/plans.css?v=1">
+  <link rel="stylesheet" href={pageCss}>
   <script is:inline src="/static/funnel.js?v=2" defer></script>
 <script>import "../scripts/web-vitals.js";</script>
 </head><body class="plans-page">

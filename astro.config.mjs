@@ -1,3 +1,4 @@
+import './scripts/build-styles.cjs';
 import { defineConfig } from 'astro/config';
 import react from '@astrojs/react';
 

@@ -1,4 +1,6 @@
 ---
+import { publicPricing } from '../../../pricing-catalog.mjs';
+import pageCss from '../generated/account.css?url';
 import VolupBrand from "../components/VolupBrand.astro";
 ---
 <!doctype html>
@@ -7,7 +9,7 @@ import VolupBrand from "../components/VolupBrand.astro";
   <script is:inline src="/static/funnel.js?v=2" defer></script>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#f7f6f2">
   <meta name="description" content="Entre no Kit Comercial Volup AI para compartilhar e sincronizar seu espaço de trabalho."><link rel="canonical" href="https://kit.volupai.com/conta/"><title>Sua conta — Kit Comercial Volup AI</title>
-  <link rel="stylesheet" href="/static/style.css?v=3"><link rel="stylesheet" href="/static/volup-brand.css?v=7"><link rel="stylesheet" href="/static/account.css?v=3"><link rel="stylesheet" href="/static/account-danger.css?v=1"><link rel="stylesheet" href="/static/account-legal.css?v=1"><link rel="stylesheet" href="/static/ux-fixes.css?v=11">
+  <link rel="stylesheet" href={pageCss}>
   <style>
     .account-page{min-height:100vh;background:var(--canvas);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
     .account-nav{min-height:68px;height:auto;padding:10px clamp(16px,6.5vw,88px);border-color:var(--line)}
@@ -87,6 +89,7 @@ import VolupBrand from "../components/VolupBrand.astro";
     @media(max-width:560px){.account-plan-options{grid-template-columns:1fr}}
   </style>
 <script>import "../scripts/web-vitals.js";</script>
+<script is:inline type="application/json" id="kit-pricing" set:html={JSON.stringify(publicPricing())} />
 </head>
 <body class="account-page">
   <header class="account-nav"><VolupBrand /><a href="/ferramentas/">Ferramentas</a><a href="/planos/">Comparar planos</a></header>
@@ -516,7 +519,7 @@ import VolupBrand from "../components/VolupBrand.astro";
     $("billing-cancel").addEventListener("click", async () => { if (!confirm("O cancelamento é imediato e interrompe o acesso ao plano Pro. Deseja continuar?")) return; try { const result = await billingRequest("/api/billing/cancel"); message(result.status === "cancellation_in_progress" ? "Cancelamento em processamento." : "Solicitação de cancelamento concluída."); await loadWorkspace(); } catch (error) { message(error.message, true); } });
     try { await loadWorkspace(); } catch { /* Signed-out state remains visible. */ }
   </script>
-  <script src="/static/plan-comparison.js?v=3" defer></script>
-  <link rel="stylesheet" href="/static/plan-comparison.css?v=1" />
+  <script src="/static/plan-comparison.js?v=4" defer></script>
+  
 </body>
 </html>

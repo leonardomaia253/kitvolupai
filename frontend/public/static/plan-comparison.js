@@ -36,9 +36,11 @@
   document.querySelector('#plan-usage-refresh')?.addEventListener('click',()=>void loadUsage());
   void (async () => {
     try {
-      const response=await fetch('/api/pricing/catalog',{cache:'no-store'});
+      const embedded=document.getElementById('kit-pricing');
+    const catalog=embedded ? JSON.parse(embedded.textContent) : await fetch('/api/pricing/catalog',{cache:'no-store'}).then(response=>{
       if (!response.ok) throw new Error();
-      const catalog=await response.json();
+      return response.json();
+    });
       document.querySelector('#plan-price').textContent=(catalog.proPriceCents/100).toLocaleString('pt-BR',{style:'currency',currency:catalog.currency});
       document.querySelector('#plan-ai-limit').textContent=catalog.aiPerCycle;
       const table=document.createElement('table'), head=document.createElement('thead'), header=document.createElement('tr');

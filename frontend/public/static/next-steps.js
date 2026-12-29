@@ -25,7 +25,8 @@
     mensagens:'messages',metas:'goals',materiais:'materials','links-rastreaveis':'links',
     comissoes:'commission',demonstracoes:'calendar','pipeline-crm':'crm',duns:'duns','google-play':'play',
   };
-  let pricing;
+  const embedded=document.getElementById('kit-pricing');
+  let pricing=embedded ? Promise.resolve(JSON.parse(embedded.textContent)) : null;
   const getPricing = () => pricing ||= fetch('/api/pricing/catalog').then(response => {
     if (!response.ok) throw new Error();
     return response.json();

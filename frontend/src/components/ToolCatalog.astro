@@ -1,4 +1,8 @@
 ---
+import { publicPricing } from '../../../pricing-catalog.mjs';
+import catalogCss from '../generated/catalog.css?url';
+import workspaceCss from '../generated/workspace.css?url';
+import playCss from '../generated/play.css?url';
 import VolupBrand from "./VolupBrand.astro";
 import catalog from "../data/catalog.json";
 import ToolRuntime from "./ToolRuntime.astro";
@@ -22,9 +26,11 @@ const structuredData = seo
 <!doctype html>
 <html lang="pt-BR">
 <head>
+  <link rel="preload" href="/static/geist.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href={selectedTool ? (selectedTool.id==='tool-play'?playCss:workspaceCss) : catalogCss}>
   <script is:inline src="/static/funnel.js?v=2" defer></script>
   {selectedTool && <>
-    <script is:inline src="/static/next-steps.js?v=1" defer></script>
+    <script is:inline src="/static/next-steps.js?v=2" defer></script>
     <script is:inline src={`/static/tool-bundles/${selectedTool.slug}.js?v=${runtimeVersion}`} defer blocking="render"></script>
     <script is:inline src={`/static/tool-experience.js?v=${runtimeVersion}`} defer blocking="render"></script>
     <script is:inline src={`/static/tool-quotas.js?v=${runtimeVersion}`} defer></script>
@@ -33,14 +39,9 @@ const structuredData = seo
     <meta name="description" content={pageDescription}><meta name="robots" content="index,follow"><link rel="canonical" href={canonical}><title>{pageTitle}</title>
   <meta property="og:type" content="website"><meta property="og:locale" content="pt_BR"><meta property="og:title" content={pageTitle}><meta property="og:description" content={pageDescription}><meta property="og:url" content={canonical}>
   <meta name="twitter:card" content="summary"><meta name="twitter:title" content={pageTitle}><meta name="twitter:description" content={pageDescription}>
-  <script type="application/ld+json" set:html={JSON.stringify(structuredData)} />{selectedTool && <script is:inline src="/static/account-cache-guard.js?v=2"></script>}<link rel="stylesheet" href="/static/style.css?v=4"><link rel="stylesheet" href="/static/tools.css?v=32"><link rel="stylesheet" href="/static/volup-brand.css?v=7">{selectedTool && <><link rel="stylesheet" href="/static/document-tools.css?v=1"><link rel="stylesheet" href="/static/seo-tool.css?v=2"></>}<link rel="stylesheet" href="/static/product-ui.css?v=4">
-  <link rel="stylesheet" href="/static/ui-foundation.css?v=2">
-  <link rel="stylesheet" href="/static/shadcn-foundation.css?v=10">
-  {selectedTool?.id === "tool-play" && <link rel="stylesheet" href="/static/play-tool.css?v=3">}
-  <link rel="stylesheet" href="/static/ux-fixes.css?v=11">
-  <link rel="stylesheet" href="/static/workspace-layout.css?v=2">
-  <link rel="stylesheet" href="/static/conversion.css?v=1">
+  <script type="application/ld+json" set:html={JSON.stringify(structuredData)} />{selectedTool && <script is:inline src="/static/account-cache-guard.js?v=2"></script>}
 <script>import "../scripts/web-vitals.js";</script>
+{selectedTool && <script is:inline type="application/json" id="kit-pricing" set:html={JSON.stringify(publicPricing())} />}
 </head>
 <body class:list={["tools-page", { "focused-tool-page": Boolean(selectedTool) }]} data-tool-slug={selectedTool?.slug} data-tool-routes={JSON.stringify(Object.fromEntries(catalog.map(tool => [tool.id, tool.slug])))}>
   <header class="topbar"><VolupBrand /><nav class="top-nav"><a class="nav-active" href="/ferramentas/">Ferramentas</a><a href="/proposta/">Criar proposta</a><a href="/planos/">Planos</a><a href="/conta/">Minha conta</a></nav></header>

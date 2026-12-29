@@ -751,6 +751,18 @@ export default {
     const url = new URL(request.url);
     try {
       if (url.pathname === '/api/ready' && request.method === 'GET') return await readiness(env);
+      // No credentials means no session. Keep authenticated and cross-site
+      // requests on the normal validation path.
+      if (request.method==='GET' && env.APP && env.AUTH_SECRET &&
+          !request.headers.has('Cookie') && !request.headers.has('Authorization') &&
+          !url.search && request.headers.get('Sec-Fetch-Site')!=='cross-site' &&
+          (!request.headers.has('Origin') || request.headers.get('Origin')===url.origin)) {
+        if (url.pathname==='/api/auth/get-session') return noStoreJson(null);
+        if (url.pathname==='/api/workspace') return noStoreJson({error:'Entre na sua conta para continuar.'},401);
+        if (url.pathname==='/api/support') return noStoreJson({error:'Entre com uma conta verificada.'},401);
+        if (url.pathname==='/api/admin/billing-mode' && env.PLATFORM_ADMIN_EMAIL)
+          return noStoreJson({error:'Entre na conta administrativa com e-mail verificado.'},401);
+      }
       if ((request.method === "GET" || request.method === "HEAD") && url.pathname === "/") {
         const destination = new URL("/ferramentas/", url);
         destination.search = url.search;
