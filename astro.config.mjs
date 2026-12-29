@@ -10,7 +10,7 @@ export default defineConfig({
   output: 'static',
   build: { inlineStylesheets: 'never' },
   integrations: [react(),{name:'preload-document-editor',hooks:{'astro:build:done':({dir})=>{
-    const editor=readdirSync(new URL('_astro/',dir)).find(name=>/^document-tools[.].+[.]js$/.test(name));
+    const editor=readdirSync(new URL('_astro/',dir)).find(name=>/^DocumentRuntime[.].+[.]js$/.test(name));
     if(!editor) throw Error('Document editor bundle missing');
     const page=new URL('ferramentas/documentos/index.html',dir);
     writeFileSync(page,readFileSync(page,'utf8').replace('<head>','<head><link rel="modulepreload" href="/_astro/'+editor+'">'));

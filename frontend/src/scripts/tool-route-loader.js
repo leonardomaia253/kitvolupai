@@ -1,6 +1,5 @@
 const slug = document.body.dataset.toolSlug;
 const loaders = {
-  documentos: () => import('./document-tools.js'),
   materiais: () => import('./material-extraction.js'),
   'auditoria-seo': () => import('./seo-analysis.js'),
 };

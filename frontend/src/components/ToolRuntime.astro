@@ -1,8 +1,10 @@
 ---
+import DocumentRuntime from './DocumentRuntime.astro';
 const { slug } = Astro.props;
 ---
 <script>import "../scripts/account-sync.js";</script>
 <script>import "../scripts/tool-route-loader.js";</script>
+{slug === 'documentos' && <DocumentRuntime />}
 {slug === 'duns' && <script is:inline src="/static/duns.js?v=5" defer></script>}
 {slug === 'pipeline-crm' && <script is:inline src="/static/crm-qualification.js?v=1" defer></script>}
 {slug === 'google-play' && <script is:inline type="module" src="/static/play-tool.js?v=9"></script>}
