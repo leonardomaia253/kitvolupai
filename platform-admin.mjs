@@ -1,3 +1,4 @@
+import {summary} from './auth-latency.mjs';
 import { createAuth, verifiedSession } from "./auth.mjs";
 import { billingConfigured, getBillingMode, productionCheckoutAllowed } from "./billing.mjs";
 import { checkBillingProvider } from "./billing-health.mjs";
@@ -56,6 +57,7 @@ export async function platformBillingMode(request, env, url) {
       integrations: integrationReadiness(env),
       providerHealth,
       schedulerHealth,
+      latency:await summary(env.APP),
       support: await env.APP.prepare(`WITH recent AS (
         SELECT t.created_at, (SELECT MIN(m.created_at) FROM support_message m
           WHERE m.ticket_id=t.id AND m.author_role='admin') AS first_reply

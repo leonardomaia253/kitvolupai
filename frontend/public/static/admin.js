@@ -44,6 +44,9 @@ const status = document.getElementById("admin-status");
           const item=document.createElement('li'),label=document.createElement('span'),value=document.createElement('span');
           label.textContent=name; value.textContent=detail; item.append(label,value); return item;
         };
+        const metrics=data.latency||[];
+        document.getElementById('latency-list')?.replaceChildren(...(metrics.length?metrics.map(r=>listRow(r.route,
+          r.n+' amostras · '+[r.p50,r.p95,r.p99].map(v=>v===-1?'>30000':v).join(' / ')+' · '+r.errors+' erros 5xx')):[listRow('Ainda sem amostras','')]));
         const support=data.support;
         if (support) document.getElementById('support-metrics')?.replaceChildren(
           listRow('Chamados em aberto ou em atendimento',String(support.pending)),

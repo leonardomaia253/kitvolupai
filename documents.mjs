@@ -1,6 +1,4 @@
-import { findEntitlement } from './entitlements.mjs';
 import { createAuth, verifiedSession } from "./auth.mjs";
-import { getBillingMode } from "./billing.mjs";
 import { readBoundedText } from "./request-body.mjs";
 import { DOCUMENT_LIMITS } from './pricing-catalog.mjs';
 
@@ -63,9 +61,8 @@ async function getUser(request, env) {
   return { error: reply({ code: "authentication_required", error: "Entre na sua conta para acompanhar o uso da organização." }, 401) };
 }
 
-async function getQuota(env, organizationId, devMode) {
+function getQuota(subscription) {
   const now = Date.now();
-  const subscription = await findEntitlement(env, organizationId, devMode ? 'sandbox' : 'production', new Date(now).toISOString());
   if (subscription && Date.parse(subscription.current_period_start) <= now && Date.parse(subscription.access_until) > now) {
     return { tier: "pro", limit: PRO_PERIOD_UNITS, devMode: subscription.dev_mode, periodStart: subscription.current_period_start, periodEnd: subscription.access_until };
   }
@@ -111,8 +108,13 @@ export async function documentUsage(request, env, url) {
   if (typeof organizationId !== "string" || organizationId.length < 1 || organizationId.length > 128) return reply({ code: "invalid_input", error: "Selecione uma organização válida." }, 400);
 
   try {
-    const member = await env.APP.prepare("SELECT id FROM organization WHERE id=? AND EXISTS (SELECT 1 FROM member WHERE organizationId=? AND userId=?) LIMIT 1")
-      .bind(organizationId, organizationId, user.id).first();
+    const stamp=new Date().toISOString();
+    const member=await env.APP.prepare(`SELECT m.organizationId AS id,e.current_period_start,e.access_until,e.dev_mode
+      FROM member m LEFT JOIN billing_entitlement e ON e.organization_id=m.organizationId
+      AND (e.dev_mode=0 OR (e.dev_mode=1 AND (SELECT value FROM platform_setting WHERE id='billing_mode')='sandbox'))
+      AND e.current_period_start<=? AND e.access_until>?
+      WHERE m.organizationId=? AND m.userId=? ORDER BY e.dev_mode,e.created_at DESC LIMIT 1`)
+      .bind(stamp,stamp,organizationId,user.id).first();
     if (!member) return reply({ code: "workspace_forbidden", error: "Você não tem acesso a esta organização." }, 403);
 
     if (request.method === "POST" && env.LINKS) {
@@ -123,8 +125,7 @@ export async function documentUsage(request, env, url) {
       if (Number(rate?.hits || 0) > 20) return reply({ code: "rate_limited", error: "Muitas solicitações. Aguarde um minuto." }, 429);
     }
 
-    const billingMode = await getBillingMode(env);
-    const policy = await getQuota(env, member.id, billingMode === "sandbox" ? 1 : 0);
+    const policy = getQuota(member);
     if (request.method === "GET") return reply(await usage(env, member.id, policy));
 
     const ledgerKey = `documents:${idempotencyKey}`;

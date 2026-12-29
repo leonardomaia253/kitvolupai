@@ -1,3 +1,5 @@
+import { markVerified } from './auth-latency.mjs';
+const clients=new WeakMap();
 import { betterAuth } from "better-auth";
 import { APIError } from "better-auth/api";
 import { organization } from "better-auth/plugins";
@@ -9,6 +11,7 @@ const LEGACY_ORIGIN = "https://kitvolupai.volup-gerencia.workers.dev";
 export async function verifiedSession(auth, env, headers) {
   const session = await auth.api.getSession({ headers });
   if (env.ACCOUNT_EMAIL_ENABLED === "true" && !session?.user?.emailVerified) return null;
+  if(session?.user?.id) markVerified(headers);
   return session;
 }
 
@@ -29,6 +32,10 @@ export function createAuth(env, request) {
   const appOrigin = allowedOrigins.includes(requestOrigin) ? requestOrigin : configuredOrigin.origin;
   const relyingPartyId = new URL(appOrigin).hostname;
   const accountEmailConfigured = Boolean(env.EMAIL && env.AUTH_EMAIL_FROM && env.ACCOUNT_EMAIL_ENABLED === "true");
+  let pool=clients.get(env);
+  if(!pool){pool=new Map();clients.set(env,pool);}
+  const key=appOrigin+'|'+accountEmailConfigured;
+  if(pool.has(key))return pool.get(key);
   const plugins = [
     organization({ allowUserToCreateOrganization: true, requireEmailVerificationOnInvitation: true }),
     passkey({
@@ -38,7 +45,7 @@ export function createAuth(env, request) {
     }),
   ];
 
-  return betterAuth({
+  const client=betterAuth({
     appName: "Kit Comercial Volup AI",
     baseURL: appOrigin,
     basePath: "/api/auth",
@@ -137,4 +144,6 @@ export function createAuth(env, request) {
     advanced: { ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] } },
     plugins,
   });
+  pool.set(key,client);
+  return client;
 }

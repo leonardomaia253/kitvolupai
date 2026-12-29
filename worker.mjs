@@ -1,3 +1,4 @@
+import {timed} from './auth-latency.mjs';
 import { findEntitlement } from './entitlements.mjs';
 import { createAuth, verifiedSession } from "./auth.mjs";
 import { abacateWebhook, billingConfigured, cancelSubscription, getBillingMode, reconcileBilling } from "./billing.mjs";
@@ -720,11 +721,13 @@ function restoreProposalForm(html, form) {
   return html;
 }
 
-export default {
+const app = {
   async scheduled(_event, env, ctx) {
     ctx.waitUntil(notifySupport(env).catch(()=>console.error('Support notification outbox unavailable.')));
     ctx.waitUntil(scheduleTransparentSubscriptions(env).catch(() => console.error('Transparent billing scheduler requires review.')));
     const scheduledTime = _event.scheduledTime || Date.now();
+    if(new Date(scheduledTime).toISOString().slice(11,16)==='02:00' && env.APP)
+      ctx.waitUntil(env.APP.prepare("DELETE FROM auth_latency WHERE day<date('now','-29 days')").run());
     const maintenance = new Date(scheduledTime).getUTCMinutes() % 15 === 0;
     ctx.waitUntil(reconcileScheduled(env, { includeRefunds: maintenance }).then(stats => recordBillingSchedulerHealth(env, scheduledTime, stats)));
     if (maintenance) ctx.waitUntil(refreshBillingHealth(env).catch(() => console.error('Billing provider health check failed.')));
@@ -946,3 +949,5 @@ export default {
     }
   },
 };
+
+export default {...app,fetch(request,env,ctx){return timed(request,env,ctx,app.fetch);}};
