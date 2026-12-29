@@ -346,6 +346,7 @@ async function playAudit(request, env, url) {
   }
 }
 
+const quotaAuth = new WeakMap();
 async function toolUsage(request, env, url, reservation = null) {
   if (request.method !== "POST" || !safeSameOrigin(request, url) || request.headers.get("Content-Type") !== "application/json") return error("Origem ou formato inválido.", 403);
   if (!env.LINKS) return noStoreJson({ code: "quota_unavailable", error: "Não foi possível validar a cota agora." }, 503);
@@ -353,31 +354,45 @@ async function toolUsage(request, env, url, reservation = null) {
   try { body = JSON.parse(await readBoundedText(request, 4096)); } catch { return error("Solicitação inválida.", 400); }
   const tool = String(body?.tool || ""), policy = Object.hasOwn(toolQuotas, tool) ? toolQuotas[tool] : null;
   if (!policy || Object.keys(body).some((key) => key !== "tool" && key !== "organizationId")) return error("Ferramenta inválida.", 400);
-  const current = env.APP && env.AUTH_SECRET ? await currentSession(createAuth(env, request), request, env) : null;
+  let current = null;
+  if (body.organizationId && env.APP && env.AUTH_SECRET) {
+    // Reuse the auth client only. Session and membership are read on every request.
+    let auth = quotaAuth.get(env);
+    if (!auth) { auth = createAuth(env); quotaAuth.set(env,auth); }
+    current = await currentSession(auth,request,env);
+    if (!current?.user?.id) return noStoreJson({error:"Entre novamente para usar a organização."},401);
+  }
   const calendarStart = new Date();
   let organizationId = "", tier = "free", limit = policy[0], periodStart = new Date(Date.UTC(calendarStart.getUTCFullYear(), calendarStart.getUTCMonth(), 1)), devMode = 0;
   if (current?.user?.id && body.organizationId) {
-    const member = await organizationMembership(env, String(body.organizationId), current.user.id);
-    if (!member) return noStoreJson({ error: "Organização inválida." }, 403);
-    organizationId = member.id;
-    const mode = await getBillingMode(env);
-    const subscription = await findEntitlement(env, organizationId, mode);
-    devMode = subscription?.dev_mode ?? 0;
-    if (subscription) { tier = "pro"; limit = policy[1]; periodStart = new Date(subscription.current_period_start); }
+    organizationId = String(body.organizationId);
+    if (organizationId.length>128) return noStoreJson({error:"Organização inválida."},403);
+    const stamp=calendarStart.toISOString();
+    const access=await env.APP.prepare(`SELECT e.current_period_start,e.dev_mode FROM member m
+      LEFT JOIN billing_entitlement e ON e.organization_id=m.organizationId
+        AND (e.dev_mode=0 OR (e.dev_mode=1 AND (SELECT value FROM platform_setting WHERE id='billing_mode')='sandbox'))
+        AND e.current_period_start<=? AND e.access_until>?
+      WHERE m.organizationId=? AND m.userId=? ORDER BY e.dev_mode ASC,e.created_at DESC LIMIT 1`)
+      .bind(stamp,stamp,organizationId,current.user.id).first();
+    if (!access) return noStoreJson({error:"Organização inválida."},403);
+    if (access.current_period_start) {
+      tier="pro"; limit=policy[1]; devMode=access.dev_mode;
+      periodStart=new Date(access.current_period_start);
+    }
   }
   const now = new Date();
   if (organizationId) {
     try {
       const usageId = crypto.randomUUID();
-      const result = await env.APP.prepare("INSERT INTO usage_ledger (id,organization_id,user_id,feature,units,idempotency_key,created_at,dev_mode) SELECT ?,?,?,?,1,?,?,? WHERE COALESCE((SELECT SUM(units) FROM usage_ledger WHERE organization_id=? AND feature=? AND dev_mode=? AND created_at>=?),0)<? RETURNING id")
-        .bind(usageId, organizationId, current.user.id, `tool:${tool}`, crypto.randomUUID(), now.toISOString(), devMode, organizationId, `tool:${tool}`, devMode, periodStart.toISOString(), limit).first();
-      if (!result?.id) {
-        const count = await env.APP.prepare("SELECT COALESCE(SUM(units),0) AS used FROM usage_ledger WHERE organization_id=? AND feature=? AND dev_mode=? AND created_at>=?").bind(organizationId, `tool:${tool}`, devMode, periodStart.toISOString()).first();
+      const insert = env.APP.prepare("INSERT INTO usage_ledger (id,organization_id,user_id,feature,units,idempotency_key,created_at,dev_mode) SELECT ?,?,?,?,1,?,?,? WHERE COALESCE((SELECT SUM(units) FROM usage_ledger WHERE organization_id=? AND feature=? AND dev_mode=? AND created_at>=?),0)<? RETURNING id")
+        .bind(usageId, organizationId, current.user.id, `tool:${tool}`, crypto.randomUUID(), now.toISOString(), devMode, organizationId, `tool:${tool}`, devMode, periodStart.toISOString(), limit);
+      const [write, totals] = await env.APP.batch([insert, env.APP.prepare("SELECT COALESCE(SUM(units),0) AS used FROM usage_ledger WHERE organization_id=? AND feature=? AND dev_mode=? AND created_at>=?").bind(organizationId, `tool:${tool}`, devMode, periodStart.toISOString())]);
+      const count=totals.results[0];
+      if (!write.results[0]?.id) {
         const used = Number(count?.used || limit);
         return noStoreJson({ code: "usage_limit_reached", error: tier === "free" ? "A cota gratuita desta ferramenta acabou. O plano Pro amplia seu limite." : "A cota Pro desta ferramenta foi atingida neste ciclo.", tier, used, limit, remaining: 0, upgradeRequired: tier === "free", planUrl: "/conta/" }, 429);
       }
       if (reservation) reservation.release = () => env.APP.prepare("DELETE FROM usage_ledger WHERE id=? AND organization_id=? AND feature=?").bind(usageId, organizationId, `tool:${tool}`).run();
-      const count = await env.APP.prepare("SELECT COALESCE(SUM(units),0) AS used FROM usage_ledger WHERE organization_id=? AND feature=? AND dev_mode=? AND created_at>=?").bind(organizationId, `tool:${tool}`, devMode, periodStart.toISOString()).first();
       const used = Number(count?.used || 0);
       return noStoreJson({ tier, used, limit, remaining: Math.max(0, limit - used) });
     } catch { return noStoreJson({ code: "quota_unavailable", error: "Não foi possível reservar o uso agora." }, 503); }

@@ -31,7 +31,7 @@ Confirmar destinatários e entrega de alertas, plantão e atendimento de suporte
 
 O comando `pnpm release:deploy` verifica dependências de produção, simula a reconciliação de 10 mil assinaturas e testa uma disputa por dez unidades de cota entre dois membros em D1 local. O relatório de latência desse ensaio inclui o emulador. O script de recuperação guarda também arquivos datados em `release-evidence`. Limite o acesso à pasta pelo sistema operacional e mantenha uma cópia externa protegida. Os bookmarks dependem da janela de recuperação do provedor.
 
-A tarefa do Windows `Volup Kit - Disponibilidade externa` executa `node scripts/probe-external.mjs` a cada cinco minutos com sessão interativa e privilégios limitados. O histórico mensal em `release-evidence/availability-AAAA-MM.jsonl` registra estado e tempo até receber cabeçalhos. Código de saída 1 indica falha. Confira o horário da última execução e trate intervalos sem amostra como desconhecidos. O computador precisa estar ligado e conectado. A tarefa depende do caminho local deste projeto. Para interromper, use `Disable-ScheduledTask -TaskName 'Volup Kit - Disponibilidade externa'`.
+O monitor externo Volup Kit · Produção no Postman (1f2031e7-58b1-4ca0-8d35-4040531d1602) verifica a cada cinco minutos a prontidão e o catálogo, com SSL estrito e limite de 15 segundos. Confira o histórico e a cota de monitoramento do Postman. São 576 requisições por dia em operação normal. O titular recebe alertas de falha e erro conforme a configuração do monitor. O Worker da Cloudflare continua ativo. A tarefa Windows está desativada. Para diagnóstico manual, execute `node scripts/probe-external.mjs`.
 
 ## Procedimento de incidente
 
