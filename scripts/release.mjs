@@ -18,7 +18,9 @@ function run(command, args) {
 const runPnpm = (...args) => run(process.execPath,[pnpm,...args]);
 const runNode = script => run(process.execPath,[script]);
 
+runPnpm('audit','--prod','--audit-level','high');
 runPnpm('test');
+runNode('scripts/verify-billing-load.mjs');
 runNode('scripts/verify-recovery.mjs');
 runNode('scripts/verify-tenant-isolation.mjs');
 runPnpm('build');

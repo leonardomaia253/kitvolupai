@@ -26,3 +26,18 @@
 Antes de migrações, guardar o artefato dos bookmarks e identificar a versão anterior do Worker. Em incidente, interromper novas alterações, avaliar impacto nas transações e confirmar o ponto de recuperação com o responsável. Restaurar D1 pode apagar gravações posteriores ao ponto escolhido. Ensaiar em ambiente isolado e reconciliar cobranças antes de qualquer restauração de produção. Reverter o Worker não reverte automaticamente as migrações.
 
 Confirmar destinatários e entrega de alertas, plantão e atendimento de suporte. Configurar orçamento e testar a notificação por um canal controlado. Acompanhar métricas reais de latência, acessibilidade, retenção e conversão antes de atribuir notas definitivas.
+
+## Operação sem Actions
+
+O comando `pnpm release:deploy` verifica dependências de produção, simula a reconciliação de 10 mil assinaturas e testa uma disputa por dez unidades de cota entre dois membros em D1 local. O relatório de latência desse ensaio inclui o emulador. O script de recuperação guarda também arquivos datados em `release-evidence`. Limite o acesso à pasta pelo sistema operacional e mantenha uma cópia externa protegida. Os bookmarks dependem da janela de recuperação do provedor.
+
+A tarefa do Windows `Volup Kit - Disponibilidade externa` executa `node scripts/probe-external.mjs` a cada cinco minutos com sessão interativa e privilégios limitados. O histórico mensal em `release-evidence/availability-AAAA-MM.jsonl` registra estado e tempo até receber cabeçalhos. Código de saída 1 indica falha. Confira o horário da última execução e trate intervalos sem amostra como desconhecidos. O computador precisa estar ligado e conectado. A tarefa depende do caminho local deste projeto. Para interromper, use `Disable-ScheduledTask -TaskName 'Volup Kit - Disponibilidade externa'`.
+
+## Procedimento de incidente
+
+1. Quem conduz a publicação registra o horário UTC, a versão anterior dos dois Workers e os pontos de recuperação. Em caso de falha, interrompe novas publicações e identifica rotas, organizações e eventos financeiros afetados.
+2. Se a versão anterior for compatível com o esquema atual, reverta o Worker afetado no histórico de versões da Cloudflare. Confira prontidão, catálogo, autenticação, cota e conciliação. Preserve as gravações posteriores à implantação.
+3. Se houver divergências no banco, preserve as evidências e ensaie a recuperação em ambiente isolado antes de decidir sobre restauração. Confira provedor e livro financeiro antes de repetir qualquer operação de resultado incerto.
+4. Registre duração, impacto, causa, correção e teste de regressão. Confira a fila de suporte, os alertas de recuperação e o próximo ciclo do agendador.
+
+Como metas internas iniciais para validação, proponha disponibilidade mensal de 99,9% nas sondagens válidas e revisão de incidentes críticos em até 30 minutos. Essas metas exigem medição, responsável e cobertura de plantão antes de qualquer compromisso público.

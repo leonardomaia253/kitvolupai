@@ -56,6 +56,15 @@ export async function platformBillingMode(request, env, url) {
       integrations: integrationReadiness(env),
       providerHealth,
       schedulerHealth,
+      support: await env.APP.prepare(`WITH recent AS (
+        SELECT t.created_at, (SELECT MIN(m.created_at) FROM support_message m
+          WHERE m.ticket_id=t.id AND m.author_role='admin') AS first_reply
+        FROM support_ticket t WHERE t.created_at>=?
+      ) SELECT COUNT(*) AS received, COUNT(first_reply) AS answered,
+        ROUND(AVG((julianday(first_reply)-julianday(created_at))*1440)) AS minutes,
+        (SELECT COUNT(*) FROM support_ticket WHERE status IN ('open','in_progress')) AS pending,
+        (SELECT COUNT(*) FROM support_notification WHERE sent_at IS NULL) AS notifications
+        FROM recent`).bind(new Date(Date.now()-30*86400000).toISOString()).first(),
       billingTransitions: ledger.results || [],
       funnel,
       retention: await retentionSummary(env.APP),

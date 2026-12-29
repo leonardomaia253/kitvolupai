@@ -44,6 +44,13 @@ const status = document.getElementById("admin-status");
           const item=document.createElement('li'),label=document.createElement('span'),value=document.createElement('span');
           label.textContent=name; value.textContent=detail; item.append(label,value); return item;
         };
+        const support=data.support;
+        if (support) document.getElementById('support-metrics')?.replaceChildren(
+          listRow('Chamados em aberto ou em atendimento',String(support.pending)),
+          listRow('Respondidos no sistema · chamados dos últimos 30 dias',support.answered+' de '+support.received),
+          listRow('Primeira resposta média · últimos 30 dias',support.minutes===null?'Sem respostas':support.minutes+' min'),
+          listRow('Notificações aguardando envio',String(support.notifications))
+        );
         if (budgetList && observation) {
           const rows=observation.budget.services.map(row=>listRow(row.service==='ai'?'IA':'SEO',
             (row.service==='ai'?money.format(row.used/1000000)+' / '+money.format(row.budget/1000000):row.used+' / '+row.budget+' chamadas')+

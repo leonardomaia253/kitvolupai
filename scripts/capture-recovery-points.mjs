@@ -16,6 +16,8 @@ for (const database of databases) {
   points[database] = bookmark;
 }
 await mkdir('release-evidence', { recursive:true });
-await writeFile('release-evidence/d1-recovery-points.json',
-  JSON.stringify({ capturedAt:new Date().toISOString(), points }, null, 2), { mode:0o600 });
+const capturedAt=new Date().toISOString();
+const report=JSON.stringify({ capturedAt, points }, null, 2);
+await writeFile('release-evidence/d1-'+capturedAt.replaceAll(':','-')+'.json',report,{mode:0o600,flag:'wx'});
+await writeFile('release-evidence/d1-recovery-points.json',report,{mode:0o600});
 console.log('Pontos de recuperação registrados para os dois bancos.');

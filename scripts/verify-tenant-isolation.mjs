@@ -43,7 +43,7 @@ try {
       db.prepare("INSERT INTO organization (id,name,slug,createdAt) VALUES (?,?,?,?)").bind(org, letter, org, now),
       db.prepare("INSERT INTO member (id,organizationId,userId,role,createdAt) VALUES (?,?,?,'owner',?)").bind(`member-${letter}`, org, user.id, now),
     ]);
-    users.push({ cookie, org });
+    users.push({ cookie, org, id:user.id });
   }
   env.ACCOUNT_EMAIL_ENABLED = "true";
   const [a, b] = users, origin = "https://kit.volupai.com", now = new Date().toISOString();
@@ -123,6 +123,8 @@ try {
   const readinessResponse = await adminStatus(a);
   assert.equal(readinessResponse.status, 200);
   const readiness = await readinessResponse.json();
+  assert.equal(readiness.support.answered,1);
+  assert.equal(readiness.support.notifications,2);
   assert.equal(readiness.productionCheckoutEnabled, false);
   assert.equal(readiness.integrations.find(p => p.id === "google").configured, true);
   assert.ok(!JSON.stringify(readiness).includes("test-secret"));
@@ -328,6 +330,21 @@ try {
     }
   }
   console.log("Tenant isolation verified through Worker routes with local D1 and real authenticated sessions.");
+  const consumeCsv = user => call(user,'/api/tools/usage','POST',{tool:'csv',organizationId:b.org});
+  assert.equal((await consumeCsv(a)).status,403);
+  await db.prepare("INSERT INTO member(id,organizationId,userId,role,createdAt) VALUES('shared-test',?,?,'member',?)").bind(b.org,a.id,now).run();
+  const durations=[];
+  const attempts=await Promise.all(Array.from({length:24},async(_,i)=>{
+    const start=performance.now();
+    const response=await consumeCsv(i%2?a:b);
+    durations.push(Math.round(performance.now()-start));
+    return response.status;
+  }));
+  assert.equal(attempts.filter(s=>s===200).length,10);
+  assert.equal(attempts.filter(s=>s===429).length,14);
+  assert.equal((await db.prepare("SELECT SUM(units) AS n FROM usage_ledger WHERE organization_id=? AND feature='tool:csv'").bind(b.org).first()).n,10);
+  durations.sort((x,y)=>x-y);
+  console.log(JSON.stringify({scope:'local D1 shared quota',requests:24,p50:durations[11],p95:durations[22],p99:durations[23],unit:'ms'}));
   console.log("Email verification and password reset verified with a local email outbox.");
 } finally {
   if (aiProxy) await aiProxy.dispose();

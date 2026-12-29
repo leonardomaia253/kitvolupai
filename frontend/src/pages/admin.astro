@@ -20,6 +20,7 @@ import VolupBrand from "../components/VolupBrand.astro";
       <div id="admin-controls" hidden>
         <section class="admin-readiness" aria-labelledby="readiness-title">
           <h2 id="readiness-title">Configuração operacional</h2>
+          <ul id="support-metrics"></ul>
           <p><a href="/suporte/?modo=admin">Abrir fila de atendimento</a></p>
           <p class="admin-help">Indica a presença de configurações. A conexão com cada provedor precisa ser validada separadamente.</p>
           <ul id="readiness-list"></ul>
@@ -72,6 +73,6 @@ import VolupBrand from "../components/VolupBrand.astro";
       <p><a id="admin-login" href="/conta/" hidden>Entre na conta Volup autorizada e recarregue esta página.</a></p>
     </section>
   </main>
-  <script is:inline type="module" src="/static/admin.js?v=12"></script>
+  <script is:inline type="module" src="/static/admin.js?v=13"></script>
 </body>
 </html>
