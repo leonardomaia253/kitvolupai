@@ -24,3 +24,4 @@ frontend/public/static/tool-bundles/
 /e2e-recheck.log
 /test-results-recheck/
 /frontend/src/generated/
+frontend/public/static/ocr/

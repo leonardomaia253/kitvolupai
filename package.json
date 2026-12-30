@@ -7,8 +7,8 @@
     "node": ">=22.23.4"
   },
   "scripts": {
-    "dev": "node scripts/build-tool-bundles.cjs && astro dev",
-    "build": "node scripts/build-tool-bundles.cjs && astro build",
+    "dev": "node scripts/build-ocr-assets.cjs && node scripts/build-tool-bundles.cjs && astro dev",
+    "build": "node scripts/build-ocr-assets.cjs && node scripts/build-tool-bundles.cjs && astro build",
     "preview": "astro preview",
     "test": "node --test",
     "release:verify": "node scripts/release.mjs",
@@ -31,6 +31,8 @@
   "dependencies": {
     "@astrojs/react": "^7.1.10",
     "@better-auth/passkey": "1.7.30",
+    "@tesseract.js-data/eng": "^1.0.0",
+    "@tesseract.js-data/por": "^1.0.0",
     "better-auth": "1.7.30",
     "docx": "9.16.2",
     "jszip": "3.10.2",
@@ -40,6 +42,7 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "stripe": "^23.3.0",
+    "tesseract.js": "^7.0.0",
     "web-vitals": "^6.2.3"
   },
   "packageManager": "pnpm@11.25.0"

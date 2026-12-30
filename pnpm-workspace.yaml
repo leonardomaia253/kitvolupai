@@ -6,4 +6,5 @@ allowBuilds:
   better-sqlite3: false
   esbuild: true
   sharp: true
+  tesseract.js: false
   workerd: true

@@ -13,6 +13,35 @@ if (operation) {
   const downloadButton = $('doc-download');
   const printButton = $('doc-print');
   const runButton = $('doc-run');
+  const shareOcrButton = document.createElement('button');
+  shareOcrButton.type = 'button';
+  shareOcrButton.className = 'tool-button secondary';
+  shareOcrButton.textContent = 'Compartilhar texto OCR na biblioteca';
+  shareOcrButton.hidden = true;
+  downloadRow.append(shareOcrButton);
+  shareOcrButton.addEventListener('click', async () => {
+    const organizationId = storageOrganization();
+    if (!organizationId || !readyOutput?.ocrText) return;
+    if (readyOutput.blob.size > 5 * 1024 * 1024) {
+      showError('A biblioteca aceita até 5 MB por arquivo. Divida os documentos e tente novamente.');
+      return;
+    }
+    shareOcrButton.disabled = true;
+    try {
+      const body = new FormData();
+      body.append('file', readyOutput.blob, readyOutput.name);
+      const response = await fetch(`/api/materials?organizationId=${encodeURIComponent(organizationId)}`, {
+        method: 'POST', credentials: 'same-origin', body,
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Não foi possível compartilhar o texto.');
+      result.textContent = 'Texto OCR compartilhado como TXT pesquisável na biblioteca da organização.';
+      shareOcrButton.hidden = true;
+    } catch (error) {
+      showError(error.message || 'Falha ao compartilhar. Confira a biblioteca antes de tentar novamente.');
+      shareOcrButton.disabled = false;
+    }
+  });
   const freeLimit = 30;
   const monthKey = () => `kit:document-usage:${new Date().toISOString().slice(0, 7)}`;
   const localUsage = () => {
@@ -27,6 +56,7 @@ if (operation) {
   const MAX_TOTAL_BYTES = 50 * 1024 * 1024;
   const MAX_PDF_PAGES = 200;
   const MAX_RENDER_PAGES = 40;
+  const MAX_OCR_PAGES = 40;
   const MAX_IMAGE_PIXELS = 25_000_000;
   let readyOutput = null;
   let pendingOutput = null;
@@ -61,6 +91,8 @@ if (operation) {
     pendingUsageKey = '';
     discardPending.hidden = true;
     downloadRow.hidden = true;
+    shareOcrButton.hidden = true;
+    shareOcrButton.disabled = false;
     printButton.hidden = true;
     downloadButton.textContent = 'Baixar resultado';
   }
@@ -138,6 +170,7 @@ if (operation) {
   }
 
   function supportedTypes() {
+    if (operation.value === 'ocr') return { accept: '.pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/png,image/jpeg,image/webp', multiple: true };
     if (operation.value === 'docx-to-pdf' || operation.value.startsWith('docx-to-')) return { accept: '.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document', multiple: false };
     if (operation.value.startsWith('text-to-')) return { accept: '.txt,.md,.markdown,.html,.htm,.rtf,text/plain,text/markdown,text/html,application/rtf', multiple: false };
     if (operation.value === 'images-to-pdf') return { accept: '.png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp', multiple: true };
@@ -150,6 +183,8 @@ if (operation) {
     const isSplit = operation.value === 'split-pdf';
     const isReorder = operation.value === 'reorder-pdf';
     const isRotate = operation.value === 'rotate-pdf';
+    const languageField = $('doc-ocr-language-field');
+    if (languageField) languageField.hidden = !['ocr', 'pdf-to-text', 'pdf-to-docx', 'pdf-to-html', 'pdf-to-markdown'].includes(operation.value);
     $('doc-order-field').hidden = !isReorder;
     $('doc-page-order').disabled = !isReorder;
     $('doc-page-order').required = isReorder;
@@ -161,7 +196,7 @@ if (operation) {
     const accepted = supportedTypes();
     fileInput.accept = accepted.accept;
     fileInput.multiple = accepted.multiple;
-    $('doc-drop').firstChild.textContent = operation.value === 'images-to-pdf' ? 'Selecionar imagens JPG, PNG ou WEBP' : operation.value.startsWith('docx-to-') ? 'Selecionar documento Word (.docx)' : operation.value.startsWith('text-to-') ? 'Selecionar TXT, Markdown, HTML ou RTF' : 'Selecionar arquivo(s) PDF';
+    $('doc-drop').firstChild.textContent = operation.value === 'ocr' ? 'Selecionar PDFs ou imagens JPG, PNG e WEBP' : operation.value === 'images-to-pdf' ? 'Selecionar imagens JPG, PNG ou WEBP' : operation.value.startsWith('docx-to-') ? 'Selecionar documento Word (.docx)' : operation.value.startsWith('text-to-') ? 'Selecionar TXT, Markdown, HTML ou RTF' : 'Selecionar arquivo(s) PDF';
     if (selectedFiles.length) renderSelectedFiles();
     resetOutput();
     clearResult();
@@ -222,7 +257,9 @@ if (operation) {
     if (selectedFiles.some((file) => file.size <= 0 || file.size > MAX_FILE_BYTES)) throw new Error('Cada arquivo precisa ter conteúdo e no máximo 25 MB.');
     if (totalBytes > MAX_TOTAL_BYTES) throw new Error('O conjunto de arquivos pode ter no máximo 50 MB.');
     const expectsImages = selected === 'images-to-pdf';
-    if (expectsImages) {
+    if (selected === 'ocr') {
+      if (selectedFiles.length > 10 || selectedFiles.some(file => !/\.(?:pdf|jpe?g|png|webp)$/i.test(file.name))) throw new Error('Selecione até 10 PDFs ou imagens JPG, PNG e WEBP.');
+    } else if (expectsImages) {
       if (selectedFiles.length > 20 || selectedFiles.some((file) => !/\.(?:jpe?g|png|webp)$/i.test(file.name))) throw new Error('Selecione de 1 a 20 imagens JPG, PNG ou WEBP.');
     } else if (selected === 'merge-pdf') {
       if (selectedFiles.length < 2 || selectedFiles.length > 15 || selectedFiles.some((file) => !/\.pdf$/i.test(file.name))) throw new Error('Para unir, selecione de 2 a 15 arquivos PDF.');
@@ -265,10 +302,52 @@ if (operation) {
     }
   }
 
-  async function extractPdfText(file, maxPages = MAX_PDF_PAGES) {
+  function createOcrSession() {
+    let worker;
+    let count = 0;
+    const language = $('doc-ocr-language')?.value || 'por';
+    return {
+      async recognize(image) {
+        if (++count > MAX_OCR_PAGES) throw new Error('O OCR aceita até 40 páginas ou imagens por operação. Divida os arquivos e tente novamente.');
+        if (!worker) {
+          const { createWorker, OEM } = await import('tesseract.js');
+          worker = await createWorker(['por', 'eng', 'por+eng'].includes(language) ? language : 'por', OEM.LSTM_ONLY, {
+            workerPath: '/static/ocr/worker.min.js',
+            corePath: '/static/ocr/core',
+            langPath: '/static/ocr/lang',
+            workerBlobURL: false,
+            logger: message => {
+              if (message.status === 'recognizing text') usageStatus.textContent = `Reconhecendo texto, página ou imagem ${count}: ${Math.round(message.progress * 100)}%.`;
+              else usageStatus.textContent = 'Preparando o reconhecimento de texto no dispositivo…';
+            },
+            errorHandler: () => {},
+          });
+        }
+        const { data } = await worker.recognize(image);
+        return data.text.trim();
+      },
+      async close() { if (worker) await worker.terminate(); },
+    };
+  }
+
+  async function recognizePdfPage(page, ocr) {
+    const viewport = page.getViewport({ scale: 2 });
+    if (viewport.width * viewport.height > MAX_IMAGE_PIXELS) throw new Error('Uma página tem resolução alta demais para OCR neste navegador.');
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.ceil(viewport.width); canvas.height = Math.ceil(viewport.height);
+    try {
+      const context = canvas.getContext('2d', { alpha: false });
+      if (!context) throw new Error('Não foi possível preparar a página para OCR.');
+      await page.render({ canvasContext: context, viewport }).promise;
+      return await ocr.recognize(canvas);
+    } finally { canvas.width = 0; canvas.height = 0; }
+  }
+
+  async function extractPdfText(file, maxPages = MAX_PDF_PAGES, forceOcr = false, session = null) {
     const pdf = await openPdfJs(file);
     if (pdf.numPages > maxPages) { await pdf.destroy(); throw new Error(`Esta operação aceita até ${maxPages} páginas por PDF.`); }
     const pages = [];
+    const ocr = session || createOcrSession();
     try {
       for (let number = 1; number <= pdf.numPages; number++) {
         const page = await pdf.getPage(number);
@@ -283,11 +362,43 @@ if (operation) {
           line.parts.push({ x, text: item.str });
         }
         lines.sort((a, b) => b.y - a.y);
-        pages.push(lines.map((line) => line.parts.sort((a, b) => a.x - b.x).map((part) => part.text).join('').trimEnd()).filter(Boolean).join('\n'));
+        const text = lines.map((line) => line.parts.sort((a, b) => a.x - b.x).map((part) => part.text).join('').trimEnd()).filter(Boolean).join('\n');
+        pages.push(forceOcr || !text.trim() ? await recognizePdfPage(page, ocr) : text);
         page.cleanup();
       }
-    } finally { await pdf.destroy(); }
+    } finally { await pdf.destroy(); if (!session) await ocr.close(); }
     return pages;
+  }
+
+  async function makeOcr() {
+    const ocr = createOcrSession();
+    const sections = [];
+    let count = 0;
+    try {
+      for (const file of selectedFiles) {
+        if (/\.pdf$/i.test(file.name)) {
+          const pages = await extractPdfText(file, MAX_OCR_PAGES - count, true, ocr);
+          count += pages.length;
+          sections.push(...pages.map((text, index) => `--- ${file.name} · Página ${index + 1} ---\n${text}`));
+        } else {
+          const bitmap = await createImageBitmap(file).catch(() => { throw new Error(`Não foi possível abrir “${file.name}” como imagem.`); });
+          try {
+            if (bitmap.width * bitmap.height > MAX_IMAGE_PIXELS) throw new Error('Uma imagem excede 25 megapixels.');
+            const canvas = document.createElement('canvas');
+            canvas.width = bitmap.width; canvas.height = bitmap.height;
+            try {
+              const context = canvas.getContext('2d', { alpha: false });
+              if (!context) throw new Error('Não foi possível preparar a imagem.');
+              context.drawImage(bitmap, 0, 0);
+              sections.push(`--- ${file.name} ---\n${await ocr.recognize(canvas)}`);
+              count++;
+            } finally { canvas.width = 0; canvas.height = 0; }
+          } finally { bitmap.close(); }
+        }
+      }
+    } finally { await ocr.close(); }
+    if (!sections.some(section => section.slice(section.indexOf('\n') + 1).trim())) throw new Error('Nenhum texto foi reconhecido. Confira a resolução e o idioma dos arquivos.');
+    return { blob: new Blob(['\uFEFF', sections.join('\n\n')], { type: 'text/plain;charset=utf-8' }), name: selectedFiles.length === 1 ? `${basename(selectedFiles[0].name)}-ocr.txt` : 'lote-ocr.txt', pageCount: count, ocrText: true };
   }
 
   async function ensurePdfLibFile(file, PDFDocument) {
@@ -394,7 +505,7 @@ if (operation) {
   async function makePdfText(file) {
     const pages = await extractPdfText(file);
     const text = pages.map((value, index) => `--- Página ${index + 1} ---\n${value}`).join('\n\n');
-    if (!text.replace(/--- Página \d+ ---/g, '').trim()) throw new Error('Este PDF não contém texto selecionável. PDFs digitalizados precisam de OCR, que ainda não está disponível nesta ferramenta.');
+    if (!text.replace(/--- Página \d+ ---/g, '').trim()) throw new Error('Nenhum texto foi reconhecido. Confira a qualidade do PDF e o idioma.');
     return { blob: new Blob(['\uFEFF', text], { type: 'text/plain;charset=utf-8' }), name: `${basename(file.name)}.txt`, pageCount: pages.length };
   }
 
@@ -412,7 +523,7 @@ if (operation) {
 
   async function makePdfDocx(file) {
     const pages = await extractPdfText(file);
-    if (!pages.some((page) => page.trim())) throw new Error('Este PDF não contém texto selecionável. PDFs digitalizados precisam de OCR, que ainda não está disponível nesta ferramenta.');
+    if (!pages.some((page) => page.trim())) throw new Error('Nenhum texto foi reconhecido. Confira a qualidade do PDF e o idioma.');
     if (pages.reduce((total, page) => total + page.length, 0) > 1_000_000) throw new Error('O texto extraído é grande demais para gerar um DOCX nesta sessão do navegador.');
     const { Document, Packer, Paragraph, TextRun, PageBreak } = await import('docx');
     const paragraphs = [];
@@ -535,6 +646,7 @@ if (operation) {
 
   async function makeOutput() {
     const selected = operation.value;
+    if (selected === 'ocr') return makeOcr();
     if (selected === 'merge-pdf') return makeMergedPdf(await loadPdfLib());
     if (selected === 'split-pdf') return makeSplitZip(await loadPdfLib());
     if (selected === 'reorder-pdf' || selected === 'rotate-pdf') return editPdf(await loadPdfLib(), selected === 'rotate-pdf');
@@ -575,12 +687,14 @@ if (operation) {
     downloadButton.textContent = `Baixar ${output.name}`;
     downloadButton.hidden = !output.blob;
     downloadRow.hidden = false;
+    shareOcrButton.hidden = !output.ocrText || !storageOrganization();
     window.kitOfferNext?.(downloadRow);
     printButton.hidden = !output.printText && !output.printHtml;
     result.className = 'tool-result';
     result.textContent = output.printText || output.printHtml
       ? `${output.printNote || 'Documento preparado para impressão.'} Abra a versão para imprimir e escolha “Salvar como PDF”.`
       : `${output.name} está pronto para baixar. O conteúdo foi processado no navegador.`;
+    if (output.ocrText && storageOrganization()) result.append(' Ao compartilhar, apenas o TXT reconhecido será enviado à biblioteca da organização. Revise o conteúdo antes de compartilhar.');
   }
 
   async function finalizeOutput() {
