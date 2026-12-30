@@ -1,3 +1,4 @@
+import {sendKitEmail} from './email-templates.mjs';
 // Durable outbox. A failed delivery is retried after the claim expires.
 export async function notifySupport(env, now = new Date()) {
   if (!env.APP || !env.EMAIL || !env.AUTH_EMAIL_FROM || !env.PLATFORM_ADMIN_EMAIL) return;
@@ -9,7 +10,7 @@ export async function notifySupport(env, now = new Date()) {
       AND (attempted_at IS NULL OR attempted_at<?) RETURNING event_id`).bind(stamp,event_id,cutoff).first();
     if (!claim) continue;
     try {
-      await env.EMAIL.send({from:env.AUTH_EMAIL_FROM,to:env.PLATFORM_ADMIN_EMAIL,
+      await sendKitEmail(env,{to:env.PLATFORM_ADMIN_EMAIL,
         subject:'Kit Volup AI · atendimento pendente',text:'Há uma atualização de suporte. Consulte https://kit.volupai.com/suporte/?modo=admin para atender.'});
       await env.APP.prepare('UPDATE support_notification SET sent_at=? WHERE event_id=?').bind(stamp,event_id).run();
     } catch { console.error('Support notification delivery requires retry.'); }

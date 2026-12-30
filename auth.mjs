@@ -1,4 +1,5 @@
 import { markVerified } from './auth-latency.mjs';
+import { sendKitEmail } from './email-templates.mjs';
 const clients=new WeakMap();
 import { betterAuth } from "better-auth";
 import { APIError } from "better-auth/api";
@@ -16,10 +17,7 @@ export async function verifiedSession(auth, env, headers) {
 }
 
 async function sendAccountEmail(env, { to, subject, text }) {
-  if (!env.EMAIL || !env.AUTH_EMAIL_FROM) throw new Error("Cloudflare Email Service is not configured.");
-  const safeText = text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
-  const html = `<main style="font-family:Arial,sans-serif;line-height:1.6;max-width:600px;margin:auto"><p>${safeText.replace(/(https:\/\/[^\s]+)/g, '<a href="$1">Abrir link seguro</a>').replaceAll("\n", "<br>")}</p><p>Kit Comercial</p></main>`;
-  await env.EMAIL.send({ to, from: env.AUTH_EMAIL_FROM, subject, text, html });
+  await sendKitEmail(env,{to,subject,text});
 }
 
 export function createAuth(env, request) {

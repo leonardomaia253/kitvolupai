@@ -5,6 +5,7 @@ import {readBoundedText} from './request-body.mjs';
 const reply=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store','Vary':'Cookie'}});
 export const localDay=(date=new Date())=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(date);
 const validId=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(x);
+export const validEmail=x=>typeof x==='string'&&x.length<=254&&/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(x);
 export function validPix(type,key){
  if(typeof key!=='string'||key.length>254)return false;
  return type==='CPF'?/^\d{11}$/.test(key):type==='CNPJ'?/^\d{14}$/.test(key):
@@ -116,12 +117,17 @@ export async function partnerFinance(request,env,url){
  const now=new Date().toISOString();
  try{
  if(input.action==='create'){
-  if(typeof input.name!=='string'||!input.name.trim()||input.name.length>120||!Number.isInteger(input.rateBps)||input.rateBps<0||input.rateBps>10000||!validPix(input.pixType,input.pixKey))return reply({error:'Cadastro inválido.'},400);
+  if(typeof input.name!=='string'||!input.name.trim()||input.name.length>120||!validEmail(input.email)||!Number.isInteger(input.rateBps)||input.rateBps<0||input.rateBps>10000||!validPix(input.pixType,input.pixKey))return reply({error:'Cadastro inválido.'},400);
   const id=crypto.randomUUID(),cipher=await sealBillingCustomer(env.BILLING_VAULT_KEY,id,'production',{key:input.pixKey});
   const hash=await pixFingerprint(env.BILLING_VAULT_KEY,input.pixType,input.pixKey);
-  const inserted=await env.APP.prepare('INSERT OR IGNORE INTO partner VALUES(?,?,?,?,?,?,?)').bind(id,input.name.trim(),input.rateBps,input.pixType,cipher,hash,now).run();
+  const inserted=await env.APP.prepare('INSERT OR IGNORE INTO partner(id,name,rate_bps,pix_type,pix_cipher,pix_hash,created_at,email) VALUES(?,?,?,?,?,?,?,?)').bind(id,input.name.trim(),input.rateBps,input.pixType,cipher,hash,now,input.email.toLowerCase()).run();
   if(inserted.meta?.changes!==1)return reply({error:'Chave Pix já cadastrada.'},409);
   return reply({id});
+ }
+ if(input.action==='contact'){
+  if(!validId(input.partnerId)||!validEmail(input.email))return reply({error:'Contato inválido.'},400);
+  const r=await env.APP.prepare('UPDATE partner SET email=? WHERE id=?').bind(input.email.toLowerCase(),input.partnerId).run();
+  return reply({ok:r.meta?.changes===1},r.meta?.changes===1?200:404);
  }
  if(input.action==='attribute'){
   if(!validId(input.partnerId)||!validId(input.organizationId))return reply({error:'IDs inválidos.'},400);

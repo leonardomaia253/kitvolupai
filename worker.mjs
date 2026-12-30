@@ -7,6 +7,7 @@ import { partnerFinance, reconcilePartnerPayouts } from './partner-finance.mjs';
 import { aiFeature } from "./ai.mjs";
 import { supportApi } from "./support.mjs";
 import { notifySupport } from './support-notifications.mjs';
+import { notifyPartners } from './partner-notifications.mjs';
 import { readiness } from './health.mjs';
 import { acceptCurrentLegal, hasCurrentLegalAcceptance, PRIVACY_VERSION, TERMS_VERSION } from "./legal.mjs";
 import { readBoundedBytes, readBoundedText } from "./request-body.mjs";
@@ -725,6 +726,7 @@ function restoreProposalForm(html, form) {
 const app = {
   async scheduled(_event, env, ctx) {
     ctx.waitUntil(notifySupport(env).catch(()=>console.error('Support notification outbox unavailable.')));
+    ctx.waitUntil(notifyPartners(env).catch(()=>console.error('Partner notification outbox unavailable.')));
     ctx.waitUntil(scheduleTransparentSubscriptions(env).catch(() => console.error('Transparent billing scheduler requires review.')));
     const scheduledTime = _event.scheduledTime || Date.now();
     if(new Date(scheduledTime).toISOString().slice(11,16)==='02:00' && env.APP)

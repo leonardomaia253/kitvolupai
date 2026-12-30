@@ -37,6 +37,7 @@ async function submit(action,values){
 }
 for(const [id,action,convert] of [
  ['partner-create','create',v=>({...v,rateBps:Math.round(Number(v.rate)*100)})],
+ ['partner-contact','contact',v=>v],
  ['partner-attribute','attribute',v=>v],
  ['partner-payout','payout',v=>({...v,cents:Math.round(Number(v.amount)*100)})],
  ['partner-reconcile','reconcile',v=>v]
