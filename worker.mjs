@@ -3,6 +3,8 @@ import { findEntitlement } from './entitlements.mjs';
 import { createAuth, verifiedSession } from "./auth.mjs";
 import { abacateWebhook, billingConfigured, cancelSubscription, getBillingMode, reconcileBilling } from "./billing.mjs";
 import { platformBillingMode } from "./platform-admin.mjs";
+import {adminStepup,hasAdminStepup} from './admin-stepup.mjs';
+import {publicLinkTarget,reportLink,moderateLinks} from './link-abuse.mjs';
 import { partnerFinance, reconcilePartnerPayouts, runAutomaticPartnerPayout } from './partner-finance.mjs';
 import { partnerPortal, partnerReferral, referralLanding } from './partner-portal.mjs';
 import { partnerApplications } from './partner-applications.mjs';
@@ -30,7 +32,7 @@ import { cleanDurableRateLimits } from "./durable-rate-cleanup.mjs";
 import { saveProposal, savedProposalApi } from "./saved-proposals.mjs";
 
 import { validWorkspaceTimestamp, validPricingPolicy, validLeadPolicy, upsertWorkspaceChange, upsertWorkspaceDeletion } from './workspace-records.mjs';
-import { pricingApprovals, verifyProposalPricing } from './pricing-approvals.mjs';
+import { pricingApprovals, verifyProposalPricing, consumePricingApproval } from './pricing-approvals.mjs';
 import { funnelMetricsApi } from './funnel-metrics.mjs';
 import { webVitalsApi } from './web-vitals-api.mjs';
 import { checkBudgetAlerts } from './budget-alerts.mjs';
@@ -99,7 +101,7 @@ async function putLink(env, item) {
 async function getLink(env, code, increment = false) {
   if (env.LINKS) {
     if (increment) await env.LINKS.prepare("UPDATE short_links SET clicks = clicks + 1 WHERE code = ?").bind(code).run();
-    return env.LINKS.prepare("SELECT code, url, clicks, owner FROM short_links WHERE code = ?").bind(code).first();
+    return env.LINKS.prepare("SELECT code, url, clicks, owner FROM short_links WHERE code = ? AND disabled_at IS NULL").bind(code).first();
   }
   const item = memory.get(code);
   if (item && increment) item.clicks++;
@@ -160,8 +162,9 @@ async function proposalAccess(request, env, organizationId) {
   if (request.method !== "GET" && !safeSameOrigin(request, new URL(request.url))) return error("Origem inválida.", 403);
   const current = await currentSession(createAuth(env), request, env);
   if (!current?.user?.id) return noStoreJson({ error: "Entre na conta para acessar propostas salvas." }, 401);
-  if (!await organizationMembership(env, organizationId, current.user.id)) return noStoreJson({ error: "Organização inválida." }, 403);
-  return { userId: current.user.id };
+  const member=await organizationMembership(env,organizationId,current.user.id);
+  if (!member) return noStoreJson({ error: "Organização inválida." }, 403);
+  return { userId: current.user.id,role:member.role };
 }
 
 async function linksOwner(request, env) {
@@ -655,7 +658,8 @@ async function createLink(request, env, url) {
     return error("Envie uma URL válida.", 400);
   }
   let target;
-  try { target = new URL(payload.url.trim()); } catch { return error("Use uma URL http ou https válida, sem credenciais embutidas.", 400); }
+  target=publicLinkTarget(payload.url.trim(),url.origin);
+  if(!target)return error("Use uma URL HTTPS pública válida.",400);
   if (payload.url.length > 2048 || target.protocol !== "https:" || !target.hostname || target.username || target.password) return error("Use uma URL HTTPS válida, sem credenciais embutidas.", 400);
   const own = await linksOwner(request, env);
   const existing = await readLinks(env, own.value);
@@ -687,6 +691,9 @@ function proposalData(form) {
   proposal.subtotal = Math.round((subtotal + Number.EPSILON) * 100) / 100;
   const percent = (value, name) => { const parsed = Number(String(value || "0").replace(",", ".")); if (!Number.isFinite(parsed) || parsed < 0 || parsed > 100) throw new Error(`Informe um percentual de ${name} entre 0 e 100.`); return parsed; };
   proposal.discount = percent(get("discount"), "desconto"); proposal.tax = percent(get("tax"), "imposto");
+  const cost=get('cost');
+  proposal.cost=cost===''?null:Number(cost.replace(',','.'));
+  if(proposal.cost!==null&&(!Number.isFinite(proposal.cost)||proposal.cost<0||proposal.cost>1e14))throw new Error('Informe um custo total válido.');
   if (Math.abs(proposal.discount * 100 - Math.round(proposal.discount * 100)) > 1e-8) throw new Error("Informe o desconto com até duas casas decimais.");
   proposal.grandTotal = Math.round((proposal.subtotal * (1 - proposal.discount / 100) * (1 + proposal.tax / 100) + Number.EPSILON) * 100) / 100;
   return proposal;
@@ -764,6 +771,11 @@ const app = {
   async fetch(request, env) {
     const url = new URL(request.url);
     try {
+      if(url.pathname==='/api/admin/stepup')return await adminStepup(request,env,url);
+      if(url.pathname.startsWith('/api/admin/')&&!await hasAdminStepup(request,env))
+        return noStoreJson({error:'Entre na conta administrativa e valide o segundo fator.'},request.headers.has('Cookie')?403:401);
+      if(url.pathname==='/api/admin/links')return await moderateLinks(request,env,url);
+      if(url.pathname==='/api/links/report')return await reportLink(request,env,url,()=>allowDurable(env,request,'link-report',10,3600000));
       if (url.pathname === '/api/ready' && request.method === 'GET') return await readiness(env);
       // No credentials means no session. Keep authenticated and cross-site
       // requests on the normal validation path.
@@ -820,7 +832,7 @@ const app = {
       if (url.pathname === "/api/proposals" || url.pathname.startsWith("/api/proposals/")) {
         return await savedProposalApi(request, env, url, async (req, org) => {
           const access = await proposalAccess(req, env, org);
-          return access instanceof Response ? access : null;
+          return access;
         }, proposalHtml, headersFor(request, "text/html; charset=utf-8"));
       }
       if (url.pathname === "/api/materials" || url.pathname.startsWith("/api/materials/")) return await materialsApi(request, env, url);
@@ -888,7 +900,7 @@ const app = {
         const item = await getLink(env, short[1], Boolean(short[2]));
         if (!item) return new Response("Not Found", { status: 404 });
         if (short[2]) return Response.redirect(item.url, 302);
-        return new Response(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#f7f6f2"><title>Abrir link · Kit Comercial</title><link rel="stylesheet" href="/static/style.css?v=3"><link rel="stylesheet" href="/static/volup-brand.css?v=7"></head><body class="document-body"><main class="redirect-layout"><p class="doc-kicker">LINK EXTERNO</p><h1>Você está saindo do Kit Comercial</h1><p>O destino deste link é</p><p class="redirect-url"><strong>${enc(new URL(item.url).hostname)}</strong></p><p class="redirect-disclosure">O link foi criado por um usuário e o destino não é verificado pela Volup AI.</p><a class="redirect-confirm print-button" href="/r/${item.code}/open" rel="nofollow noopener noreferrer">Continuar para o destino</a><a class="redirect-back" href="/ferramentas/">Voltar às ferramentas</a></main></body></html>`, { headers: headersFor(request, "text/html; charset=utf-8") });
+        return new Response(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#f7f6f2"><title>Abrir link · Kit Comercial</title><link rel="stylesheet" href="/static/style.css?v=3"><link rel="stylesheet" href="/static/volup-brand.css?v=7"></head><body class="document-body"><main class="redirect-layout"><p class="doc-kicker">LINK EXTERNO</p><h1>Você está saindo do Kit Comercial</h1><p>O destino deste link é</p><p class="redirect-url"><strong>${enc(new URL(item.url).hostname)}</strong></p><p class="redirect-disclosure">O link foi criado por um usuário e o destino não é verificado pela Volup AI.</p><a class="redirect-confirm print-button" href="/r/${item.code}/open" rel="nofollow noopener noreferrer">Continuar para o destino</a><a class="redirect-back" href="/ferramentas/">Voltar às ferramentas</a><p><button type="button" data-report-code="${short[1]}">Denunciar link</button></p><script src="/static/link-report.js" defer></script></main></body></html>`, { headers: headersFor(request, "text/html; charset=utf-8") });
       }
       if (url.pathname === "/proposta" && request.method === "POST") {
         if (!safeSameOrigin(request, url)) return error("Origem da requisição inválida.", 403);
@@ -908,17 +920,31 @@ const app = {
           const p = proposalData(form);
           const saving = form.get("save_proposal") === "yes";
           const savedOrg = saving ? String(form.get("save_organization_id") || "") : "";
-          const pricingOrg = String(form.get("pricing_organization_id") || savedOrg);
+          let pricingOrg = String(form.get("pricing_organization_id") || savedOrg);
+          if(!pricingOrg && env.APP && env.AUTH_SECRET){
+            const session=await currentSession(createAuth(env,request),request,env);
+            if(session?.user?.id){
+              const active=session.session?.activeOrganizationId;
+              if(active&&await organizationMembership(env,active,session.user.id))pricingOrg=active;
+              else{
+                const first=await env.APP.prepare('SELECT o.id FROM organization o JOIN member m ON m.organizationId=o.id WHERE m.userId=? ORDER BY o.createdAt ASC LIMIT 1').bind(session.user.id).first();
+                if(first)pricingOrg=first.id;
+              }
+            }
+          }
           if (saving && (!savedOrg || savedOrg !== pricingOrg)) throw Object.assign(new Error("Selecione a mesma organização para preços e histórico."), {status: 422});
           if (pricingOrg) {
             const access = await proposalAccess(request, env, pricingOrg);
             if (access instanceof Response) throw Object.assign(new Error("Entre na conta e selecione uma organização válida para aplicar a política de preços."), {status: access.status});
-            await verifyProposalPricing(env, pricingOrg, access.userId, p, String(form.get("pricing_approval_id") || ""));
+            const key=String(form.get('request_key')||'');
+            const reference=saving&&/^[0-9a-f-]{36}$/i.test(key)?'saved:'+key:null;
+            await verifyProposalPricing(env, pricingOrg, access.userId, p, String(form.get("pricing_approval_id") || ""),reference);
           }
           if (form.get("save_proposal") === "yes") {
             const organizationId = String(form.get("save_organization_id") || "");
             const access = await proposalAccess(request, env, organizationId);
             if (access instanceof Response) throw Object.assign(new Error("Entre na conta e selecione uma organização válida para salvar."), { status: access.status });
+            await consumePricingApproval(env,organizationId,access.userId,p,'saved:'+String(form.get('request_key')||''));
             const saved = await saveProposal(env, access.userId, organizationId, String(form.get("request_key") || ""), p);
             const document = proposalHtml(saved.proposal).replace("</main>", `<p class="no-print"><a class="print-button" href="/proposta/">Voltar às propostas</a> Proposta salva na organização.</p></main>`);
             return new Response(document, { headers: { ...headersFor(request, "text/html; charset=utf-8"), "Cache-Control": "no-store" } });
@@ -934,6 +960,11 @@ const app = {
           if (!quota.ok) {
             const detail = await quota.json().catch(() => ({}));
             throw Object.assign(new Error(detail.error || "Não foi possível validar a cota."), { status: quota.status });
+          }
+          if(pricingOrg && p.pricingApprovalId){
+            const access=await proposalAccess(request,env,pricingOrg);
+            if(access instanceof Response)throw Object.assign(new Error('Sessão expirada.'),{status:401});
+            await consumePricingApproval(env,pricingOrg,access.userId,p,p.number);
           }
           return new Response(proposalHtml(p), { headers: { ...headersFor(request, "text/html; charset=utf-8"), "Cache-Control": "no-store", "Content-Disposition": `inline; filename=proposta-${p.number}.html` } });
         } catch (e) {

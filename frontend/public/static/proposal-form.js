@@ -37,7 +37,9 @@ pricingOrg.add(new Option('Proposta individual', '')); orgLabel.append(pricingOr
 const approvalLabel = document.createElement('label'); approvalLabel.textContent = 'Aprovação de desconto';
 const pricingApproval = document.createElement('select'); approvalLabel.append(pricingApproval);
 const pricingStatus = document.createElement('p'); pricingStatus.setAttribute('role', 'status');
-pricingPanel.append(orgLabel, approvalLabel, pricingStatus);
+const costLabel=document.createElement('label');costLabel.textContent='Custo total do projeto na moeda da proposta';
+const cost=document.createElement('input');cost.name='cost';cost.type='number';cost.min='0';cost.step='0.01';costLabel.append(cost);
+pricingPanel.append(orgLabel,costLabel, approvalLabel, pricingStatus);
 document.querySelector('[data-proposal-step="2"] .proposal-step-actions').before(pricingPanel);
 let approvalLoad = 0;
 async function loadApprovals() {
@@ -110,7 +112,7 @@ async function loadHistory(offset = 0) {
           await loadHistory();
         } catch { historyStatus.textContent = 'Não foi possível excluir a proposta.'; remove.disabled = false; }
       });
-      row.append(link, ' ', remove); historyList.append(row);
+      row.append(link);if(data.canDelete)row.append(' ',remove);historyList.append(row);
     }
     nextOffset = data.nextOffset;
     historyMore.hidden = nextOffset === null;
@@ -140,6 +142,7 @@ void (async () => {
       historyOrg.add(new Option(org.name, org.id));
       pricingOrg.add(new Option(org.name, org.id));
     }
+    pricingOrg.remove(0);
     let active = ''; try { active = sessionStorage.getItem('kit:active-organization') || ''; } catch { /* storage unavailable */ }
     if (workspace.organizations.some(org => org.id === pricingOrgValue.value)) active = pricingOrgValue.value;
     if (!workspace.organizations.some(org => org.id === active)) active = workspace.organizations[0].id;

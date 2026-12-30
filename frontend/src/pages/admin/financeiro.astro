@@ -18,6 +18,10 @@
 <section><h2>Automação em revisão</h2><ul id="blocked-list"></ul>
 <form id="resume-automatic" class="admin-auth"><p>Após investigar a falha e resolver pendências, libere o parceiro para autorizar novamente.</p>
 <label>ID do parceiro<input name="partnerId" required></label><label>Digite LIBERAR seguido do ID<input name="confirmation" required></label><button>Liberar automação</button></form></section>
+<section><h2>Risco de indicação</h2><ul id="risk-list"></ul>
+<form id="resolve-risk" class="admin-auth"><label>ID do parceiro<input name="partnerId" required></label>
+<label>Referência da revisão<input name="evidence" required></label><label>Digite REVISAR seguido do ID<input name="confirmation" required></label><button>Concluir revisão</button></form></section>
+<section><h2>Divergências do provedor</h2><ul id="fee-list"></ul></section>
 <section id="email-review"><h2>Entrega de e-mails em revisão</h2><ul id="email-review-list"></ul>
 <form id="resolve-email" class="admin-auth"><p>Confira a entrega no provedor antes de solicitar novo envio.</p>
 <label>Referência do evento<input name="eventId" required maxlength="200"></label>
@@ -27,4 +31,4 @@
 <label>ID do repasse<input name="id" required maxlength="128"></label>
 <label>Digite APROVAR seguido do ID<input name="confirmation" required></label><button>Aprovar e enviar Pix</button></form>
 <form id="reconcile-payout" class="admin-auth"><h2>Conciliar repasse</h2><label>ID<input name="id" required maxlength="128"></label><button>Consultar</button></form>
-</section></main><script is:inline type="module" src="/static/finance-approval.js?v=3"></script></body></html>
+</section></main><script is:inline type="module" src="/static/finance-approval.js?v=4"></script><script is:inline type="module" src="/static/admin-stepup.js?v=1"></script></body></html>

@@ -37,7 +37,7 @@ export async function saveProposal(env, userId, organizationId, requestKey, prop
 export async function savedProposalApi(request, env, url, authorize, render, htmlHeaders) {
   const organizationId = url.searchParams.get('organizationId') || '';
   const access = await authorize(request, organizationId);
-  if (access) return access;
+  if (access instanceof Response) return access;
   const match = url.pathname.match(/^\/api\/proposals(?:\/([0-9a-f-]{36}))?$/i);
   if (!match) return Response.json({ error: 'Proposta inválida.' }, { status: 404 });
   const id = match[1];
@@ -53,7 +53,8 @@ export async function savedProposalApi(request, env, url, authorize, render, htm
       const { content_json, ...metadata } = row;
       return { ...metadata, content: JSON.parse(content_json) };
     });
-    return Response.json({ proposals, nextOffset: results.length > 100 ? offset + 100 : null }, { headers });
+    const canDelete=String(access?.role||'').split(',').some(r=>['owner','admin'].includes(r.trim()));
+    return Response.json({ proposals,canDelete, nextOffset: results.length > 100 ? offset + 100 : null }, { headers });
   }
   if (id && request.method === 'GET') {
     const row = await env.APP.prepare('SELECT content_json FROM saved_proposal WHERE organization_id=? AND id=?').bind(organizationId, id).first();
@@ -61,6 +62,8 @@ export async function savedProposalApi(request, env, url, authorize, render, htm
     return new Response(render(JSON.parse(row.content_json)), { headers: { ...htmlHeaders, ...headers, 'Content-Type': 'text/html; charset=utf-8' } });
   }
   if (id && request.method === 'DELETE') {
+    if(!String(access?.role||'').split(',').some(r=>['owner','admin'].includes(r.trim())))
+      return Response.json({error:'Somente administradores podem excluir propostas.'},{status:403,headers});
     const result = await env.APP.prepare('DELETE FROM saved_proposal WHERE organization_id=? AND id=?').bind(organizationId, id).run();
     return Response.json({ deleted: Boolean(result.meta?.changes) }, { headers });
   }

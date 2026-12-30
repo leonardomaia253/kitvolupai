@@ -46,7 +46,7 @@ export async function partnerPortal(request,env,url){
  if(!current?.user?.id||!current.user.emailVerified)return reply({error:'Entre com uma conta de e-mail verificado.'},401);
  const uid=current.user.id,email=current.user.email.toLowerCase();
  if(request.method==='GET'){
-  const p=await env.APP.prepare("SELECT id,name,rate_bps,referral_code,beneficiary_verified_at,terms_version,automatic_payout_consent_at,automatic_payout_blocked_at FROM partner WHERE user_id=?").bind(uid).first();
+  const p=await env.APP.prepare("SELECT id,name,rate_bps,referral_code,beneficiary_verified_at,terms_version,automatic_payout_consent_at,automatic_payout_blocked_at FROM partner WHERE user_id=? AND lower(email)=?").bind(uid,email).first();
   const application=await env.APP.prepare("SELECT status,review_reason FROM partner_application WHERE user_id=?").bind(uid).first();
   const existing=await env.APP.prepare("SELECT id FROM partner WHERE lower(email)=? AND user_id IS NULL LIMIT 2").bind(email).all();
   if(!p)return reply({application,existing:existing.results.length===1});
@@ -92,15 +92,15 @@ export async function partnerPortal(request,env,url){
   }
   if(input.action==='accept_terms'){
    if(input.version!=='partners-v1'||input.consent!==true||!recentFinanceSession(current))return reply({error:'Entre novamente e confirme as regras.'},400);
-   const r=await env.APP.prepare("UPDATE partner SET terms_version='partners-v1',terms_accepted_at=? WHERE user_id=? AND beneficiary_verified_at IS NOT NULL AND terms_version IS NULL")
-    .bind(now,uid).run();
+   const r=await env.APP.prepare("UPDATE partner SET terms_version='partners-v1',terms_accepted_at=? WHERE user_id=? AND lower(email)=? AND beneficiary_verified_at IS NOT NULL AND terms_version IS NULL")
+    .bind(now,uid,email).run();
    return reply({ok:r.meta?.changes===1},r.meta?.changes===1?200:409);
   }
   if(input.action==='automatic_payout'){
    if(!recentFinanceSession(current)||typeof input.enabled!=='boolean'||input.confirmation!=='CONFIRMAR')
     return reply({error:'Entre novamente e confirme a alteração.'},409);
    if(input.enabled&&!partnerPayoutReady(env))return reply({error:'Repasses automáticos indisponíveis.'},409);
-   const p=await env.APP.prepare("SELECT id,automatic_payout_blocked_at FROM partner WHERE user_id=? AND beneficiary_verified_at IS NOT NULL AND terms_version='partners-v1'").bind(uid).first();
+   const p=await env.APP.prepare("SELECT id,automatic_payout_blocked_at FROM partner WHERE user_id=? AND lower(email)=? AND beneficiary_verified_at IS NOT NULL AND terms_version='partners-v1'").bind(uid,email).first();
    if(!p)return reply({error:'Conclua a verificação e aceite as regras.'},409);
    if(input.enabled&&p.automatic_payout_blocked_at)return reply({error:'Repasse em revisão administrativa. Contate o suporte.'},409);
    const [changed]=await env.APP.batch([

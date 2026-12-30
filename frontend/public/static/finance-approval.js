@@ -11,6 +11,8 @@ async function load(){
  }):[Object.assign(document.createElement('li'),{textContent:'Nenhum beneficiário pendente.'})]));
  $('blocked-list').replaceChildren(...(d.blocked?.length?d.blocked.map(p=>Object.assign(document.createElement('li'),{textContent:p.name+' · '+p.id})):[Object.assign(document.createElement('li'),{textContent:'Nenhuma automação bloqueada.'})]));
  $('resume-automatic').hidden=d.financeRole!=='admin';
+ $('fee-list').replaceChildren(...(d.discrepancies?.length?d.discrepancies.map(x=>Object.assign(document.createElement('li'),{textContent:x.payout_id+' · taxa '+x.observed_fee+' centavos · valor '+x.observed_amount+' centavos · '+x.observed_status})):[Object.assign(document.createElement('li'),{textContent:'Nenhuma divergência registrada.'})]));
+ $('risk-list').replaceChildren(...(d.riskReviews?.length?d.riskReviews.map(x=>Object.assign(document.createElement('li'),{textContent:x.partner_id+' · '+x.reason})):[Object.assign(document.createElement('li'),{textContent:'Nenhuma revisão pendente.'})]));
  $('email-review').hidden=d.financeRole==='approver';
  $('email-review-list').replaceChildren(...(d.emailReviews?.length?d.emailReviews.map(x=>{
   const li=document.createElement('li');li.textContent=x.event_id+' · '+x.delivery_state;return li;
@@ -19,7 +21,7 @@ async function load(){
   const li=document.createElement('li');li.textContent=a.id+' · parceiro '+a.partner_id+' · R$ '+(a.cents/100).toFixed(2)+' · '+a.day;return li;
  }):[Object.assign(document.createElement('li'),{textContent:'Nenhum repasse pendente.'})]));
 }
-for(const [id,action] of [['verify-beneficiary','verify_beneficiary'],['approve-payout','approve_payout'],['reconcile-payout','reconcile'],['resolve-email','resolve_email'],['resume-automatic','resume_automatic']]){
+for(const [id,action] of [['verify-beneficiary','verify_beneficiary'],['approve-payout','approve_payout'],['reconcile-payout','reconcile'],['resolve-email','resolve_email'],['resume-automatic','resume_automatic'],['resolve-risk','resolve_partner_risk']]){
  $(id).addEventListener('submit',async e=>{
   e.preventDefault();const form=e.currentTarget,button=form.querySelector('button');button.disabled=true;
   try{

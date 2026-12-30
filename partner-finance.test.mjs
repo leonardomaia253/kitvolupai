@@ -7,11 +7,14 @@ import {sealBillingCustomer} from './billing-card-vault.mjs';
 function fixture(){
  const sqlite=new DatabaseSync(':memory:');
  sqlite.exec(`CREATE TABLE organization(id TEXT PRIMARY KEY); CREATE TABLE user(id TEXT PRIMARY KEY,email TEXT,emailVerified INTEGER);
- CREATE TABLE member(organizationId TEXT,userId TEXT);
+ CREATE TABLE member(organizationId TEXT,userId TEXT,role TEXT);
  CREATE TABLE billing_transition(organization_id TEXT,dev_mode INTEGER,kind TEXT,operation_id TEXT,status TEXT,amount_delta_brl_cents INTEGER,recorded_at TEXT);
  CREATE TABLE transparent_payment_incident(operation_id TEXT,status TEXT,dev_mode INTEGER);
+ CREATE TABLE ai_cost_reservation(id TEXT PRIMARY KEY,dev_mode INTEGER,month_utc TEXT,estimated_micro_brl INTEGER);
+ CREATE TABLE ai_cost_monthly(dev_mode INTEGER,month_utc TEXT,estimated_micro_brl INTEGER);
  CREATE TABLE abacate_subscription(dev_mode INTEGER,status TEXT,cycle TEXT,amount INTEGER,created_at TEXT,canceled_at TEXT);`);
  for(const f of ['0043_partner_finance.sql','0044_partner_email.sql','0045_finance_controls.sql','0046_partner_portal.sql','0047_automatic_partner_payouts.sql'])sqlite.exec(readFileSync('migrations-app/'+f,'utf8'));
+ for(const f of ['0031_pricing_approvals.sql','0048_security_commercial_controls.sql'])sqlite.exec(readFileSync('migrations-app/'+f,'utf8'));
  const db={prepare(sql){const stmt=sqlite.prepare(sql);return {
   bind(...args){return {run:()=>({meta:{changes:Number(stmt.run(...args).changes)}}),first:()=>stmt.get(...args),all:()=>({results:stmt.all(...args)})}},
   run:()=>({meta:{changes:Number(stmt.run().changes)}}),first:()=>stmt.get(),all:()=>({results:stmt.all()})
@@ -101,5 +104,16 @@ test('failed automatic transfers block further payouts until review',async t=>{
   await runAutomaticPartnerPayout(env);
   const p=sqlite.prepare('SELECT automatic_payout_blocked_at,automatic_payout_consent_at FROM partner').get();
   assert.ok(p.automatic_payout_blocked_at);assert.equal(p.automatic_payout_consent_at,null);
+ }finally{sqlite.close();}
+});
+test('monthly payout budget includes fees and holds risky referrals',async()=>{
+ const {sqlite,db}=fixture();
+ try{
+  sqlite.exec("INSERT INTO billing_transition VALUES('org',0,'charge','op','approved',50000,'2020-01-02')");
+  assert.equal(await reservePayout(db,'p',10000,'2026-12-01',null,10079),null);
+  assert.ok(await reservePayout(db,'p',10000,'2026-12-01',null,10080));
+  assert.equal(await reservePayout(db,'p',10000,'2026-12-02',null,10080),null);
+  sqlite.exec("INSERT INTO partner_risk_review(partner_id,reason,created_at) VALUES('p','test','2026-12-01')");
+  assert.equal(await reservePayout(db,'p',10000,'2027-01-01',null,1000000),null);
  }finally{sqlite.close();}
 });

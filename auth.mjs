@@ -82,6 +82,18 @@ export function createAuth(env, request) {
             }
           }
 
+          const inFlight=await env.APP.prepare(`SELECT r.id FROM partner_payout r JOIN partner p ON p.id=r.partner_id
+            WHERE p.user_id=? AND r.status IN ('reserved','submitted','unknown') LIMIT 1`).bind(user.id).first();
+          if(inFlight)throw APIError.from("CONFLICT",{message:"Conclua a conciliação dos repasses antes de excluir a conta."});
+          for(const decision of decisions.filter(d=>d.solo)){
+            if(await env.APP.prepare('SELECT 1 FROM partner_attribution WHERE organization_id=?').bind(decision.organizationId).first())
+              throw APIError.from("CONFLICT",{message:"Este espaço possui vínculo financeiro. Solicite ao suporte a exclusão com retenção dos registros legais."});
+          }
+          await env.APP.batch([
+            env.APP.prepare(`UPDATE partner SET user_id=NULL,email=NULL,referral_code=NULL,automatic_payout_consent_at=NULL,
+              beneficiary_verified_at=NULL,beneficiary_verified_by=NULL,beneficiary_evidence=NULL,terms_version=NULL,terms_accepted_at=NULL WHERE user_id=?`).bind(user.id),
+            env.APP.prepare('DELETE FROM partner_application WHERE user_id=?').bind(user.id)
+          ]);
           const changes = [];
           for (const decision of decisions) {
             if (decision.solo) {

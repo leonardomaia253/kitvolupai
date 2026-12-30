@@ -6,17 +6,29 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const reviewer = role => String(role || '').split(',').some(r=>['owner','admin'].includes(r.trim()));
 
 // Verify the current policy at issuance time, using server-calculated totals.
-export async function verifyProposalPricing(env, org, userId, proposal, approvalId) {
+export async function verifyProposalPricing(env, org, userId, proposal, approvalId,reference=null) {
   const row=await env.APP.prepare("SELECT payload FROM commercial_record WHERE organization_id=? AND collection='pricing-policy' AND record_id='default' AND deleted=0").bind(org).first();
   let policy; try { policy=JSON.parse(row?.payload || 'null'); } catch {}
   if (!row) return;
   if (!validPricingPolicy('default',policy)) throw Object.assign(new Error('A política de preços da equipe precisa ser revisada.'),{status:409});
+  if(policy.floor!==null){
+    const net=proposal.subtotal*(1-proposal.discount/100);
+    if(!Number.isFinite(proposal.cost)||proposal.cost<0||net<=0||((net-proposal.cost)/net)*100+1e-9<policy.floor)
+      throw Object.assign(new Error('Informe o custo total e respeite a margem mínima da equipe.'),{status:409});
+  }
   if (Math.round(proposal.discount*100)<=Math.round(policy.limit*100)) return;
   if (proposal.currency!=='BRL' || !uuid.test(approvalId || '')) throw Object.assign(new Error('Selecione uma aprovação de desconto válida para esta proposta em reais.'),{status:409});
-  const approval=await env.APP.prepare("SELECT id FROM pricing_approval WHERE organization_id=? AND id=? AND requester_id=? AND status='approved' AND reference_cents=? AND discount_bps=? AND context=?")
-    .bind(org,approvalId,userId,Math.round(proposal.subtotal*100),Math.round(proposal.discount*100),proposal.client).first();
+  const approval=await env.APP.prepare("SELECT id FROM pricing_approval WHERE organization_id=? AND id=? AND requester_id=? AND status='approved' AND reference_cents=? AND discount_bps=? AND context=? AND (consumed_at IS NULL OR consumed_reference=?)")
+    .bind(org,approvalId,userId,Math.round(proposal.subtotal*100),Math.round(proposal.discount*100),proposal.client,reference).first();
   if (!approval) throw Object.assign(new Error('A aprovação deve corresponder ao cliente, subtotal e desconto desta proposta.'),{status:409});
   proposal.pricingApprovalId=approval.id;
+}
+export async function consumePricingApproval(env,org,userId,proposal,reference){
+ if(!proposal.pricingApprovalId)return;
+ const r=await env.APP.prepare(`UPDATE pricing_approval SET consumed_at=?,consumed_reference=?
+  WHERE organization_id=? AND id=? AND requester_id=? AND status='approved' AND
+  (consumed_at IS NULL OR consumed_reference=?)`).bind(new Date().toISOString(),reference,org,proposal.pricingApprovalId,userId,reference).run();
+ if(r.meta?.changes!==1)throw Object.assign(new Error('Esta aprovação já foi utilizada. Solicite uma nova.'),{status:409});
 }
 
 // Caller supplies a verified organization membership and user identity.
@@ -26,7 +38,7 @@ export async function pricingApprovals(request, env, url, member, userId) {
     const rows=await db.prepare(`SELECT id,requester_id AS requesterId,
       COALESCE((SELECT name FROM user WHERE id=requester_id),requester_id) AS requesterName,
       COALESCE((SELECT name FROM user WHERE id=reviewer_id),reviewer_id) AS reviewerName,context,reference_cents AS referenceCents,
-      discount_bps AS discountBps,limit_bps AS limitBps,reason,status,created_at AS createdAt,
+      discount_bps AS discountBps,limit_bps AS limitBps,reason,CASE WHEN consumed_at IS NOT NULL THEN 'consumed' ELSE status END AS status,created_at AS createdAt,
       reviewer_id AS reviewerId,decision_reason AS decisionReason,decided_at AS decidedAt
       FROM pricing_approval WHERE organization_id=? AND (?=1 OR requester_id=?)
       ORDER BY created_at DESC LIMIT 100`).bind(org,canReview?1:0,userId).all();

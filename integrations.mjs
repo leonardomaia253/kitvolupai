@@ -354,9 +354,8 @@ export async function materialsApi(request, env, url) {
       const signature = new Uint8Array(await file.slice(0, 5).arrayBuffer());
       const valid = extension === "pdf" ? new TextDecoder().decode(signature) === "%PDF-" : signature[0] === 0x50 && signature[1] === 0x4b && signature[2] === 0x03 && signature[3] === 0x04;
       if (!valid) return fail("O conteúdo do arquivo não corresponde ao formato informado.");
-      const extracted = form.get("searchText");
-      if (typeof extracted !== "string" || !extracted.trim() || extracted.length > 200000) return fail("Envie o texto extraído do documento para indexação.");
-      text = extracted;
+      // Never index browser-supplied text as if it came from the binary.
+      text = filename;
     } else {
       try { text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer()); } catch { return fail("O arquivo precisa estar codificado em UTF-8."); }
       if (text.includes("\u0000")) return fail("O arquivo não parece ser texto UTF-8.");

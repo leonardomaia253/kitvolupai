@@ -2,7 +2,7 @@ import { createAuth, verifiedSession } from "./auth.mjs";
 import { billingConfigured, getBillingMode } from "./billing.mjs";
 import { findEntitlement } from './entitlements.mjs';
 import { AI_CYCLE_LIMIT } from './pricing-catalog.mjs';
-import { reserveAiCost } from './ai-cost.mjs';
+import { reserveAiCost,recordAiUsage } from './ai-cost.mjs';
 
 const encoder = new TextEncoder();
 const MODEL = "@cf/google/gemma-4-26b-a4b-it";
@@ -209,6 +209,7 @@ export async function aiFeature(request, env, url, feature) {
       chat_template_kwargs: { enable_thinking: false },
       response_format: { type: "json_object" },
     }));
+    await recordAiUsage(env,requestId,result?.usage).catch(()=>console.error('AI usage measurement unavailable.'));
     stage = 'validation';
     const text = result?.choices?.[0]?.message?.content;
     let decoded;

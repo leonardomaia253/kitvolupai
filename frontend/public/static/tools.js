@@ -1030,7 +1030,7 @@ function renderSharedMaterials(files, query) {
 async function loadSharedMaterials(query = '') {
   const organizationId = activeOrg(); if (!organizationId) { say('materials-share-status', 'Entre na sua conta e selecione uma organização para acessar a biblioteca compartilhada.'); return; }
   say('materials-share-status', 'Carregando biblioteca da organização…');
-  try { const params = new URLSearchParams({ organizationId }); if (query) params.set('q', query); const response = await fetch(`/api/materials?${params}`, { credentials: 'same-origin', cache: 'no-store' }); const data = await response.json(); if (!response.ok) throw new Error(data.error || 'Biblioteca indisponível.'); renderSharedMaterials(data.files || [], query); say('materials-share-status', `${data.files?.length || 0} arquivo(s) na organização. Busca indexada; até 100 arquivos compartilhados.`); }
+  try { const params = new URLSearchParams({ organizationId }); if (query) params.set('q', query); const response = await fetch(`/api/materials?${params}`, { credentials: 'same-origin', cache: 'no-store' }); const data = await response.json(); if (!response.ok) throw new Error(data.error || 'Biblioteca indisponível.'); renderSharedMaterials(data.files || [], query); say('materials-share-status', `${data.files?.length || 0} arquivo(s) na organização. Busca por conteúdo de texto e nome de PDF/DOCX; até 100 arquivos compartilhados.`); }
   catch (error) { say('materials-share-status', error.message || 'Não foi possível carregar a biblioteca.'); }
 }
 if (document.getElementById("materials-files")) { $('materials-files').addEventListener('change', async (e) => {
@@ -1067,7 +1067,6 @@ if (document.getElementById("materials-share")) { $('materials-share').addEventL
   try {
     for (let index = 0; index < materials.length; index++) {
       const item = materials[index], body = new FormData(); body.append('file', item.file, item.name);
-      if (/\.(pdf|docx)$/i.test(item.name)) body.append('searchText', item.text.slice(0, 200000));
       say('materials-share-status', `Enviando ${index + 1} de ${materials.length}: ${item.name}…`);
       const response = await fetch(`/api/materials?organizationId=${encodeURIComponent(activeOrg())}`, { method: 'POST', credentials: 'same-origin', body }); const data = await response.json(); if (!response.ok) throw new Error(data.error || `Não foi possível enviar ${item.name}.`);
     }

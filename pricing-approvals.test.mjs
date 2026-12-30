@@ -2,13 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
-import { pricingApprovals, verifyProposalPricing } from './pricing-approvals.mjs';
+import { pricingApprovals, verifyProposalPricing,consumePricingApproval } from './pricing-approvals.mjs';
 
 test('pricing approvals enforce policy, tenancy, separation of duties and replay',async()=>{
   const sql=new DatabaseSync(':memory:');
   try {
     sql.exec("CREATE TABLE organization (id TEXT PRIMARY KEY); INSERT INTO organization VALUES ('org'),('other')");
     sql.exec(readFileSync('migrations-app/0031_pricing_approvals.sql','utf8'));
+    sql.exec('ALTER TABLE pricing_approval ADD COLUMN consumed_at TEXT; ALTER TABLE pricing_approval ADD COLUMN consumed_reference TEXT;');
     sql.exec("CREATE TABLE commercial_record (organization_id TEXT,collection TEXT,record_id TEXT,payload TEXT,deleted INTEGER)");
     sql.exec("CREATE TABLE user (id TEXT,name TEXT)");
     sql.prepare("INSERT INTO commercial_record VALUES ('org','pricing-policy','default',?,0)").run(JSON.stringify({id:'default',limit:10,floor:null}));
@@ -49,6 +50,12 @@ test('pricing approvals enforce policy, tenancy, separation of duties and replay
       ['org','requester',{currency:'USD'},created.data.id],
     ]) await assert.rejects(()=>verifyProposalPricing({APP},org,user,{...proposal,...changes},id),{status:409});
     await verifyProposalPricing({APP},'org','requester',{...proposal,discount:10},'');
+    await consumePricingApproval({APP},'org','requester',proposal,'one');
+    await assert.rejects(()=>consumePricingApproval({APP},'org','requester',proposal,'two'),{status:409});
+    await assert.rejects(()=>verifyProposalPricing({APP},'org','requester',{...proposal},created.data.id),{status:409});
+    sql.prepare("UPDATE commercial_record SET payload=? WHERE organization_id='org'").run(JSON.stringify({id:'default',limit:10,floor:30}));
+    await assert.rejects(()=>verifyProposalPricing({APP},'org','requester',{...proposal,discount:0,cost:800},''),{status:409});
+    await verifyProposalPricing({APP},'org','requester',{...proposal,discount:0,cost:600},'');
     sql.prepare("UPDATE commercial_record SET payload=? WHERE organization_id='org'").run(JSON.stringify({id:'default',limit:5,floor:null}));
     await assert.rejects(()=>verifyProposalPricing({APP},'org','requester',{...proposal,discount:10},''),{status:409});
   } finally { sql.close(); }
