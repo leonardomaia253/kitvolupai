@@ -3,8 +3,8 @@ import {test,expect} from './fixtures.mjs';
 test('programa oferece caminho de candidatura e regras sem overflow',async({page})=>{
  await page.goto('/parceiros/');
  await expect(page.getByRole('heading',{name:'Indique o Kit Volup AI e acompanhe seus ganhos.'})).toBeVisible();
- await page.getByText('Quando posso solicitar um repasse?').click();
- await expect(page.getByText(/Após cinco dias de retenção/)).toBeVisible();
+ await page.getByText('Quando recebo meus repasses?').click();
+ await expect(page.getByText(/saldo disponível depois de cinco dias/)).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
  await page.getByRole('link',{name:'Quero participar'}).click();
  await expect(page.getByRole('heading',{name:'Área do parceiro'})).toBeVisible();
@@ -33,6 +33,6 @@ test('candidatura e painel conduzem a próxima ação',async({page})=>{
  await page.locator('#terms-form').getByRole('checkbox').check();
  await page.getByRole('button',{name:'Aceitar regras'}).click();
  await expect(page.locator('#referral-link')).toHaveValue(/\/parceiros\/indicar\//);
- await expect(page.getByRole('button',{name:'Solicitar repasse'})).toBeEnabled();
+ await expect(page.getByRole('button',{name:'Ativar repasses automáticos'})).toBeEnabled();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
 });

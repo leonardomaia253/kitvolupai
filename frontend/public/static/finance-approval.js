@@ -2,14 +2,16 @@ const $=id=>document.getElementById(id),status=$('finance-role');
 async function load(){
  const r=await fetch('/api/admin/partner-finance',{cache:'no-store'});
  if(!r.ok){status.textContent='Entre com a conta financeira autorizada.';return;}
- const d=await r.json(),approver=d.financeRole==='approver';
- status.textContent=approver?'Aprovador financeiro autorizado.':'Solicitante financeiro autorizado.';
+ const d=await r.json(),approver=d.financeRole==='approver'||d.financeRole==='admin';
+ status.textContent='Administrador financeiro. Repasses elegíveis são automáticos.';
  $('verify-beneficiary').hidden=!approver;$('approve-payout').hidden=!approver;
  $('beneficiary-inspect').hidden=!approver;
  $('beneficiary-list').replaceChildren(...(d.beneficiaries?.length?d.beneficiaries.map(p=>{
   const li=document.createElement('li');li.textContent=p.name+' · '+p.id;return li;
  }):[Object.assign(document.createElement('li'),{textContent:'Nenhum beneficiário pendente.'})]));
- $('email-review').hidden=approver;
+ $('blocked-list').replaceChildren(...(d.blocked?.length?d.blocked.map(p=>Object.assign(document.createElement('li'),{textContent:p.name+' · '+p.id})):[Object.assign(document.createElement('li'),{textContent:'Nenhuma automação bloqueada.'})]));
+ $('resume-automatic').hidden=d.financeRole!=='admin';
+ $('email-review').hidden=d.financeRole==='approver';
  $('email-review-list').replaceChildren(...(d.emailReviews?.length?d.emailReviews.map(x=>{
   const li=document.createElement('li');li.textContent=x.event_id+' · '+x.delivery_state;return li;
  }):[Object.assign(document.createElement('li'),{textContent:'Nenhuma entrega em revisão.'})]));
@@ -17,7 +19,7 @@ async function load(){
   const li=document.createElement('li');li.textContent=a.id+' · parceiro '+a.partner_id+' · R$ '+(a.cents/100).toFixed(2)+' · '+a.day;return li;
  }):[Object.assign(document.createElement('li'),{textContent:'Nenhum repasse pendente.'})]));
 }
-for(const [id,action] of [['verify-beneficiary','verify_beneficiary'],['approve-payout','approve_payout'],['reconcile-payout','reconcile'],['resolve-email','resolve_email']]){
+for(const [id,action] of [['verify-beneficiary','verify_beneficiary'],['approve-payout','approve_payout'],['reconcile-payout','reconcile'],['resolve-email','resolve_email'],['resume-automatic','resume_automatic']]){
  $(id).addEventListener('submit',async e=>{
   e.preventDefault();const form=e.currentTarget,button=form.querySelector('button');button.disabled=true;
   try{

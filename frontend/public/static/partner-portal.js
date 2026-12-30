@@ -31,9 +31,11 @@ async function load(){
  $('referral-link').value=p.verified&&p.termsAccepted?link:'Disponível após verificação e aceite';
  $('copy-link').disabled=!p.verified||!p.termsAccepted;
  $('referral-metrics').replaceChildren(stat('Visitas',String(data.visits)),stat('Organizações vinculadas',String(data.referrals)),stat('Organizações convertidas',String(data.converted)));
- const enabled=p.verified&&p.termsAccepted&&data.payoutEnabled&&data.balance.available>=10000;
+ const enabled=p.verified&&p.termsAccepted&&(data.payoutEnabled||p.automatic)&&(!p.automaticBlocked||p.automatic);
  $('payout-form').querySelector('button').disabled=!enabled;
- $('payout-help').textContent=enabled?'Mínimo de R$ 100. A solicitação passa por aprovação financeira.':'Repasse indisponível no momento. Verifique a titularidade, o saldo mínimo e a disponibilidade operacional.';
+ $('payout-form').querySelector('button').textContent=p.automatic?'Desativar repasses automáticos':'Ativar repasses automáticos';
+ $('payout-confirm').textContent=p.automatic?'Confirmo a desativação de futuros repasses automáticos.':'Autorizo repasses automáticos para a chave Pix cadastrada.';
+ $('payout-help').textContent='Mínimo de R$ 100, após cinco dias de retenção. Limite global de um repasse por dia e até '+money(data.automaticCap)+' por repasse. '+(p.automaticBlocked?'Repasse em revisão. Entre em contato com o suporte.':p.automatic?'Automação ativa.':enabled?'Ative para receber automaticamente.':'Disponível após verificação, aceite e habilitação operacional.');
  $('entry-list').replaceChildren(...(data.entries.length?data.entries.map(e=>row(labels[e.kind]||e.kind,'Registro '+date(e.created_at)+(e.kind==='earn'?' · liberação prevista '+date(e.available_at):''),money(e.cents))):[row('Nenhum lançamento','','')]));
  $('payout-list').replaceChildren(...(data.payouts.length?data.payouts.map(e=>row(labels[e.status]||e.status,e.day+' · '+e.id,money(e.cents))):[row('Nenhum repasse','','')]));
 }
@@ -46,7 +48,7 @@ async function post(body){
 function bindForm(id,fn){$(id).addEventListener('submit',async e=>{e.preventDefault();const f=e.currentTarget,b=f.querySelector('button');b.disabled=true;try{await fn(Object.fromEntries(new FormData(f)));f.reset();}catch(err){notice(err.message);}finally{if(id!=='payout-form')b.disabled=false;}});}
 bindForm('apply-form',v=>post({...v,action:'apply',consent:v.consent==='on'}));
 bindForm('terms-form',v=>post({action:'accept_terms',version:'partners-v1',consent:v.consent==='on'}));
-bindForm('payout-form',v=>post({action:'request_payout',cents:Math.round(Number(v.amount)*100),confirmation:v.confirm==='on'?'SOLICITAR':''}));
+bindForm('payout-form',v=>post({action:'automatic_payout',enabled:!data.partner.automatic,confirmation:v.confirm==='on'?'CONFIRMAR':''}));
 $('claim-existing').onclick=async()=>{try{await post({action:'claim_existing'});}catch(e){notice(e.message);}};
 $('reapply').onclick=()=>{show('partner-review',false);show('partner-application',true);notice('Revise os dados e envie uma nova candidatura.');};
 $('copy-link').onclick=async()=>{try{await navigator.clipboard.writeText($('referral-link').value);notice('Link copiado.');}catch{ $('referral-link').select();notice('Selecione e copie o link.');}};

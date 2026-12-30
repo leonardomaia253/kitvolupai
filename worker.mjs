@@ -3,7 +3,7 @@ import { findEntitlement } from './entitlements.mjs';
 import { createAuth, verifiedSession } from "./auth.mjs";
 import { abacateWebhook, billingConfigured, cancelSubscription, getBillingMode, reconcileBilling } from "./billing.mjs";
 import { platformBillingMode } from "./platform-admin.mjs";
-import { partnerFinance, reconcilePartnerPayouts } from './partner-finance.mjs';
+import { partnerFinance, reconcilePartnerPayouts, runAutomaticPartnerPayout } from './partner-finance.mjs';
 import { partnerPortal, partnerReferral, referralLanding } from './partner-portal.mjs';
 import { partnerApplications } from './partner-applications.mjs';
 import { aiFeature } from "./ai.mjs";
@@ -739,6 +739,7 @@ const app = {
       ctx.waitUntil(env.APP.prepare("DELETE FROM auth_latency WHERE day<date('now','-29 days')").run());
     const maintenance = new Date(scheduledTime).getUTCMinutes() % 15 === 0;
     if(maintenance) ctx.waitUntil(reconcilePartnerPayouts(env).catch(()=>console.error('Partner reconciliation unavailable.')));
+    if(maintenance) ctx.waitUntil(runAutomaticPartnerPayout(env).catch(()=>console.error('Automatic partner payout requires review.')));
     ctx.waitUntil(reconcileScheduled(env, { includeRefunds: maintenance }).then(stats => recordBillingSchedulerHealth(env, scheduledTime, stats)));
     if (maintenance) ctx.waitUntil(refreshBillingHealth(env).catch(() => console.error('Billing provider health check failed.')));
     if (maintenance && env.APP) ctx.waitUntil(env.APP.prepare(

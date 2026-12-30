@@ -4,7 +4,7 @@
 <title>Controles financeiros · Kit Volup AI</title><link rel="stylesheet" href="/static/style.css?v=3"><link rel="stylesheet" href="/static/admin.css?v=2"></head>
 <body><main class="admin-shell"><header class="admin-top"><a href="/ferramentas/">Kit Volup AI</a><a href="/conta/">Minha conta</a></header>
 <section class="admin-card"><h1>Controles financeiros</h1><p>Entre com a conta financeira autorizada. Alterações exigem uma sessão criada nos últimos 15 minutos.</p>
-<p id="finance-role" role="status"></p>
+<p id="finance-role" role="status"></p><p>O administrador verifica novos beneficiários e revisa divergências. Repasses elegíveis autorizados seguem automaticamente.</p>
 <label class="admin-auth">Chave operacional da sua função<input id="finance-token" type="password" autocomplete="off"></label>
 <section id="beneficiary-inspect" hidden><h2>Beneficiários pendentes</h2><ul id="beneficiary-list"></ul>
 <form id="inspect-form" class="admin-auth"><label>ID do parceiro<input name="partnerId" required></label><button>Consultar chave Pix para verificação</button></form>
@@ -15,13 +15,16 @@
 <label>Referência da comprovação<input name="evidence" required pattern="[A-Za-z0-9._/-]{5,120}"></label>
 <label>Digite VERIFICAR seguido do ID<input name="confirmation" required></label><button>Registrar verificação</button></form>
 <section><h2>Repasses aguardando aprovação</h2><ul id="approval-list"></ul></section>
+<section><h2>Automação em revisão</h2><ul id="blocked-list"></ul>
+<form id="resume-automatic" class="admin-auth"><p>Após investigar a falha e resolver pendências, libere o parceiro para autorizar novamente.</p>
+<label>ID do parceiro<input name="partnerId" required></label><label>Digite LIBERAR seguido do ID<input name="confirmation" required></label><button>Liberar automação</button></form></section>
 <section id="email-review"><h2>Entrega de e-mails em revisão</h2><ul id="email-review-list"></ul>
 <form id="resolve-email" class="admin-auth"><p>Confira a entrega no provedor antes de solicitar novo envio.</p>
 <label>Referência do evento<input name="eventId" required maxlength="200"></label>
 <label>Resultado<select name="decision"><option value="delivered">Entrega confirmada</option><option value="retry">Reenviar após revisão</option></select></label>
 <label>Digite REVISAR seguido da referência<input name="confirmation" required></label><button>Registrar revisão</button></form></section>
-<form id="approve-payout" class="admin-auth"><h2>Aprovar repasse</h2>
+<form id="approve-payout" class="admin-auth"><h2>Autorizar repasse excepcional</h2>
 <label>ID do repasse<input name="id" required maxlength="128"></label>
 <label>Digite APROVAR seguido do ID<input name="confirmation" required></label><button>Aprovar e enviar Pix</button></form>
 <form id="reconcile-payout" class="admin-auth"><h2>Conciliar repasse</h2><label>ID<input name="id" required maxlength="128"></label><button>Consultar</button></form>
-</section></main><script is:inline type="module" src="/static/finance-approval.js?v=2"></script></body></html>
+</section></main><script is:inline type="module" src="/static/finance-approval.js?v=3"></script></body></html>

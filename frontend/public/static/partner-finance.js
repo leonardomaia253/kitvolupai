@@ -6,7 +6,7 @@ async function load(){
  const r=await fetch('/api/admin/partner-finance',{cache:'no-store'});
  if(!r.ok){status.textContent='Financeiro indisponível para esta sessão.';return;}
  const d=await r.json(),c=d.current,last=d.history.at(-1);
- status.textContent=d.payoutEnabled?'Repasses habilitados mediante confirmação.':'Repasses externos desabilitados.';
+ status.textContent=d.payoutEnabled?'Repasses automáticos habilitados para parceiros autorizados.':'Repasses externos desabilitados.';
  const metrics=[['MRR estimado',money(c.mrr)],['ARR estimado',money(c.arr)],['Receita no mês',money(last.revenue)],
  ['Crescimento mensal',last.growth===null?'Sem base anterior':last.growth.toFixed(1)+'%'],
  ['Em atraso',c.past_due+' de '+c.subscribers],['Estornos no mês',money(last.refunds)],

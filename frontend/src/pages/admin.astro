@@ -64,7 +64,7 @@ import VolupBrand from "../components/VolupBrand.astro";
             <button name="decision" value="approve">Aprovar candidatura</button>
             <button name="decision" value="reject">Recusar candidatura</button>
           </form>
-          <p class="admin-help">Entre novamente antes de alterar dados financeiros. Repasses exigem um segundo aprovador autorizado e titularidade verificada.</p>
+          <p class="admin-help">Repasses elegíveis são automáticos após autorização do parceiro e verificação da titularidade. Use os controles financeiros para exceções.</p>
           <p class="admin-help">Valores de produção do registro de cobranças transparentes. O líquido parcial desconta estornos, comissões e taxas de repasse confirmadas. Custos de processamento e impostos ficam fora do cálculo.</p>
           <p id="finance-status" role="status"></p>
           <div id="finance-metrics"></div>
@@ -145,7 +145,7 @@ import VolupBrand from "../components/VolupBrand.astro";
     </section>
   </main>
   <script is:inline type="module" src="/static/admin.js?v=14"></script>
-  <script is:inline type="module" src="/static/partner-finance.js?v=1"></script>
+  <script is:inline type="module" src="/static/partner-finance.js?v=2"></script>
   <script is:inline type="module" src="/static/partner-applications.js?v=1"></script>
 </body>
 </html>

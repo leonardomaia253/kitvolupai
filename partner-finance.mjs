@@ -11,9 +11,7 @@ export function financeApprover(env,email){
  .some(x=>x===normalized(email)&&x!==normalized(env.PLATFORM_ADMIN_EMAIL));
 }
 export function partnerPayoutReady(env){
- return env.PARTNER_PAYOUT_ENABLED==='true'&&Boolean(env.ABACATEPAY_API_KEY?.startsWith('abc_prod_')&&env.BILLING_VAULT_KEY&&
-  env.FINANCE_APPROVER_TOKEN&&env.FINANCE_APPROVER_TOKEN!==env.PLATFORM_ADMIN_TOKEN&&
-  String(env.PLATFORM_FINANCE_APPROVER_EMAILS||'').split(',').some(e=>financeApprover(env,e)));
+ return env.PARTNER_PAYOUT_ENABLED==='true'&&Boolean(env.ABACATEPAY_API_KEY?.startsWith('abc_prod_')&&env.BILLING_VAULT_KEY);
 }
 export function recentFinanceSession(session,now=Date.now()){
  const created=Date.parse(session?.session?.createdAt||'');
@@ -57,19 +55,19 @@ export async function reservePayout(db,partnerId,cents,day=localDay(),requestedB
  const r=requestedBy?(await db.batch([statement,db.prepare('INSERT INTO partner_payout_approval(payout_id,requested_by) SELECT id,? FROM partner_payout WHERE id=?').bind(requestedBy,id)]))[0]:await statement.run();
  return r.meta?.changes===1?id:null;
 }
-export async function claimApprovedPayout(db,id,actor,now=new Date().toISOString(),day=localDay()){
+export async function claimApprovedPayout(db,id,actor,now=new Date().toISOString(),day=localDay(),allowSame=false){
  const [claim]=await db.batch([
   db.prepare(`UPDATE partner_payout SET status='submitted',updated_at=? WHERE id=? AND status='reserved' AND day=?
    AND EXISTS(SELECT 1 FROM partner p WHERE p.id=partner_payout.partner_id AND p.beneficiary_verified_at IS NOT NULL AND p.terms_version='partners-v1')
-   AND EXISTS(SELECT 1 FROM partner_payout_approval a WHERE a.payout_id=partner_payout.id AND a.approved_at IS NULL AND a.requested_by!=?)
+   AND EXISTS(SELECT 1 FROM partner_payout_approval a WHERE a.payout_id=partner_payout.id AND a.approved_at IS NULL AND (a.requested_by!=? OR ?=1))
    AND COALESCE((SELECT SUM(cents) FROM partner_entry WHERE partner_id=partner_payout.partner_id AND available_at<=?),0)>=
        COALESCE((SELECT SUM(cents) FROM partner_payout q WHERE q.partner_id=partner_payout.partner_id AND q.status!='failed'),0)
    AND NOT EXISTS(SELECT 1 FROM partner_entry e JOIN transparent_payment_incident i ON i.operation_id=e.operation_id
        WHERE e.partner_id=partner_payout.partner_id AND i.status='disputed' AND i.dev_mode=0)`)
-  .bind(now,id,day,actor,now),
-  db.prepare(`UPDATE partner_payout_approval SET approved_by=?,approved_at=? WHERE payout_id=? AND requested_by!=?
+  .bind(now,id,day,actor,allowSame?1:0,now),
+  db.prepare(`UPDATE partner_payout_approval SET approved_by=?,approved_at=? WHERE payout_id=? AND (requested_by!=? OR ?=1)
    AND approved_at IS NULL AND EXISTS(SELECT 1 FROM partner_payout WHERE id=? AND status='submitted' AND updated_at=?)`)
-  .bind(actor,now,id,actor,id,now)
+  .bind(actor,now,id,actor,allowSame?1:0,id,now)
  ]);
  return claim.meta?.changes===1;
 }
@@ -132,8 +130,61 @@ async function recordResult(db,id,result){
  if(!row||result.externalId!==id||result.devMode!==false||result.amount!==row.cents+row.fee||
  !/^tran_[A-Za-z0-9]+$/.test(result.id||'')||result.platformFee!==row.fee||!['COMPLETE','FAILED'].includes(result.status))throw Error('provider_mismatch');
  const status=result.status==='COMPLETE'?'complete':'failed';
- await db.prepare("UPDATE partner_payout SET status=?,provider_id=?,updated_at=? WHERE id=? AND status IN ('submitted','unknown','complete') AND status!=? AND (provider_id IS NULL OR provider_id=?)")
- .bind(status,result.id,new Date().toISOString(),id,status,result.id).run();
+ const now=new Date().toISOString();
+ const update=db.prepare("UPDATE partner_payout SET status=?,provider_id=?,updated_at=? WHERE id=? AND status IN ('submitted','unknown','complete') AND status!=? AND (provider_id IS NULL OR provider_id=?)")
+ .bind(status,result.id,now,id,status,result.id);
+ if(status==='failed'){
+  await db.batch([update,db.prepare(`UPDATE partner SET automatic_payout_blocked_at=?,automatic_payout_consent_at=NULL
+   WHERE id=(SELECT partner_id FROM partner_payout WHERE id=? AND status='failed' AND provider_id=?)`).bind(now,id,result.id)]);
+ }else await update.run();
+}
+async function sendClaimedPayout(env,id,p){
+ const pix=await openBillingCustomer(env.BILLING_VAULT_KEY,p.id,'production',p.pix_cipher);
+ try{
+  const result=await provider(env,'/pix/send',{method:'POST',body:JSON.stringify({amount:p.cents+80,externalId:id,description:'Repasse de parceiro',pix:{type:p.pix_type,key:pix.key}})});
+  await recordResult(env.APP,id,result);
+ }catch{
+  await env.APP.prepare("UPDATE partner_payout SET status='unknown',updated_at=? WHERE id=? AND status='submitted'").bind(new Date().toISOString(),id).run();
+ }
+}
+export async function runAutomaticPartnerPayout(env){
+ if(!env.APP||!partnerPayoutReady(env))return;
+ const db=env.APP,day=localDay(),now=new Date().toISOString();
+ const cap=Number(env.PARTNER_AUTO_PAYOUT_MAX_CENTS||100000);
+ if(!Number.isSafeInteger(cap)||cap<10000||cap>100000000)return;
+ if(await db.prepare('SELECT id FROM partner_payout WHERE day=?').bind(day).first())return;
+ const candidate=await db.prepare(`WITH eligible AS (SELECT p.id,p.pix_type,p.pix_cipher,p.created_at,
+  COALESCE((SELECT SUM(cents) FROM partner_entry WHERE partner_id=p.id AND available_at<=?),0)
+  -COALESCE((SELECT SUM(cents) FROM partner_payout WHERE partner_id=p.id AND status!='failed'),0) balance
+  FROM partner p WHERE p.automatic_payout_consent_at IS NOT NULL AND p.beneficiary_verified_at IS NOT NULL
+  AND p.terms_version='partners-v1' AND p.user_id IS NOT NULL AND p.automatic_payout_blocked_at IS NULL
+  AND NOT EXISTS(SELECT 1 FROM partner_payout q WHERE q.partner_id=p.id AND q.status IN ('submitted','unknown'))
+  AND NOT EXISTS(SELECT 1 FROM partner_entry e JOIN transparent_payment_incident i ON i.operation_id=e.operation_id
+   WHERE e.partner_id=p.id AND i.status='disputed' AND i.dev_mode=0)
+  ) SELECT * FROM eligible WHERE balance>=10000
+  ORDER BY COALESCE((SELECT MAX(day) FROM partner_payout WHERE partner_id=eligible.id),'') ASC,created_at,id LIMIT 1`)
+  .bind(now).first();
+ if(!candidate)return;
+ // Decrypt before claiming the transfer, so an invalid vault cannot consume the day.
+ await openBillingCustomer(env.BILLING_VAULT_KEY,candidate.id,'production',candidate.pix_cipher);
+ const cents=Math.min(cap,candidate.balance),id=await reservePayout(db,candidate.id,cents,day,'system:automatic');
+ if(!id)return;
+ const [claim]=await db.batch([
+  db.prepare(`UPDATE partner_payout SET status='submitted',updated_at=? WHERE id=? AND status='reserved' AND day=?
+   AND EXISTS(SELECT 1 FROM partner p WHERE p.id=partner_payout.partner_id AND p.automatic_payout_consent_at IS NOT NULL
+     AND p.beneficiary_verified_at IS NOT NULL AND p.terms_version='partners-v1' AND p.automatic_payout_blocked_at IS NULL)
+   AND NOT EXISTS(SELECT 1 FROM partner_payout q WHERE q.partner_id=partner_payout.partner_id AND q.id!=partner_payout.id AND q.status IN ('submitted','unknown'))
+   AND COALESCE((SELECT SUM(cents) FROM partner_entry WHERE partner_id=partner_payout.partner_id AND available_at<=?),0)>=
+     COALESCE((SELECT SUM(cents) FROM partner_payout q WHERE q.partner_id=partner_payout.partner_id AND q.status!='failed'),0)
+   AND NOT EXISTS(SELECT 1 FROM partner_entry e JOIN transparent_payment_incident i ON i.operation_id=e.operation_id
+    WHERE e.partner_id=partner_payout.partner_id AND i.status='disputed' AND i.dev_mode=0)`)
+   .bind(now,id,day,now),
+  db.prepare(`UPDATE partner_payout_approval SET approved_by='system:policy',approved_at=? WHERE payout_id=?
+   AND requested_by='system:automatic' AND EXISTS(SELECT 1 FROM partner_payout WHERE id=? AND status='submitted' AND updated_at=?)`)
+   .bind(now,id,id,now)
+ ]);
+ if(claim.meta?.changes!==1)return;
+ await sendClaimedPayout(env,id,{...candidate,cents});
 }
 // A timeout never causes a second transfer. Only query the original externalId.
 export async function reconcilePartnerPayouts(env){
@@ -155,8 +206,9 @@ export async function partnerFinance(request,env,url){
  if(!session?.user?.emailVerified)return reply({error:'Entre na conta administrativa.'},401);
  const primary=normalized(session.user.email)===normalized(env.PLATFORM_ADMIN_EMAIL),approver=financeApprover(env,session.user.email);
  if(!primary&&!approver)return reply({error:'Acesso negado.'},403);
- if(request.method==='GET')return reply({...await financialSummary(env.APP),financeRole:primary?'requester':'approver',
-   beneficiaries:approver?(await env.APP.prepare("SELECT id,name FROM partner WHERE beneficiary_verified_at IS NULL ORDER BY created_at LIMIT 100").all()).results:[],
+ if(request.method==='GET')return reply({...await financialSummary(env.APP),financeRole:primary?'admin':'approver',
+   beneficiaries:(await env.APP.prepare("SELECT id,name FROM partner WHERE beneficiary_verified_at IS NULL ORDER BY created_at LIMIT 100").all()).results,
+   blocked:(await env.APP.prepare("SELECT id,name FROM partner WHERE automatic_payout_blocked_at IS NOT NULL LIMIT 100").all()).results,
    emailReviews:primary?(await env.APP.prepare("SELECT event_id,delivery_state,attempted_at FROM partner_email_outbox WHERE delivery_state IN ('unknown','sending') AND cancelled_at IS NULL ORDER BY attempted_at LIMIT 100").all()).results:[],
    approvals:(await env.APP.prepare(`SELECT p.id,p.partner_id,p.cents,p.day,p.status,a.requested_by,a.approved_at
      FROM partner_payout p JOIN partner_payout_approval a ON a.payout_id=p.id
@@ -175,14 +227,22 @@ export async function partnerFinance(request,env,url){
  try{
  if(!recentFinanceSession(session))return reply({error:'Entre novamente na conta para autorizar alterações financeiras.'},401);
  if(approver&&!['inspect_beneficiary','verify_beneficiary','approve_payout','reconcile'].includes(input.action))return reply({error:'Ação restrita ao solicitante.'},403);
- if(primary&&['verify_beneficiary','approve_payout'].includes(input.action))return reply({error:'Exige um aprovador financeiro independente.'},403);
  if(input.action==='inspect_beneficiary'){
-  if(!approver||!validId(input.partnerId))return reply({error:'Acesso inválido.'},403);
+  if((!approver&&!primary)||!validId(input.partnerId))return reply({error:'Acesso inválido.'},403);
   const p=await env.APP.prepare('SELECT id,name,pix_type,pix_cipher FROM partner WHERE id=?').bind(input.partnerId).first();
   if(!p)return reply({error:'Parceiro inexistente.'},404);
   const pix=await openBillingCustomer(env.BILLING_VAULT_KEY,p.id,'production',p.pix_cipher);
   await env.APP.prepare('INSERT INTO partner_beneficiary_access(partner_id,actor,accessed_at) VALUES(?,?,?)').bind(p.id,session.user.id,now).run();
   return reply({name:p.name,type:p.pix_type,key:pix.key});
+ }
+ if(input.action==='resume_automatic'){
+  if(!primary||!validId(input.partnerId)||input.confirmation!=='LIBERAR '+input.partnerId)return reply({error:'Revisão inválida.'},400);
+  const [r]=await env.APP.batch([
+   env.APP.prepare(`UPDATE partner SET automatic_payout_blocked_at=NULL WHERE id=? AND automatic_payout_blocked_at IS NOT NULL
+    AND NOT EXISTS(SELECT 1 FROM partner_payout WHERE partner_id=partner.id AND status IN ('submitted','unknown'))`).bind(input.partnerId),
+   env.APP.prepare("INSERT INTO partner_automation_audit(partner_id,event,created_at) SELECT id,'admin_resumed',? FROM partner WHERE id=? AND changes()=1").bind(now,input.partnerId)
+  ]);
+  return reply({ok:r.meta?.changes===1},r.meta?.changes===1?200:409);
  }
  if(input.action==='verify_beneficiary'){
   if(!validId(input.partnerId)||typeof input.evidence!=='string'||!/^[A-Za-z0-9._/-]{5,120}$/.test(input.evidence)||input.confirmation!=='VERIFICAR '+input.partnerId)
@@ -239,9 +299,7 @@ export async function partnerFinance(request,env,url){
   return reply({ok:r.meta?.changes===1},r.meta?.changes===1?200:409);
  }
  if(input.action==='payout'){
-  if(env.PARTNER_PAYOUT_ENABLED!=='true'||!env.ABACATEPAY_API_KEY?.startsWith('abc_prod_')||!env.BILLING_VAULT_KEY||
-    !env.FINANCE_APPROVER_TOKEN||env.FINANCE_APPROVER_TOKEN===env.PLATFORM_ADMIN_TOKEN||
-    !String(env.PLATFORM_FINANCE_APPROVER_EMAILS||'').split(',').some(e=>financeApprover(env,e)))return reply({error:'Repasses externos desabilitados até configurar aprovação independente.'},409);
+  if(!partnerPayoutReady(env))return reply({error:'Repasses externos desabilitados.'},409);
   if(!validId(input.partnerId)||input.confirmation!=='REPASSE '+input.partnerId)return reply({error:'Confirmação inválida.'},400);
   const p=await env.APP.prepare("SELECT id FROM partner WHERE id=? AND beneficiary_verified_at IS NOT NULL AND terms_version='partners-v1'").bind(input.partnerId).first();
   if(!p)return reply({error:'Beneficiário ainda não verificado.'},409);
@@ -250,21 +308,14 @@ export async function partnerFinance(request,env,url){
   return reply({id,approvalRequired:true});
  }
  if(input.action==='approve_payout'){
-  if(env.PARTNER_PAYOUT_ENABLED!=='true'||!env.ABACATEPAY_API_KEY?.startsWith('abc_prod_')||!env.BILLING_VAULT_KEY||
-    !env.FINANCE_APPROVER_TOKEN||env.FINANCE_APPROVER_TOKEN===env.PLATFORM_ADMIN_TOKEN||
-    !validId(input.id)||input.confirmation!=='APROVAR '+input.id)return reply({error:'Aprovação inválida.'},409);
+  if(!partnerPayoutReady(env)||!validId(input.id)||input.confirmation!=='APROVAR '+input.id)return reply({error:'Aprovação inválida.'},409);
   const p=await env.APP.prepare(`SELECT p.*,r.id payout_id,r.cents FROM partner_payout r JOIN partner p ON p.id=r.partner_id
     WHERE r.id=? AND p.beneficiary_verified_at IS NOT NULL`).bind(input.id).first();
   if(!p)return reply({error:'Beneficiário inválido.'},409);
-  const pix=await openBillingCustomer(env.BILLING_VAULT_KEY,p.id,'production',p.pix_cipher);
-  if(!await claimApprovedPayout(env.APP,input.id,session.user.id,now))return reply({error:'Repasse expirado, já processado ou saldo alterado.'},409);
+  await openBillingCustomer(env.BILLING_VAULT_KEY,p.id,'production',p.pix_cipher);
+  if(!await claimApprovedPayout(env.APP,input.id,session.user.id,now,localDay(),primary))return reply({error:'Repasse expirado, já processado ou saldo alterado.'},409);
   const id=input.id;
-  try{
-   const result=await provider(env,'/pix/send',{method:'POST',body:JSON.stringify({amount:p.cents+80,externalId:id,description:'Repasse de parceiro',pix:{type:p.pix_type,key:pix.key}})});
-   await recordResult(env.APP,id,result);
-  }catch{
-   await env.APP.prepare("UPDATE partner_payout SET status='unknown',updated_at=? WHERE id=? AND status='submitted'").bind(now,id).run();
-  }
+  await sendClaimedPayout(env,id,p);
   return reply({id,review:true});
  }
  if(input.action==='reconcile'){

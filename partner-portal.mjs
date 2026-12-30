@@ -1,6 +1,6 @@
 import {createAuth,verifiedSession} from './auth.mjs';
 import {sealBillingCustomer} from './billing-card-vault.mjs';
-import {validPix,pixFingerprint,reservePayout,recentFinanceSession,partnerPayoutReady,localDay} from './partner-finance.mjs';
+import {validPix,pixFingerprint,recentFinanceSession,partnerPayoutReady} from './partner-finance.mjs';
 import {readBoundedText} from './request-body.mjs';
 const reply=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store','Vary':'Cookie'}});
 const codeOK=x=>typeof x==='string'&&/^[a-f0-9]{32}$/.test(x);
@@ -46,7 +46,7 @@ export async function partnerPortal(request,env,url){
  if(!current?.user?.id||!current.user.emailVerified)return reply({error:'Entre com uma conta de e-mail verificado.'},401);
  const uid=current.user.id,email=current.user.email.toLowerCase();
  if(request.method==='GET'){
-  const p=await env.APP.prepare("SELECT id,name,rate_bps,referral_code,beneficiary_verified_at,terms_version FROM partner WHERE user_id=?").bind(uid).first();
+  const p=await env.APP.prepare("SELECT id,name,rate_bps,referral_code,beneficiary_verified_at,terms_version,automatic_payout_consent_at,automatic_payout_blocked_at FROM partner WHERE user_id=?").bind(uid).first();
   const application=await env.APP.prepare("SELECT status,review_reason FROM partner_application WHERE user_id=?").bind(uid).first();
   const existing=await env.APP.prepare("SELECT id FROM partner WHERE lower(email)=? AND user_id IS NULL LIMIT 2").bind(email).all();
   if(!p)return reply({application,existing:existing.results.length===1});
@@ -58,9 +58,9 @@ export async function partnerPortal(request,env,url){
   ]);
   const balance=await env.APP.prepare("SELECT COALESCE(SUM(cents),0) total,COALESCE(SUM(CASE WHEN available_at<=? THEN cents ELSE 0 END),0) mature FROM partner_entry WHERE partner_id=?").bind(new Date().toISOString(),p.id).first();
   const committed=await env.APP.prepare("SELECT COALESCE(SUM(cents),0) n FROM partner_payout WHERE partner_id=? AND status!='failed'").bind(p.id).first();
-  return reply({partner:{name:p.name,rateBps:p.rate_bps,code:p.referral_code,verified:Boolean(p.beneficiary_verified_at),termsAccepted:p.terms_version==='partners-v1'},
+  return reply({partner:{name:p.name,rateBps:p.rate_bps,code:p.referral_code,verified:Boolean(p.beneficiary_verified_at),termsAccepted:p.terms_version==='partners-v1',automatic:Boolean(p.automatic_payout_consent_at),automaticBlocked:Boolean(p.automatic_payout_blocked_at)},
    balance:{total:balance.total,available:Math.max(0,balance.mature-committed.n),pending:balance.total-balance.mature},entries:entries.results,payouts:payouts.results,visits:visits.n,referrals:counts.n,converted:counts.converted,
-   payoutEnabled:partnerPayoutReady(env)});
+   payoutEnabled:partnerPayoutReady(env),automaticCap:Number(env.PARTNER_AUTO_PAYOUT_MAX_CENTS||100000)});
  }
  if(request.method!=='POST'||!sameOrigin(request,url)||!request.headers.get('Content-Type')?.startsWith('application/json'))return reply({error:'Origem ou método inválido.'},403);
  let input;try{input=JSON.parse(await readBoundedText(request,4096));}catch{return reply({error:'Dados inválidos.'},400);}
@@ -96,14 +96,19 @@ export async function partnerPortal(request,env,url){
     .bind(now,uid).run();
    return reply({ok:r.meta?.changes===1},r.meta?.changes===1?200:409);
   }
-  if(input.action==='request_payout'){
-   if(!recentFinanceSession(current)||input.confirmation!=='SOLICITAR'||!partnerPayoutReady(env))
-    return reply({error:'Repasse indisponível ou sessão expirada. Entre novamente.'},409);
-   const p=await env.APP.prepare("SELECT id FROM partner WHERE user_id=? AND beneficiary_verified_at IS NOT NULL AND terms_version='partners-v1'").bind(uid).first();
-   if(!p)return reply({error:'Titularidade ainda não verificada.'},409);
-   const id=await reservePayout(env.APP,p.id,input.cents,localDay(),uid);
-   if(!id)return reply({error:'Saldo, retenção, disputa ou limite diário impede a solicitação.'},409);
-   return reply({id});
+  if(input.action==='automatic_payout'){
+   if(!recentFinanceSession(current)||typeof input.enabled!=='boolean'||input.confirmation!=='CONFIRMAR')
+    return reply({error:'Entre novamente e confirme a alteração.'},409);
+   if(input.enabled&&!partnerPayoutReady(env))return reply({error:'Repasses automáticos indisponíveis.'},409);
+   const p=await env.APP.prepare("SELECT id,automatic_payout_blocked_at FROM partner WHERE user_id=? AND beneficiary_verified_at IS NOT NULL AND terms_version='partners-v1'").bind(uid).first();
+   if(!p)return reply({error:'Conclua a verificação e aceite as regras.'},409);
+   if(input.enabled&&p.automatic_payout_blocked_at)return reply({error:'Repasse em revisão administrativa. Contate o suporte.'},409);
+   const [changed]=await env.APP.batch([
+    env.APP.prepare('UPDATE partner SET automatic_payout_consent_at=? WHERE id=?').bind(input.enabled?now:null,p.id),
+    env.APP.prepare('INSERT INTO partner_automation_audit(partner_id,event,created_at) VALUES(?,?,?)').bind(p.id,input.enabled?'enabled':'disabled',now),
+    ...(!input.enabled?[env.APP.prepare("UPDATE partner_payout SET status='failed',updated_at=? WHERE partner_id=? AND status='reserved' AND id IN (SELECT payout_id FROM partner_payout_approval WHERE requested_by='system:automatic')").bind(now,p.id)]:[])
+   ]);
+   return reply({ok:changed.meta?.changes===1});
   }
   return reply({error:'Ação inválida.'},400);
  }catch{return reply({error:'Não foi possível concluir. Atualize a página antes de tentar novamente.'},409);}

@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
-import {reservePayout,financialSummary,validPix,localDay,claimApprovedPayout,financeApprover,recentFinanceSession} from './partner-finance.mjs';
+import {reservePayout,financialSummary,validPix,localDay,claimApprovedPayout,financeApprover,recentFinanceSession,runAutomaticPartnerPayout,partnerPayoutReady} from './partner-finance.mjs';
+import {sealBillingCustomer} from './billing-card-vault.mjs';
 function fixture(){
  const sqlite=new DatabaseSync(':memory:');
  sqlite.exec(`CREATE TABLE organization(id TEXT PRIMARY KEY); CREATE TABLE user(id TEXT PRIMARY KEY,email TEXT,emailVerified INTEGER);
@@ -10,7 +11,7 @@ function fixture(){
  CREATE TABLE billing_transition(organization_id TEXT,dev_mode INTEGER,kind TEXT,operation_id TEXT,status TEXT,amount_delta_brl_cents INTEGER,recorded_at TEXT);
  CREATE TABLE transparent_payment_incident(operation_id TEXT,status TEXT,dev_mode INTEGER);
  CREATE TABLE abacate_subscription(dev_mode INTEGER,status TEXT,cycle TEXT,amount INTEGER,created_at TEXT,canceled_at TEXT);`);
- for(const f of ['0043_partner_finance.sql','0044_partner_email.sql','0045_finance_controls.sql','0046_partner_portal.sql'])sqlite.exec(readFileSync('migrations-app/'+f,'utf8'));
+ for(const f of ['0043_partner_finance.sql','0044_partner_email.sql','0045_finance_controls.sql','0046_partner_portal.sql','0047_automatic_partner_payouts.sql'])sqlite.exec(readFileSync('migrations-app/'+f,'utf8'));
  const db={prepare(sql){const stmt=sqlite.prepare(sql);return {
   bind(...args){return {run:()=>({meta:{changes:Number(stmt.run(...args).changes)}}),first:()=>stmt.get(...args),all:()=>({results:stmt.all(...args)})}},
   run:()=>({meta:{changes:Number(stmt.run().changes)}}),first:()=>stmt.get(),all:()=>({results:stmt.all()})
@@ -66,4 +67,39 @@ test('Pix format and timezone',()=>{
  assert.equal(validPix('EMAIL','partner@example.com'),true);
  assert.equal(validPix('CPF','abc'),false);
  assert.equal(localDay(new Date('2026-01-01T01:00:00Z')),'2025-12-31');
+});
+test('automatic transfers require consent and send once with an idempotency key',async t=>{
+ const {sqlite,db}=fixture(),key=btoa('x'.repeat(32));
+ const env={APP:db,PARTNER_PAYOUT_ENABLED:'true',ABACATEPAY_API_KEY:'abc_prod_test',BILLING_VAULT_KEY:key};
+ let calls=0;
+ t.mock.method(globalThis,'fetch',async(_url,options)=>{
+  calls++;const body=JSON.parse(options.body);
+  return Response.json({success:true,data:{id:'tran_test123',externalId:body.externalId,devMode:false,amount:body.amount,platformFee:80,status:'COMPLETE'}});
+ });
+ try{
+  sqlite.exec("INSERT INTO billing_transition VALUES('org',0,'charge','op','approved',50000,'2020-01-02')");
+  sqlite.prepare('UPDATE partner SET pix_cipher=?,user_id=? WHERE id=?').run(await sealBillingCustomer(key,'p','production',{key:'p@example.test'}),null,'p');
+  assert.equal(partnerPayoutReady(env),true);
+  await runAutomaticPartnerPayout(env);assert.equal(calls,0);
+  sqlite.exec("INSERT INTO user VALUES('u','p@example.test',1); UPDATE partner SET user_id='u',automatic_payout_consent_at='2026-01-01' WHERE id='p'");
+  await runAutomaticPartnerPayout(env);await runAutomaticPartnerPayout(env);
+  assert.equal(calls,1);
+  assert.equal(sqlite.prepare('SELECT status FROM partner_payout').get().status,'complete');
+  assert.equal(sqlite.prepare('SELECT approved_by FROM partner_payout_approval').get().approved_by,'system:policy');
+ }finally{sqlite.close();}
+});
+test('failed automatic transfers block further payouts until review',async t=>{
+ const {sqlite,db}=fixture(),key=btoa('x'.repeat(32));
+ const env={APP:db,PARTNER_PAYOUT_ENABLED:'true',ABACATEPAY_API_KEY:'abc_prod_test',BILLING_VAULT_KEY:key};
+ t.mock.method(globalThis,'fetch',async(_url,options)=>{
+  const body=JSON.parse(options.body);
+  return Response.json({success:true,data:{id:'tran_failed123',externalId:body.externalId,devMode:false,amount:body.amount,platformFee:80,status:'FAILED'}});
+ });
+ try{
+  sqlite.exec("INSERT INTO user VALUES('u','p@example.test',1); INSERT INTO billing_transition VALUES('org',0,'charge','op','approved',50000,'2020-01-02')");
+  sqlite.prepare("UPDATE partner SET pix_cipher=?,user_id='u',automatic_payout_consent_at='2026-01-01' WHERE id='p'").run(await sealBillingCustomer(key,'p','production',{key:'p@example.test'}));
+  await runAutomaticPartnerPayout(env);
+  const p=sqlite.prepare('SELECT automatic_payout_blocked_at,automatic_payout_consent_at FROM partner').get();
+  assert.ok(p.automatic_payout_blocked_at);assert.equal(p.automatic_payout_consent_at,null);
+ }finally{sqlite.close();}
 });
