@@ -53,13 +53,26 @@ import VolupBrand from "../components/VolupBrand.astro";
         </section>
         <section class="admin-readiness" aria-labelledby="finance-title">
           <h2 id="finance-title">Financeiro e parceiros</h2>
+          <p><a href="/admin/financeiro/">Controles e aprovações financeiras</a></p>
+          <p class="admin-help">Entre novamente antes de alterar dados financeiros. Repasses exigem um segundo aprovador autorizado e titularidade verificada.</p>
           <p class="admin-help">Valores de produção do registro de cobranças transparentes. O líquido parcial desconta estornos, comissões e taxas de repasse confirmadas. Custos de processamento e impostos ficam fora do cálculo.</p>
           <p id="finance-status" role="status"></p>
           <div id="finance-metrics"></div>
           <h3>Histórico mensal</h3>
-          <label>Indicador<select id="finance-indicator"><option value="revenue">Receita</option><option value="net">Líquido parcial</option><option value="commission">Comissões</option><option value="arr">ARR estimado</option><option value="growth">Crescimento</option><option value="churn">Churn estimado</option><option value="refunds">Estornos</option></select></label>
+          <label>Indicador<select id="finance-indicator"><option value="revenue">Receita</option><option value="net">Líquido parcial</option><option value="reconciledNet">Líquido com custos conciliados</option><option value="commission">Comissões</option><option value="arr">ARR estimado</option><option value="growth">Crescimento</option><option value="churn">Churn estimado</option><option value="refunds">Estornos</option></select></label>
           <p class="admin-help">ARR e churn históricos são estimativas a partir das datas e valores atuais das assinaturas. Projeções usam o MRR atual sem crescimento.</p>
           <div id="finance-chart" aria-label="Histórico financeiro mensal"></div>
+          <form id="finance-scenario" class="admin-auth"><h3>Projeção de 12 meses</h3>
+            <label>Novas receitas mensais (% do MRR)<input name="growth" type="number" min="0" max="100" step="0.1" value="0" required></label>
+            <label>Churn mensal (%)<input name="churn" type="number" min="0" max="100" step="0.1" value="0" required></label>
+            <button>Calcular cenário</button><p id="scenario-result" role="status"></p>
+          </form>
+          <form id="finance-cost" class="admin-auth"><h3>Conciliar custos mensais</h3>
+            <label>Mês<input name="month" type="month" required></label>
+            <label>Categoria<select name="category"><option value="ai">IA</option><option value="payment">Taxas de cobrança</option><option value="tax">Impostos</option><option value="other">Outros custos</option></select></label>
+            <label>Valor em reais<input name="amount" type="number" min="0" step="0.01" required></label>
+            <label>Referência do comprovante<input name="evidence" required maxlength="120"></label><button>Registrar custo</button>
+          </form>
           <h3>Parceiros e comissões</h3><ul id="partner-list"></ul>
           <h3>Repasses</h3><ul id="payout-list"></ul>
           <form id="partner-create" class="admin-auth">

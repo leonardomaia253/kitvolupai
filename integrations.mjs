@@ -236,7 +236,7 @@ async function calendarAction(request, env, url, provider, action) {
   if (!originOK(request, url) || request.headers.get("Content-Type") !== "application/json") return fail("Origem ou formato inválido.", 403);
   let body; try { body = JSON.parse(await readBoundedText(request, 12000)); } catch { return fail("Solicitação inválida."); }
   const orgId = String(body.organizationId || current.session?.activeOrganizationId || "");
-  if (!await membership(env, orgId, current.user.id)) return fail("Você não tem acesso a esta organização.", 403);
+  if (!await membership(env, orgId, current.user.id, action==="events")) return fail("Seu perfil não permite esta operação na organização.", 403);
   const start = Date.parse(body.start || ""), end = Date.parse(body.end || ""), zone = String(body.timeZone || "UTC");
   if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start || end - start > 86400000) return fail("Informe um período válido, de até 24 horas.");
   try { new Intl.DateTimeFormat("pt-BR", { timeZone: zone }); } catch { return fail("Informe um fuso horário válido."); }
@@ -426,7 +426,7 @@ export async function integrationApi(request, env, url) {
     if (!current?.user?.id) return fail("Entre na sua conta.", 401);
     let body; try { body = JSON.parse(await readBoundedText(request, 4096)); } catch { return fail("Solicitação inválida."); }
     const orgId = String(body?.organizationId || "");
-    if (!orgId || !await membership(env, orgId, current.user.id)) return fail("Você não tem acesso a esta organização.", 403);
+    if (!orgId || !await membership(env, orgId, current.user.id, true)) return fail("Somente administradores podem registrar notas no CRM.", 403);
     try {
       const connection = await currentConnection(env, orgId, provider);
       if (!connection?.metadata?.qualificationWrite) return fail("Reconecte o CRM com permissão para registrar notas.", 409);

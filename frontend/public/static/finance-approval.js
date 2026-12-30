@@ -1,0 +1,26 @@
+const $=id=>document.getElementById(id),status=$('finance-role');
+async function load(){
+ const r=await fetch('/api/admin/partner-finance',{cache:'no-store'});
+ if(!r.ok){status.textContent='Entre com a conta financeira autorizada.';return;}
+ const d=await r.json(),approver=d.financeRole==='approver';
+ status.textContent=approver?'Aprovador financeiro autorizado.':'Solicitante financeiro autorizado.';
+ $('verify-beneficiary').hidden=!approver;$('approve-payout').hidden=!approver;
+ $('email-review').hidden=approver;
+ $('email-review-list').replaceChildren(...(d.emailReviews?.length?d.emailReviews.map(x=>{
+  const li=document.createElement('li');li.textContent=x.event_id+' · '+x.delivery_state;return li;
+ }):[Object.assign(document.createElement('li'),{textContent:'Nenhuma entrega em revisão.'})]));
+ $('approval-list').replaceChildren(...(d.approvals?.length?d.approvals.map(a=>{
+  const li=document.createElement('li');li.textContent=a.id+' · parceiro '+a.partner_id+' · R$ '+(a.cents/100).toFixed(2)+' · '+a.day;return li;
+ }):[Object.assign(document.createElement('li'),{textContent:'Nenhum repasse pendente.'})]));
+}
+for(const [id,action] of [['verify-beneficiary','verify_beneficiary'],['approve-payout','approve_payout'],['reconcile-payout','reconcile'],['resolve-email','resolve_email']]){
+ $(id).addEventListener('submit',async e=>{
+  e.preventDefault();const form=e.currentTarget,button=form.querySelector('button');button.disabled=true;
+  try{
+   const r=await fetch('/api/admin/partner-finance',{method:'POST',headers:{'Content-Type':'application/json','X-Platform-Admin-Token':$('finance-token').value},body:JSON.stringify({action,...Object.fromEntries(new FormData(form))})});
+   const d=await r.json();if(!r.ok)throw Error(d.error);
+   form.reset();$('finance-token').value='';await load();status.textContent='Operação registrada. Consulte o estado do repasse.';
+  }catch(error){status.textContent=error.message||'Falha na operação.';}finally{button.disabled=false;}
+ });
+}
+load().catch(()=>{status.textContent='Financeiro indisponível.';});

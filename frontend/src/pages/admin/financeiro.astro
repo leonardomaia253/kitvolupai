@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
+<title>Controles financeiros · Kit Volup AI</title><link rel="stylesheet" href="/static/style.css?v=3"><link rel="stylesheet" href="/static/admin.css?v=2"></head>
+<body><main class="admin-shell"><header class="admin-top"><a href="/ferramentas/">Kit Volup AI</a><a href="/conta/">Minha conta</a></header>
+<section class="admin-card"><h1>Controles financeiros</h1><p>Entre com a conta financeira autorizada. Alterações exigem uma sessão criada nos últimos 15 minutos.</p>
+<p id="finance-role" role="status"></p>
+<label class="admin-auth">Chave operacional da sua função<input id="finance-token" type="password" autocomplete="off"></label>
+<form id="verify-beneficiary" class="admin-auth"><h2>Verificar beneficiário</h2>
+<p>Confira externamente a titularidade da chave Pix e registre a referência da comprovação.</p>
+<label>ID do parceiro<input name="partnerId" required maxlength="128"></label>
+<label>Referência da comprovação<input name="evidence" required pattern="[A-Za-z0-9._/-]{5,120}"></label>
+<label>Digite VERIFICAR seguido do ID<input name="confirmation" required></label><button>Registrar verificação</button></form>
+<section><h2>Repasses aguardando aprovação</h2><ul id="approval-list"></ul></section>
+<section id="email-review"><h2>Entrega de e-mails em revisão</h2><ul id="email-review-list"></ul>
+<form id="resolve-email" class="admin-auth"><p>Confira a entrega no provedor antes de solicitar novo envio.</p>
+<label>Referência do evento<input name="eventId" required maxlength="200"></label>
+<label>Resultado<select name="decision"><option value="delivered">Entrega confirmada</option><option value="retry">Reenviar após revisão</option></select></label>
+<label>Digite REVISAR seguido da referência<input name="confirmation" required></label><button>Registrar revisão</button></form></section>
+<form id="approve-payout" class="admin-auth"><h2>Aprovar repasse</h2>
+<label>ID do repasse<input name="id" required maxlength="128"></label>
+<label>Digite APROVAR seguido do ID<input name="confirmation" required></label><button>Aprovar e enviar Pix</button></form>
+<form id="reconcile-payout" class="admin-auth"><h2>Conciliar repasse</h2><label>ID<input name="id" required maxlength="128"></label><button>Consultar</button></form>
+</section></main><script is:inline type="module" src="/static/finance-approval.js"></script></body></html>
