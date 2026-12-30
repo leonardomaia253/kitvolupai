@@ -51,6 +51,46 @@ import VolupBrand from "../components/VolupBrand.astro";
           <p class="admin-help">Transições registradas. Ajustes de saldo só aparecem quando confirmados pelo provedor.</p>
           <ul id="ledger-list"></ul>
         </section>
+        <section class="admin-readiness" aria-labelledby="finance-title">
+          <h2 id="finance-title">Financeiro e parceiros</h2>
+          <p class="admin-help">Valores de produção do registro de cobranças transparentes. O líquido parcial desconta estornos, comissões e taxas de repasse confirmadas. Custos de processamento e impostos ficam fora do cálculo.</p>
+          <p id="finance-status" role="status"></p>
+          <div id="finance-metrics"></div>
+          <h3>Histórico mensal</h3>
+          <label>Indicador<select id="finance-indicator"><option value="revenue">Receita</option><option value="net">Líquido parcial</option><option value="commission">Comissões</option><option value="arr">ARR estimado</option><option value="growth">Crescimento</option><option value="churn">Churn estimado</option><option value="refunds">Estornos</option></select></label>
+          <p class="admin-help">ARR e churn históricos são estimativas a partir das datas e valores atuais das assinaturas. Projeções usam o MRR atual sem crescimento.</p>
+          <div id="finance-chart" aria-label="Histórico financeiro mensal"></div>
+          <h3>Parceiros e comissões</h3><ul id="partner-list"></ul>
+          <h3>Repasses</h3><ul id="payout-list"></ul>
+          <form id="partner-create" class="admin-auth">
+            <h3>Cadastrar parceiro</h3>
+            <label>Nome<input name="name" required maxlength="120"></label>
+            <label>Comissão (%)<input name="rate" type="number" min="0" max="100" step="0.01" required></label>
+            <label>Tipo de chave Pix<select name="pixType"><option>EMAIL</option><option>CPF</option><option>CNPJ</option><option>PHONE</option><option>RANDOM</option></select></label>
+            <label>Chave Pix<input name="pixKey" required maxlength="254" autocomplete="off"></label>
+            <button>Cadastrar</button>
+          </form>
+          <form id="partner-attribute" class="admin-auth">
+            <h3>Vincular organização</h3>
+            <label>ID do parceiro<input name="partnerId" required maxlength="128"></label>
+            <label>ID da organização<input name="organizationId" required maxlength="128"></label>
+            <button>Vincular para futuras cobranças</button>
+          </form>
+          <form id="partner-payout" class="admin-auth">
+            <h3>Solicitar repasse</h3>
+            <p>Máximo de um repasse por dia no sistema, mínimo de R$ 100 e liberação após cinco dias. A plataforma assume a taxa prevista de R$ 0,80.</p>
+            <label>ID do parceiro<input name="partnerId" required maxlength="128"></label>
+            <label>Valor em reais<input name="amount" type="number" min="100" step="0.01" required></label>
+            <label>Digite REPASSE seguido do ID<input name="confirmation" required maxlength="140"></label>
+            <button>Solicitar repasse</button>
+          </form>
+          <form id="partner-reconcile" class="admin-auth">
+            <h3>Conciliar repasse</h3>
+            <label>ID do repasse<input name="id" required maxlength="128"></label>
+            <button>Consultar provedor</button>
+          </form>
+          <p class="admin-help">As alterações usam a chave operacional acima. Nenhum Pix é enviado sem confirmação e habilitação do serviço.</p>
+        </section>
         <div class="admin-choice" role="group" aria-label="Ambiente de cobrança">
           <button id="mode-sandbox" type="button" aria-pressed="false">Sandbox</button>
           <button id="mode-production" type="button" aria-pressed="false">Produção</button>
@@ -75,5 +115,6 @@ import VolupBrand from "../components/VolupBrand.astro";
     </section>
   </main>
   <script is:inline type="module" src="/static/admin.js?v=14"></script>
+  <script is:inline type="module" src="/static/partner-finance.js?v=1"></script>
 </body>
 </html>

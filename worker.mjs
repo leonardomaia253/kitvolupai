@@ -3,6 +3,7 @@ import { findEntitlement } from './entitlements.mjs';
 import { createAuth, verifiedSession } from "./auth.mjs";
 import { abacateWebhook, billingConfigured, cancelSubscription, getBillingMode, reconcileBilling } from "./billing.mjs";
 import { platformBillingMode } from "./platform-admin.mjs";
+import { partnerFinance, reconcilePartnerPayouts } from './partner-finance.mjs';
 import { aiFeature } from "./ai.mjs";
 import { supportApi } from "./support.mjs";
 import { notifySupport } from './support-notifications.mjs';
@@ -729,6 +730,7 @@ const app = {
     if(new Date(scheduledTime).toISOString().slice(11,16)==='02:00' && env.APP)
       ctx.waitUntil(env.APP.prepare("DELETE FROM auth_latency WHERE day<date('now','-29 days')").run());
     const maintenance = new Date(scheduledTime).getUTCMinutes() % 15 === 0;
+    if(maintenance) ctx.waitUntil(reconcilePartnerPayouts(env).catch(()=>console.error('Partner reconciliation unavailable.')));
     ctx.waitUntil(reconcileScheduled(env, { includeRefunds: maintenance }).then(stats => recordBillingSchedulerHealth(env, scheduledTime, stats)));
     if (maintenance) ctx.waitUntil(refreshBillingHealth(env).catch(() => console.error('Billing provider health check failed.')));
     if (maintenance && env.APP) ctx.waitUntil(env.APP.prepare(
@@ -815,6 +817,7 @@ const app = {
       if (url.pathname === "/api/materials" || url.pathname.startsWith("/api/materials/")) return await materialsApi(request, env, url);
       if (url.pathname === "/api/legal/accept") return await acceptCurrentLegal(request, env, url);
       if (url.pathname === "/api/support" || url.pathname === "/api/admin/support") return await supportApi(request, env, url);
+      if (url.pathname === "/api/admin/partner-finance") return await partnerFinance(request, env, url);
       if (url.pathname === "/api/admin/billing-mode") return await platformBillingMode(request, env, url);
       if (url.pathname === "/api/admin/refunds") return await refundPayment(request, env, url);
       if (["/api/webhooks/abacatepay", "/api/webhooks/abacatepay/transparent"].includes(url.pathname)) return await abacateWebhook(request, env, url);
