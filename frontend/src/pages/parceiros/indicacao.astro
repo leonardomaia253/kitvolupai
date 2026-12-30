@@ -1,0 +1,12 @@
+---
+import PartnerLayout from '../../components/PartnerLayout.astro';
+---
+<PartnerLayout title="Confirmar indicação" description="Confirme a indicação da sua nova organização.">
+<div class="partner-heading"><p class="partner-eyebrow">Indicação</p><h1>Vincular sua organização</h1><p class="partner-lead">Confirme a indicação para uma organização elegível criada após o acesso ao link.</p></div>
+<section class="partner-card"><p id="ref-status" role="status">Verificando indicação…</p>
+<a id="ref-login" class="partner-primary" href="/conta/?indicacao=1" hidden>Entrar ou criar conta</a>
+<form id="ref-form" class="partner-form" hidden><label>Organização<select name="organizationId" required></select></label>
+<label class="partner-check"><input type="checkbox" name="consent" required><span>Confirmo o vínculo desta organização à indicação.</span></label><button class="partner-primary">Confirmar indicação</button></form>
+<a class="partner-secondary" href="/ferramentas/">Ir às ferramentas</a></section>
+<script is:inline type="module" src="/static/partner-referral.js?v=2"></script>
+</PartnerLayout>

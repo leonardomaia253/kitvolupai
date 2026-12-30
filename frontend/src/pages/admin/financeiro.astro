@@ -6,6 +6,9 @@
 <section class="admin-card"><h1>Controles financeiros</h1><p>Entre com a conta financeira autorizada. Alterações exigem uma sessão criada nos últimos 15 minutos.</p>
 <p id="finance-role" role="status"></p>
 <label class="admin-auth">Chave operacional da sua função<input id="finance-token" type="password" autocomplete="off"></label>
+<section id="beneficiary-inspect" hidden><h2>Beneficiários pendentes</h2><ul id="beneficiary-list"></ul>
+<form id="inspect-form" class="admin-auth"><label>ID do parceiro<input name="partnerId" required></label><button>Consultar chave Pix para verificação</button></form>
+<p id="beneficiary-detail" role="status"></p></section>
 <form id="verify-beneficiary" class="admin-auth"><h2>Verificar beneficiário</h2>
 <p>Confira externamente a titularidade da chave Pix e registre a referência da comprovação.</p>
 <label>ID do parceiro<input name="partnerId" required maxlength="128"></label>
@@ -21,4 +24,4 @@
 <label>ID do repasse<input name="id" required maxlength="128"></label>
 <label>Digite APROVAR seguido do ID<input name="confirmation" required></label><button>Aprovar e enviar Pix</button></form>
 <form id="reconcile-payout" class="admin-auth"><h2>Conciliar repasse</h2><label>ID<input name="id" required maxlength="128"></label><button>Consultar</button></form>
-</section></main><script is:inline type="module" src="/static/finance-approval.js"></script></body></html>
+</section></main><script is:inline type="module" src="/static/finance-approval.js?v=2"></script></body></html>

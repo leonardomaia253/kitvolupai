@@ -119,6 +119,8 @@ import VolupBrand from "../components/VolupBrand.astro";
       </section>
       <section id="account-home" hidden>
         <h2>Seu espaço de trabalho</h2><p id="account-identity" class="account-muted"></p>
+        <p id="partner-return"><a href="/parceiros/painel/">Área do parceiro</a></p>
+        <p id="referral-return" hidden><a href="/parceiros/indicacao/">Confirmar minha indicação</a></p>
         <p id="platform-admin-link" hidden><a href="/admin/">Administração Volup · cobrança</a></p>
         <label id="organization-select-wrap" hidden>Espaço de trabalho<select id="organization-select" aria-label="Escolher espaço de trabalho"></select></label>
         <section id="integration-settings" class="integration-settings" aria-labelledby="integration-title">
@@ -165,6 +167,9 @@ import VolupBrand from "../components/VolupBrand.astro";
     import { organizationClient } from "better-auth/client/plugins";
     import { passkeyClient } from "@better-auth/passkey/client";
     const auth = createAuthClient({ baseURL: window.location.origin, plugins: [organizationClient(), passkeyClient()] });
+    const returnQuery = new URLSearchParams(location.search).has("indicacao") ? "?indicacao=1" :
+      new URLSearchParams(location.search).has("parceiros") ? "?parceiros=1" : "";
+    const accountCallback = location.origin + "/conta/" + returnQuery;
     const $ = (id) => document.getElementById(id);
     const alertBox = $("account-alert");
     let workspace = null;
@@ -230,6 +235,7 @@ import VolupBrand from "../components/VolupBrand.astro";
       $("account-forms").hidden = true;
       document.querySelector(".account-tabs").hidden = true;
       $("account-home").hidden = false;
+      $("referral-return").hidden = !new URLSearchParams(location.search).has("indicacao");
       $("billing-legal").hidden = Boolean(workspace.legalAccepted) || !workspace.billingEnabled;
       $("billing-legal-checkbox").checked = false;
       $("account-identity").textContent = `Conta de ${workspace.user.name}`;
@@ -381,7 +387,7 @@ import VolupBrand from "../components/VolupBrand.astro";
     $("login-form").addEventListener("submit", async (event) => {
       event.preventDefault(); const values = new FormData(event.currentTarget);
       message("Entrando…");
-      const result = await auth.signIn.email({ email: values.get("email"), password: values.get("password"), callbackURL: `${location.origin}/conta/` });
+      const result = await auth.signIn.email({ email: values.get("email"), password: values.get("password"), callbackURL: accountCallback });
       if (result.error) return message(authError(result.error, "Não foi possível entrar. Confira seus dados e tente novamente."), true);
       try { await loadWorkspace(); message("Você entrou na sua conta."); } catch (error) { message(error.message, true); }
     });
@@ -391,7 +397,7 @@ import VolupBrand from "../components/VolupBrand.astro";
       message("Criando conta…");
       try {
         if (!challengeToken) throw new Error("Conclua a verificação de segurança.");
-        const result = await auth.signUp.email({ name: values.get("name"), email: values.get("email"), password: values.get("password"), callbackURL: `${location.origin}/conta/` }, { headers: { "X-Turnstile-Token": challengeToken } });
+        const result = await auth.signUp.email({ name: values.get("name"), email: values.get("email"), password: values.get("password"), callbackURL: accountCallback }, { headers: { "X-Turnstile-Token": challengeToken } });
         if (result.error) throw new Error(result.error.message || "Não foi possível criar a conta.");
         window.kitMeasure?.('signup_complete');
         $("signup-confirmation-email").textContent = values.get("email");

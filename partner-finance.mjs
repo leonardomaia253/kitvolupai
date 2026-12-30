@@ -10,6 +10,11 @@ export function financeApprover(env,email){
  return String(env.PLATFORM_FINANCE_APPROVER_EMAILS||'').split(',').map(normalized).filter(Boolean)
  .some(x=>x===normalized(email)&&x!==normalized(env.PLATFORM_ADMIN_EMAIL));
 }
+export function partnerPayoutReady(env){
+ return env.PARTNER_PAYOUT_ENABLED==='true'&&Boolean(env.ABACATEPAY_API_KEY?.startsWith('abc_prod_')&&env.BILLING_VAULT_KEY&&
+  env.FINANCE_APPROVER_TOKEN&&env.FINANCE_APPROVER_TOKEN!==env.PLATFORM_ADMIN_TOKEN&&
+  String(env.PLATFORM_FINANCE_APPROVER_EMAILS||'').split(',').some(e=>financeApprover(env,e)));
+}
 export function recentFinanceSession(session,now=Date.now()){
  const created=Date.parse(session?.session?.createdAt||'');
  return Number.isFinite(created)&&created<=now&&now-created<=15*60000;
@@ -33,28 +38,29 @@ export function validPix(type,key){
  type==='EMAIL'?/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(key):
  type==='PHONE'?/^\+55\d{10,11}$/.test(key):type==='RANDOM'?/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(key):false;
 }
-async function pixFingerprint(secret,type,key){
+export async function pixFingerprint(secret,type,key){
  if(!secret)throw Error('vault_unavailable');
  const enc=new TextEncoder(),k=await crypto.subtle.importKey('raw',enc.encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);
  const bytes=await crypto.subtle.sign('HMAC',k,enc.encode(type+':'+(type==='EMAIL'?key.toLowerCase():key)));
  return Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,'0')).join('');
 }
-export async function reservePayout(db,partnerId,cents,day=localDay()){
+export async function reservePayout(db,partnerId,cents,day=localDay(),requestedBy=null){
  if(!validId(partnerId)||!Number.isSafeInteger(cents)||cents<10000||cents>100000000||!/^\d{4}-\d\d-\d\d$/.test(day))return null;
  const id='kit_partner_'+crypto.randomUUID(),now=new Date().toISOString();
- const r=await db.prepare(`INSERT OR IGNORE INTO partner_payout(id,partner_id,day,cents,fee,status,created_at,updated_at)
+ const statement=db.prepare(`INSERT OR IGNORE INTO partner_payout(id,partner_id,day,cents,fee,status,created_at,updated_at)
  SELECT ?,id,?,?,80,'reserved',?,? FROM partner WHERE id=?
  AND COALESCE((SELECT SUM(cents) FROM partner_entry WHERE partner_id=partner.id AND available_at<=?),0)
  -COALESCE((SELECT SUM(cents) FROM partner_payout WHERE partner_id=partner.id AND status!='failed'),0)>=?
  AND NOT EXISTS(SELECT 1 FROM partner_entry e JOIN transparent_payment_incident i ON i.operation_id=e.operation_id
  WHERE e.partner_id=partner.id AND i.status='disputed' AND i.dev_mode=0)`)
- .bind(id,day,cents,now,now,partnerId,now,cents).run();
+ .bind(id,day,cents,now,now,partnerId,now,cents);
+ const r=requestedBy?(await db.batch([statement,db.prepare('INSERT INTO partner_payout_approval(payout_id,requested_by) SELECT id,? FROM partner_payout WHERE id=?').bind(requestedBy,id)]))[0]:await statement.run();
  return r.meta?.changes===1?id:null;
 }
 export async function claimApprovedPayout(db,id,actor,now=new Date().toISOString(),day=localDay()){
  const [claim]=await db.batch([
   db.prepare(`UPDATE partner_payout SET status='submitted',updated_at=? WHERE id=? AND status='reserved' AND day=?
-   AND EXISTS(SELECT 1 FROM partner p WHERE p.id=partner_payout.partner_id AND p.beneficiary_verified_at IS NOT NULL)
+   AND EXISTS(SELECT 1 FROM partner p WHERE p.id=partner_payout.partner_id AND p.beneficiary_verified_at IS NOT NULL AND p.terms_version='partners-v1')
    AND EXISTS(SELECT 1 FROM partner_payout_approval a WHERE a.payout_id=partner_payout.id AND a.approved_at IS NULL AND a.requested_by!=?)
    AND COALESCE((SELECT SUM(cents) FROM partner_entry WHERE partner_id=partner_payout.partner_id AND available_at<=?),0)>=
        COALESCE((SELECT SUM(cents) FROM partner_payout q WHERE q.partner_id=partner_payout.partner_id AND q.status!='failed'),0)
@@ -150,13 +156,12 @@ export async function partnerFinance(request,env,url){
  const primary=normalized(session.user.email)===normalized(env.PLATFORM_ADMIN_EMAIL),approver=financeApprover(env,session.user.email);
  if(!primary&&!approver)return reply({error:'Acesso negado.'},403);
  if(request.method==='GET')return reply({...await financialSummary(env.APP),financeRole:primary?'requester':'approver',
+   beneficiaries:approver?(await env.APP.prepare("SELECT id,name FROM partner WHERE beneficiary_verified_at IS NULL ORDER BY created_at LIMIT 100").all()).results:[],
    emailReviews:primary?(await env.APP.prepare("SELECT event_id,delivery_state,attempted_at FROM partner_email_outbox WHERE delivery_state IN ('unknown','sending') AND cancelled_at IS NULL ORDER BY attempted_at LIMIT 100").all()).results:[],
    approvals:(await env.APP.prepare(`SELECT p.id,p.partner_id,p.cents,p.day,p.status,a.requested_by,a.approved_at
      FROM partner_payout p JOIN partner_payout_approval a ON a.payout_id=p.id
      WHERE p.status='reserved' AND a.approved_at IS NULL ORDER BY p.created_at LIMIT 100`).all()).results,
-   payoutEnabled:env.PARTNER_PAYOUT_ENABLED==='true'&&Boolean(env.ABACATEPAY_API_KEY?.startsWith('abc_prod_')&&env.BILLING_VAULT_KEY&&
-     String(env.PLATFORM_FINANCE_APPROVER_EMAILS||'').split(',').some(e=>financeApprover(env,e))&&
-     env.FINANCE_APPROVER_TOKEN&&env.FINANCE_APPROVER_TOKEN!==env.PLATFORM_ADMIN_TOKEN)});
+   payoutEnabled:partnerPayoutReady(env)});
  if(request.method!=='POST')return reply({error:'Método inválido.'},405);
  // Every financial mutation requires the operational secret in addition to the admin session.
  const supplied=request.headers.get('X-Platform-Admin-Token')||'';
@@ -169,8 +174,16 @@ export async function partnerFinance(request,env,url){
  const now=new Date().toISOString();
  try{
  if(!recentFinanceSession(session))return reply({error:'Entre novamente na conta para autorizar alterações financeiras.'},401);
- if(approver&&!['verify_beneficiary','approve_payout','reconcile'].includes(input.action))return reply({error:'Ação restrita ao solicitante.'},403);
+ if(approver&&!['inspect_beneficiary','verify_beneficiary','approve_payout','reconcile'].includes(input.action))return reply({error:'Ação restrita ao solicitante.'},403);
  if(primary&&['verify_beneficiary','approve_payout'].includes(input.action))return reply({error:'Exige um aprovador financeiro independente.'},403);
+ if(input.action==='inspect_beneficiary'){
+  if(!approver||!validId(input.partnerId))return reply({error:'Acesso inválido.'},403);
+  const p=await env.APP.prepare('SELECT id,name,pix_type,pix_cipher FROM partner WHERE id=?').bind(input.partnerId).first();
+  if(!p)return reply({error:'Parceiro inexistente.'},404);
+  const pix=await openBillingCustomer(env.BILLING_VAULT_KEY,p.id,'production',p.pix_cipher);
+  await env.APP.prepare('INSERT INTO partner_beneficiary_access(partner_id,actor,accessed_at) VALUES(?,?,?)').bind(p.id,session.user.id,now).run();
+  return reply({name:p.name,type:p.pix_type,key:pix.key});
+ }
  if(input.action==='verify_beneficiary'){
   if(!validId(input.partnerId)||typeof input.evidence!=='string'||!/^[A-Za-z0-9._/-]{5,120}$/.test(input.evidence)||input.confirmation!=='VERIFICAR '+input.partnerId)
    return reply({error:'Informe a referência da comprovação externa de titularidade e confirme.'},400);
@@ -214,13 +227,13 @@ export async function partnerFinance(request,env,url){
  }
  if(input.action==='contact'){
   if(!validId(input.partnerId)||!validEmail(input.email))return reply({error:'Contato inválido.'},400);
-  const r=await env.APP.prepare('UPDATE partner SET email=?,beneficiary_verified_by=NULL,beneficiary_verified_at=NULL,beneficiary_evidence=NULL WHERE id=? AND EXISTS(SELECT 1 FROM user WHERE lower(email)=? AND emailVerified=1)').bind(input.email.toLowerCase(),input.partnerId,input.email.toLowerCase()).run();
+  const r=await env.APP.prepare('UPDATE partner SET email=?,beneficiary_verified_by=NULL,beneficiary_verified_at=NULL,beneficiary_evidence=NULL,terms_version=NULL,terms_accepted_at=NULL WHERE id=? AND EXISTS(SELECT 1 FROM user WHERE lower(email)=? AND emailVerified=1)').bind(input.email.toLowerCase(),input.partnerId,input.email.toLowerCase()).run();
   return reply({ok:r.meta?.changes===1},r.meta?.changes===1?200:404);
  }
  if(input.action==='attribute'){
   if(!validId(input.partnerId)||!validId(input.organizationId))return reply({error:'IDs inválidos.'},400);
   const r=await env.APP.prepare(`INSERT OR IGNORE INTO partner_attribution SELECT o.id,p.id,p.rate_bps,? FROM organization o CROSS JOIN partner p WHERE o.id=? AND p.id=?
-    AND p.beneficiary_verified_at IS NOT NULL AND p.email IS NOT NULL
+    AND p.beneficiary_verified_at IS NOT NULL AND p.terms_version='partners-v1' AND p.email IS NOT NULL
     AND NOT EXISTS(SELECT 1 FROM member m JOIN user u ON u.id=m.userId WHERE m.organizationId=o.id AND lower(u.email)=lower(p.email))`)
   .bind(now,input.organizationId,input.partnerId).run();
   return reply({ok:r.meta?.changes===1},r.meta?.changes===1?200:409);
@@ -230,11 +243,10 @@ export async function partnerFinance(request,env,url){
     !env.FINANCE_APPROVER_TOKEN||env.FINANCE_APPROVER_TOKEN===env.PLATFORM_ADMIN_TOKEN||
     !String(env.PLATFORM_FINANCE_APPROVER_EMAILS||'').split(',').some(e=>financeApprover(env,e)))return reply({error:'Repasses externos desabilitados até configurar aprovação independente.'},409);
   if(!validId(input.partnerId)||input.confirmation!=='REPASSE '+input.partnerId)return reply({error:'Confirmação inválida.'},400);
-  const p=await env.APP.prepare('SELECT id FROM partner WHERE id=? AND beneficiary_verified_at IS NOT NULL').bind(input.partnerId).first();
+  const p=await env.APP.prepare("SELECT id FROM partner WHERE id=? AND beneficiary_verified_at IS NOT NULL AND terms_version='partners-v1'").bind(input.partnerId).first();
   if(!p)return reply({error:'Beneficiário ainda não verificado.'},409);
-  const id=await reservePayout(env.APP,p.id,input.cents);
+  const id=await reservePayout(env.APP,p.id,input.cents,localDay(),session.user.id);
   if(!id)return reply({error:'Saldo, prazo, disputa ou limite diário impede o repasse.'},409);
-  await env.APP.prepare('INSERT INTO partner_payout_approval(payout_id,requested_by) VALUES(?,?)').bind(id,session.user.id).run();
   return reply({id,approvalRequired:true});
  }
  if(input.action==='approve_payout'){

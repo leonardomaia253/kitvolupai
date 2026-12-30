@@ -1,0 +1,35 @@
+---
+import PartnerLayout from '../../components/PartnerLayout.astro';
+---
+<PartnerLayout title="Área do parceiro" description="Candidatura, indicações e comissões do programa de parceiros.">
+<div class="partner-heading"><p class="partner-eyebrow">Programa de parceiros</p><h1>Área do parceiro</h1><p class="partner-lead">Acompanhe sua candidatura, suas indicações e seus repasses.</p></div>
+<p id="partner-status" class="partner-notice" role="status" aria-live="polite">Verificando sua conta…</p>
+<section id="partner-login" class="partner-card" hidden><h2>Entre para continuar</h2><p>Use uma conta com e-mail verificado para se candidatar ou consultar seus resultados.</p><a class="partner-primary" href="/conta/?parceiros=1">Entrar ou criar conta</a></section>
+<section id="partner-existing" class="partner-card" hidden><h2>Vincular cadastro existente</h2><p>Encontramos um cadastro de parceiro com o e-mail desta conta.</p><button class="partner-primary" id="claim-existing">Vincular meu cadastro</button></section>
+<section id="partner-application" class="partner-card" hidden><h2>Candidatura ao programa</h2>
+ <p>Informe seus dados para análise. A chave Pix será armazenada de forma criptografada e terá a titularidade verificada antes de repasses.</p>
+ <form id="apply-form" class="partner-form"><label>Nome ou razão social<input name="name" required minlength="3" maxlength="120" autocomplete="name"></label>
+ <label>Como pretende divulgar?<textarea name="channel" required minlength="3" maxlength="300" rows="3" placeholder="Ex.: comunidade de vendas ou consultoria"></textarea></label>
+ <label>Tipo de chave Pix<select name="pixType"><option>EMAIL</option><option>CPF</option><option>CNPJ</option><option>PHONE</option><option>RANDOM</option></select></label>
+ <label>Chave Pix<input name="pixKey" required maxlength="254" autocomplete="off"></label>
+ <label class="partner-check"><input name="consent" type="checkbox" required><span>Li as regras do <a href="/parceiros/#como-funciona">programa</a> e a <a href="/privacidade/">política de privacidade</a>. Autorizo a análise dos dados informados.</span></label>
+ <button class="partner-primary">Enviar candidatura</button></form></section>
+<section id="partner-review" class="partner-card" hidden><h2>Estado da candidatura</h2><p id="application-state"></p><div class="partner-actions"><button id="reapply" class="partner-primary" hidden>Revisar e reenviar</button><a class="partner-secondary" href="/suporte/?origem=parceiros">Falar com o suporte</a></div></section>
+<div id="partner-dashboard" hidden>
+ <section id="partner-terms" class="partner-card" hidden><h2>Revise as regras</h2>
+ <p id="terms-rate"></p><p><a href="/parceiros/regras/" target="_blank" rel="noopener">Ler regras do programa</a></p>
+ <form id="terms-form" class="partner-form"><label class="partner-check"><input type="checkbox" name="consent" required><span>Li e aceito as regras e a taxa de comissão apresentada.</span></label><button class="partner-primary">Aceitar regras</button></form></section>
+ <section class="partner-section"><div class="partner-section-head"><div><p class="partner-eyebrow">Resumo financeiro</p><h2 id="partner-name">Seu painel</h2></div><span id="partner-verification" class="partner-badge"></span></div>
+ <div class="partner-grid" id="balance-cards"></div><p class="partner-muted">Comissões em retenção são liberadas após cinco dias, sujeitas a estornos e disputas.</p></section>
+ <section class="partner-card"><h2>Seu link de indicação</h2><p>Compartilhe este endereço. A organização indicada confirma o vínculo depois de criar seu espaço.</p>
+ <div class="partner-copy"><input id="referral-link" readonly aria-label="Link pessoal de indicação"><button class="partner-primary" id="copy-link">Copiar link</button></div>
+ <div class="partner-grid" id="referral-metrics"></div><p class="partner-muted">Visitas incluem acessos repetidos. Conversões representam organizações com comissão registrada.</p></section>
+ <section class="partner-card"><h2>Solicitar repasse</h2><p id="payout-help">Mínimo de R$ 100. Um repasse por dia, sujeito à aprovação financeira.</p>
+ <form id="payout-form" class="partner-form"><label>Valor em reais<input name="amount" type="number" min="100" step="0.01" required></label>
+ <label class="partner-check"><input name="confirm" type="checkbox" required><span>Confirmo a solicitação para a chave Pix cadastrada.</span></label><button class="partner-primary">Solicitar repasse</button></form></section>
+ <section class="partner-card"><div class="partner-section-head"><h2>Extrato de comissões</h2><button class="partner-secondary" id="export-statement">Baixar CSV</button></div><p class="partner-muted">Últimos 100 lançamentos.</p><div id="entry-list" class="partner-list"></div></section>
+ <section class="partner-card"><h2>Histórico de repasses</h2><div id="payout-list" class="partner-list"></div></section>
+ <section class="partner-card"><h2>Precisa de ajuda?</h2><p>Para revisar uma comissão, cadastro ou repasse, informe a referência ao suporte.</p><a class="partner-secondary" href="/suporte/?origem=parceiros">Abrir suporte para parceiros</a></section>
+</div>
+<script is:inline type="module" src="/static/partner-portal.js?v=2"></script>
+</PartnerLayout>

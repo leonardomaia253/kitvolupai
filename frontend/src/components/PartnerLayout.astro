@@ -1,0 +1,11 @@
+---
+const {title,description}=Astro.props;
+---
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content={description}><title>{title} · Kit Volup AI</title>
+<link rel="stylesheet" href="/static/partners.css?v=1"></head>
+<body class="partners-page"><header class="partner-nav"><a class="partner-brand" href="/parceiros/"><span class="partner-mark">V</span><span>Volup AI <small>Parceiros</small></span></a>
+<nav aria-label="Navegação do programa"><a href="/parceiros/#como-funciona">Como funciona</a><a href="/parceiros/painel/">Área do parceiro</a></nav></header>
+<main class="partner-main"><slot /></main>
+<footer class="partner-footer"><span>Kit Volup AI · Programa de parceiros</span><nav><a href="/suporte/">Suporte</a><a href="/privacidade/">Privacidade</a><a href="/termos/">Termos</a></nav></footer></body></html>

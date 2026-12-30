@@ -2,6 +2,12 @@ const form = document.querySelector('#support-form');
 const list = document.querySelector('#support-list');
 const status = document.querySelector('#support-status');
 const admin = new URLSearchParams(location.search).get('modo') === 'admin';
+if(!admin&&new URLSearchParams(location.search).get('origem')==='parceiros'){
+ const form=document.getElementById('support-form');
+ if(form){form.elements.category.value='billing';form.elements.subject.value='Programa de parceiros · ';}
+ const intro=document.getElementById('support-intro');
+ if(intro)intro.textContent='Solicite ajuda com sua candidatura, comissão ou repasse. Inclua a referência da operação.';
+}
 const endpoint = admin ? '/api/admin/support' : '/api/support';
 const labels = { open:'Aberto', in_progress:'Em atendimento', resolved:'Resolvido', account:'Conta', billing:'Cobrança', technical:'Problema técnico', other:'Outro' };
 if (admin) {

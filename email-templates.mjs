@@ -11,6 +11,9 @@ const money=n=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).
 export function partnerTemplate(row){
  const amount=money(row.cents||0),date=row.available_at?new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short'}).format(new Date(row.available_at)):'';
  const templates={
+ application_received:['Candidatura recebida','Recebemos sua candidatura ao programa de parceiros. A análise pode ser acompanhada na sua área de parceiro.'],
+ application_rejected:['Candidatura analisada','Sua candidatura foi recusada. Consulte o motivo na área de parceiro e procure o suporte se precisar.'],
+ beneficiary_verified:['Titularidade verificada','A titularidade da chave Pix foi verificada. Acesse a área de parceiro para revisar e aceitar as regras do programa.'],
  welcome:['Cadastro de parceiro','Seu cadastro no programa de parceiros foi criado.'],
  attribution:['Organização vinculada','Uma organização foi vinculada ao seu cadastro de parceiro. As cobranças elegíveis futuras poderão gerar comissão.'],
  earn:['Comissão registrada',`Uma comissão de ${amount} foi registrada. A liberação prevista é ${date}, sujeita à conciliação e a disputas.`],
@@ -21,5 +24,5 @@ export function partnerTemplate(row){
  payout_unknown:['Repasse em conciliação',`O resultado do repasse de ${amount} está em verificação. Evite solicitar outra transferência até a confirmação.`]
  };
  const t=templates[row.kind];if(!t)return null;
- return {subject:'Kit Volup AI · '+t[0],text:t[1]+'\n\nEm caso de dúvida, acesse o suporte:\nhttps://kit.volupai.com/suporte/'};
+ return {subject:'Kit Volup AI · '+t[0],text:t[1]+'\n\nAcesse sua área de parceiro:\nhttps://kit.volupai.com/parceiros/painel/\n\nSuporte:\nhttps://kit.volupai.com/suporte/'};
 }

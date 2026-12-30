@@ -54,6 +54,16 @@ import VolupBrand from "../components/VolupBrand.astro";
         <section class="admin-readiness" aria-labelledby="finance-title">
           <h2 id="finance-title">Financeiro e parceiros</h2>
           <p><a href="/admin/financeiro/">Controles e aprovações financeiras</a></p>
+          <h3>Candidaturas de parceiros</h3><p id="application-admin-status" role="status"></p>
+          <label>Candidatura<select id="application-select"><option value="">Selecione</option></select></label>
+          <p id="application-detail"></p>
+          <form id="application-review" class="admin-auth">
+            <label>Comissão (%)<input name="rate" type="number" min="0" max="100" step="0.01"></label>
+            <label>Motivo de recusa<input name="reason" maxlength="300"></label>
+            <label>Confirme digitando APROVAR ou RECUSAR seguido do ID<input name="confirmation" maxlength="140" required></label>
+            <button name="decision" value="approve">Aprovar candidatura</button>
+            <button name="decision" value="reject">Recusar candidatura</button>
+          </form>
           <p class="admin-help">Entre novamente antes de alterar dados financeiros. Repasses exigem um segundo aprovador autorizado e titularidade verificada.</p>
           <p class="admin-help">Valores de produção do registro de cobranças transparentes. O líquido parcial desconta estornos, comissões e taxas de repasse confirmadas. Custos de processamento e impostos ficam fora do cálculo.</p>
           <p id="finance-status" role="status"></p>
@@ -136,5 +146,6 @@ import VolupBrand from "../components/VolupBrand.astro";
   </main>
   <script is:inline type="module" src="/static/admin.js?v=14"></script>
   <script is:inline type="module" src="/static/partner-finance.js?v=1"></script>
+  <script is:inline type="module" src="/static/partner-applications.js?v=1"></script>
 </body>
 </html>

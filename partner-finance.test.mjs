@@ -5,12 +5,12 @@ import {readFileSync} from 'node:fs';
 import {reservePayout,financialSummary,validPix,localDay,claimApprovedPayout,financeApprover,recentFinanceSession} from './partner-finance.mjs';
 function fixture(){
  const sqlite=new DatabaseSync(':memory:');
- sqlite.exec(`CREATE TABLE organization(id TEXT PRIMARY KEY); CREATE TABLE user(id TEXT,email TEXT,emailVerified INTEGER);
+ sqlite.exec(`CREATE TABLE organization(id TEXT PRIMARY KEY); CREATE TABLE user(id TEXT PRIMARY KEY,email TEXT,emailVerified INTEGER);
  CREATE TABLE member(organizationId TEXT,userId TEXT);
  CREATE TABLE billing_transition(organization_id TEXT,dev_mode INTEGER,kind TEXT,operation_id TEXT,status TEXT,amount_delta_brl_cents INTEGER,recorded_at TEXT);
  CREATE TABLE transparent_payment_incident(operation_id TEXT,status TEXT,dev_mode INTEGER);
  CREATE TABLE abacate_subscription(dev_mode INTEGER,status TEXT,cycle TEXT,amount INTEGER,created_at TEXT,canceled_at TEXT);`);
- for(const f of ['0043_partner_finance.sql','0044_partner_email.sql','0045_finance_controls.sql'])sqlite.exec(readFileSync('migrations-app/'+f,'utf8'));
+ for(const f of ['0043_partner_finance.sql','0044_partner_email.sql','0045_finance_controls.sql','0046_partner_portal.sql'])sqlite.exec(readFileSync('migrations-app/'+f,'utf8'));
  const db={prepare(sql){const stmt=sqlite.prepare(sql);return {
   bind(...args){return {run:()=>({meta:{changes:Number(stmt.run(...args).changes)}}),first:()=>stmt.get(...args),all:()=>({results:stmt.all(...args)})}},
   run:()=>({meta:{changes:Number(stmt.run().changes)}}),first:()=>stmt.get(),all:()=>({results:stmt.all()})
@@ -18,7 +18,7 @@ function fixture(){
  db.batch=async statements=>statements.map(s=>s.run());
  sqlite.exec(`INSERT INTO organization VALUES('org');
  INSERT INTO partner(id,name,rate_bps,pix_type,pix_cipher,pix_hash,created_at) VALUES('p','Parceiro',5000,'EMAIL','cipher','hash','2020-01-01');
- UPDATE partner SET beneficiary_verified_at='2020-01-01',email='p@example.test';
+ UPDATE partner SET beneficiary_verified_at='2020-01-01',email='p@example.test',terms_version='partners-v1';
  INSERT INTO partner_attribution VALUES('org','p',5000,'2020-01-01');`);
  return {sqlite,db};
 }

@@ -5,6 +5,10 @@ async function load(){
  const d=await r.json(),approver=d.financeRole==='approver';
  status.textContent=approver?'Aprovador financeiro autorizado.':'Solicitante financeiro autorizado.';
  $('verify-beneficiary').hidden=!approver;$('approve-payout').hidden=!approver;
+ $('beneficiary-inspect').hidden=!approver;
+ $('beneficiary-list').replaceChildren(...(d.beneficiaries?.length?d.beneficiaries.map(p=>{
+  const li=document.createElement('li');li.textContent=p.name+' · '+p.id;return li;
+ }):[Object.assign(document.createElement('li'),{textContent:'Nenhum beneficiário pendente.'})]));
  $('email-review').hidden=approver;
  $('email-review-list').replaceChildren(...(d.emailReviews?.length?d.emailReviews.map(x=>{
   const li=document.createElement('li');li.textContent=x.event_id+' · '+x.delivery_state;return li;
@@ -23,4 +27,12 @@ for(const [id,action] of [['verify-beneficiary','verify_beneficiary'],['approve-
   }catch(error){status.textContent=error.message||'Falha na operação.';}finally{button.disabled=false;}
  });
 }
+$('inspect-form').onsubmit=async e=>{
+ e.preventDefault();const f=new FormData(e.currentTarget);
+ try{
+ const r=await fetch('/api/admin/partner-finance',{method:'POST',headers:{'Content-Type':'application/json','X-Platform-Admin-Token':$('finance-token').value},body:JSON.stringify({action:'inspect_beneficiary',partnerId:f.get('partnerId')})});
+ const d=await r.json();if(!r.ok)throw Error(d.error);
+ $('beneficiary-detail').textContent=d.name+' · '+d.type+' · '+d.key;
+ }catch(error){$('beneficiary-detail').textContent=error.message;}
+};
 load().catch(()=>{status.textContent='Financeiro indisponível.';});

@@ -4,8 +4,9 @@ export async function notifyPartners(env,now=new Date()){
  const stamp=now.toISOString(),cutoff=new Date(now.getTime()-3600000).toISOString();
  const rows=(await env.APP.prepare(`SELECT event_id,recipient,kind,cents,available_at FROM partner_email_outbox
  WHERE sent_at IS NULL AND cancelled_at IS NULL AND delivery_state='pending'
- AND EXISTS(SELECT 1 FROM user u JOIN partner p ON lower(p.email)=lower(u.email)
-   WHERE lower(u.email)=lower(partner_email_outbox.recipient) AND u.emailVerified=1)
+ AND EXISTS(SELECT 1 FROM user u WHERE lower(u.email)=lower(partner_email_outbox.recipient) AND u.emailVerified=1
+   AND (EXISTS(SELECT 1 FROM partner p WHERE lower(p.email)=lower(u.email)) OR
+        EXISTS(SELECT 1 FROM partner_application a WHERE a.user_id=u.id AND lower(a.email)=lower(u.email))))
  AND (attempted_at IS NULL OR attempted_at<?) ORDER BY created_at LIMIT 20`).bind(cutoff).all()).results||[];
  for(const row of rows){
   const claim=await env.APP.prepare(`UPDATE partner_email_outbox SET attempted_at=?,delivery_state='sending' WHERE event_id=? AND sent_at IS NULL
