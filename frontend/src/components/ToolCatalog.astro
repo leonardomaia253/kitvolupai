@@ -9,7 +9,7 @@ import ToolRuntime from "./ToolRuntime.astro";
 import ToolIcon from "./ToolIcon.astro";
 import DunsTool from "./DunsTool.astro";
 import PlayTool from "./PlayTool.astro";
-import { getToolSeo } from "../data/seo.mjs";
+import { getToolSeo, relatedTools } from "../data/seo.mjs";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 const { selectedTool } = Astro.props;
@@ -112,6 +112,18 @@ const structuredData = seo
         </form>
       </dialog>
     </footer></Fragment>}
+      {selectedTool && seo && <section class="tool-guide" aria-label="Guia da ferramenta">
+        <h2>Como usar esta ferramenta</h2>
+        <p>{seo.guidance}</p>
+        <h2>Continue sua tarefa</h2>
+        <nav class="related-tools" aria-label="Ferramentas relacionadas">
+          {(relatedTools[selectedTool.slug] || []).map(slug => {
+            const tool = catalog.find(item => item.slug === slug);
+            return tool && <a href={`/ferramentas/${slug}/`}><strong>{tool.title}</strong><span>{tool.description}</span></a>;
+          })}
+        </nav>
+        <p class="guide-plan">Precisa de mais capacidade para a equipe? <a href="/planos/">Compare os recursos e limites dos planos</a>.</p>
+      </section>}
     </main>{selectedTool ? <ToolRuntime slug={selectedTool.slug} /> : <script is:inline src="/static/catalog-filter.js?v=4" defer></script>}
     <style is:global>
       .catalog-shortcuts{display:flex;gap:12px;flex-wrap:wrap;margin:12px 0 20px}

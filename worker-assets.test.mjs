@@ -3,6 +3,20 @@ import assert from 'node:assert/strict';
 import worker from './worker.mjs';
 import { directToolPages } from './tool-routes.mjs';
 
+test('a página inicial é indexável e index.html aponta para a URL canônica', async () => {
+  let target;
+  const env = { ASSETS: { async fetch(request) {
+    target = new URL(request.url);
+    return new Response('<html>Kit Comercial Volup AI</html>', { headers: { 'Content-Type': 'text/html' } });
+  } } };
+  const response = await worker.fetch(new Request('https://kit.volupai.com/'), env);
+  assert.equal(response.status, 200);
+  assert.equal(target.pathname, '/');
+  const redirect = await worker.fetch(new Request('https://kit.volupai.com/index.html'), env);
+  assert.equal(redirect.status, 308);
+  assert.equal(redirect.headers.get('Location'), 'https://kit.volupai.com/');
+});
+
 test('direct tool URLs use their own static assets', async () => {
   for (const slug of directToolPages) {
     if (slug === 'propostas-paradas') continue;

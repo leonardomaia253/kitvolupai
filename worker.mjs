@@ -789,16 +789,8 @@ const app = {
         if (url.pathname==='/api/admin/billing-mode' && env.PLATFORM_ADMIN_EMAIL)
           return noStoreJson({error:'Entre na conta administrativa com e-mail verificado.'},401);
       }
-      if ((request.method === "GET" || request.method === "HEAD") && url.pathname === "/") {
-        const destination = new URL("/ferramentas/", url);
-        destination.search = url.search;
-        return new Response(null, {
-          status: 308,
-          headers: { "Location": destination.toString(), "Cache-Control": "no-store" },
-        });
-      }
       if ((request.method === "GET" || request.method === "HEAD") && url.pathname === "/index.html") {
-        const destination = new URL("/ferramentas/", url);
+        const destination = new URL("/", url);
         destination.search = url.search;
         return new Response(null, {
           status: 308,

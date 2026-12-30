@@ -1,8 +1,8 @@
 const fs=require('node:fs');
 const packs={
- catalog:'style tools volup-brand product-ui ui-foundation shadcn-foundation ux-fixes workspace-layout conversion experience-polish',
- workspace:'style tools volup-brand document-tools seo-tool product-ui ui-foundation shadcn-foundation ux-fixes workspace-layout conversion experience-polish',
- play:'style tools volup-brand document-tools seo-tool product-ui ui-foundation shadcn-foundation play-tool ux-fixes workspace-layout conversion experience-polish',
+ catalog:'style tools volup-brand product-ui ui-foundation shadcn-foundation ux-fixes workspace-layout conversion experience-polish brand-growth',
+ workspace:'style tools volup-brand document-tools seo-tool product-ui ui-foundation shadcn-foundation ux-fixes workspace-layout conversion experience-polish brand-growth',
+ play:'style tools volup-brand document-tools seo-tool product-ui ui-foundation shadcn-foundation play-tool ux-fixes workspace-layout conversion experience-polish brand-growth',
  account:'style volup-brand account account-danger account-legal ux-fixes plan-comparison',
  plans:'style volup-brand plans'
 };
