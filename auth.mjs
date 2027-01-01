@@ -9,6 +9,11 @@ import { passkey } from "@better-auth/passkey";
 export const APP_ORIGIN = "https://kit.volupai.com";
 const LEGACY_ORIGIN = "https://kitvolupai.volup-gerencia.workers.dev";
 
+// Keep sign-in credentials separate from the optional Calendar integration.
+export function googleLoginConfigured(env) {
+  return Boolean(env.GOOGLE_LOGIN_CLIENT_ID?.trim() && env.GOOGLE_LOGIN_CLIENT_SECRET?.trim());
+}
+
 export async function verifiedSession(auth, env, headers) {
   const session = await auth.api.getSession({ headers });
   if (env.ACCOUNT_EMAIL_ENABLED === "true" && !session?.user?.emailVerified) return null;
@@ -50,6 +55,15 @@ export function createAuth(env, request) {
     trustedOrigins: allowedOrigins,
     database: env.APP,
     secret: env.AUTH_SECRET,
+    socialProviders: googleLoginConfigured(env) ? {
+      google: {
+        clientId: env.GOOGLE_LOGIN_CLIENT_ID.trim(),
+        clientSecret: env.GOOGLE_LOGIN_CLIENT_SECRET.trim(),
+        prompt: "select_account",
+        includeGrantedScopes: false,
+      },
+    } : {},
+    account: { accountLinking: { requireLocalEmailVerified: true } },
     user: {
       deleteUser: {
         enabled: true,

@@ -1,6 +1,6 @@
 import {timed} from './auth-latency.mjs';
 import { findEntitlement } from './entitlements.mjs';
-import { createAuth, verifiedSession } from "./auth.mjs";
+import { createAuth, verifiedSession, googleLoginConfigured } from "./auth.mjs";
 import { abacateWebhook, billingConfigured, cancelSubscription, getBillingMode, reconcileBilling } from "./billing.mjs";
 import { platformBillingMode } from "./platform-admin.mjs";
 import {adminStepup,hasAdminStepup} from './admin-stepup.mjs';
@@ -798,7 +798,7 @@ const app = {
         });
       }
       if (url.pathname === "/api/auth-config" && request.method === "GET") {
-        return json({ signupEnabled: signupConfigured(env), siteKey: signupConfigured(env) ? env.TURNSTILE_SITE_KEY : null }, 200, { "Cache-Control": "no-store" });
+        return json({ signupEnabled: signupConfigured(env), siteKey: signupConfigured(env) ? env.TURNSTILE_SITE_KEY : null, googleLoginEnabled: Boolean(env.APP && env.AUTH_SECRET && googleLoginConfigured(env)) }, 200, { "Cache-Control": "no-store" });
       }
       if (url.pathname === '/api/web-vitals') return await webVitalsApi(request,env,url,async()=>{
         const subject=await crypto.subtle.digest('SHA-256',encoder.encode((env.AUTH_SECRET || 'vitals')+new Date().toISOString().slice(0,10)+clientKey(request)));

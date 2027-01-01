@@ -30,6 +30,10 @@ import VolupBrand from "../components/VolupBrand.astro";
     .account-primary{background:var(--green);border-color:var(--green)}
     .account-primary:hover{background:var(--green-dark)}
     .account-secondary{background:var(--paper);border-color:var(--green);color:var(--green)}
+    #google-login-area[hidden]{display:none!important}
+    #google-login{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;border-radius:8px}
+    .google-login-divider{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:13px;margin:16px 0}
+    .google-login-divider::before,.google-login-divider::after{content:"";height:1px;flex:1;background:var(--line)}
     .account-logout{background:var(--paper);border-color:var(--line);color:var(--ink)}
     .account-alert{font-size:13px;color:var(--green-dark)}
     .account-muted{font-size:14px;line-height:1.6;color:var(--muted)}
@@ -98,6 +102,13 @@ import VolupBrand from "../components/VolupBrand.astro";
     <section class="account-card" aria-label="Conta">
       <div class="account-tabs" role="tablist" aria-label="Acesso à conta"><button id="tab-login" type="button" class="account-tab is-active" data-mode="login" role="tab" aria-controls="account-forms" aria-selected="true" tabindex="0">Entrar</button><button id="tab-signup" type="button" class="account-tab" data-mode="signup" role="tab" aria-controls="account-forms" aria-selected="false" tabindex="-1">Criar conta</button></div>
       <div id="account-alert" class="account-alert" role="status" aria-live="polite"></div>
+      <div id="google-login-area" hidden>
+        <button class="account-secondary" id="google-login" type="button">
+          <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#4285F4" d="M43.6 24.5c0-1.5-.1-3-.4-4.5H24v8.5h11a9.4 9.4 0 0 1-4.1 6.2v5.2h6.6c3.9-3.6 6.1-8.9 6.1-15.4Z"/><path fill="#34A853" d="M24 44c5.5 0 10.1-1.8 13.5-5l-6.6-5.2c-1.8 1.2-4.1 2-6.9 2-5.3 0-9.8-3.6-11.4-8.5H5.8v5.4A20.4 20.4 0 0 0 24 44Z"/><path fill="#FBBC05" d="M12.6 27.3a12 12 0 0 1 0-7.6v-5.4H5.8a20 20 0 0 0 0 18.4l6.8-5.4Z"/><path fill="#EA4335" d="M24 11.2c3 0 5.7 1 7.8 3.1l5.8-5.8A19.5 19.5 0 0 0 24 3 20.4 20.4 0 0 0 5.8 14.3l6.8 5.4C14.2 14.8 18.7 11.2 24 11.2Z"/></svg>
+          Continuar com Google
+        </button>
+        <p class="google-login-divider">ou use e-mail e senha</p>
+      </div>
       <section id="account-forms" role="tabpanel" aria-labelledby="tab-login" tabindex="0">
         <form id="login-form" class="account-form">
           <h2 id="account-title">Entrar</h2>
@@ -174,6 +185,28 @@ import VolupBrand from "../components/VolupBrand.astro";
     const alertBox = $("account-alert");
     let workspace = null;
     const message = (text, bad = false) => { alertBox.textContent = text; alertBox.classList.toggle("is-error", bad); };
+    const googleButton = $("google-login");
+    fetch("/api/auth-config", { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(config => {
+      $("google-login-area").hidden = !config?.googleLoginEnabled || Boolean(workspace);
+    }).catch(() => {});
+    googleButton.addEventListener("click", async () => {
+      googleButton.disabled = true;
+      message("Abrindo a seleção de conta Google…");
+      try {
+        const result = await auth.signIn.social({
+          provider: "google", callbackURL: accountCallback,
+          errorCallbackURL: location.origin + "/conta/?google_error=1",
+        });
+        if (result.error) throw new Error(result.error.message);
+      } catch {
+        message("Não foi possível entrar com Google. Tente novamente ou use seu e-mail.", true);
+        googleButton.disabled = false;
+      }
+    });
+    if (new URLSearchParams(location.search).has("google_error")) {
+      message("O acesso com Google não foi concluído. Tente novamente ou entre com seu e-mail.", true);
+      history.replaceState({}, "", "/conta/");
+    }
     function authError(error, fallback) {
       const raw = String(error?.message || "").toLowerCase();
       if (raw.includes("already exists") || raw.includes("already registered") || raw.includes("user exists")) return "Este e-mail já tem uma conta. Tente entrar ou recuperar sua senha.";
@@ -232,6 +265,7 @@ import VolupBrand from "../components/VolupBrand.astro";
       $("organization-legal").hidden = Boolean(workspace.legalAccepted);
       $("password-reset-open").hidden = !workspace.accountEmailEnabled;
       $("billing-mode-notice").hidden = workspace.billingMode !== "sandbox";
+      $("google-login-area").hidden = true;
       $("account-forms").hidden = true;
       document.querySelector(".account-tabs").hidden = true;
       $("account-home").hidden = false;
