@@ -105,7 +105,7 @@ import VolupBrand from "../components/VolupBrand.astro";
       <div id="google-login-area" hidden>
         <button class="account-secondary" id="google-login" type="button">
           <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#4285F4" d="M43.6 24.5c0-1.5-.1-3-.4-4.5H24v8.5h11a9.4 9.4 0 0 1-4.1 6.2v5.2h6.6c3.9-3.6 6.1-8.9 6.1-15.4Z"/><path fill="#34A853" d="M24 44c5.5 0 10.1-1.8 13.5-5l-6.6-5.2c-1.8 1.2-4.1 2-6.9 2-5.3 0-9.8-3.6-11.4-8.5H5.8v5.4A20.4 20.4 0 0 0 24 44Z"/><path fill="#FBBC05" d="M12.6 27.3a12 12 0 0 1 0-7.6v-5.4H5.8a20 20 0 0 0 0 18.4l6.8-5.4Z"/><path fill="#EA4335" d="M24 11.2c3 0 5.7 1 7.8 3.1l5.8-5.8A19.5 19.5 0 0 0 24 3 20.4 20.4 0 0 0 5.8 14.3l6.8 5.4C14.2 14.8 18.7 11.2 24 11.2Z"/></svg>
-          Continuar com Google
+          <span id="google-login-label">Continuar com Google</span>
         </button>
         <p class="google-login-divider">ou use e-mail e senha</p>
       </div>
@@ -195,6 +195,7 @@ import VolupBrand from "../components/VolupBrand.astro";
       try {
         const result = await auth.signIn.social({
           provider: "google", callbackURL: accountCallback,
+          requestSignUp: $("tab-signup").getAttribute("aria-selected") === "true",
           errorCallbackURL: location.origin + "/conta/?google_error=1",
         });
         if (result.error) throw new Error(result.error.message);
@@ -403,6 +404,7 @@ import VolupBrand from "../components/VolupBrand.astro";
 
     for (const tab of document.querySelectorAll(".account-tab")) tab.addEventListener("click", () => {
       const signup = tab.dataset.mode === "signup";
+        $("google-login-label").textContent = signup ? "Criar conta com Google" : "Continuar com Google";
         document.querySelectorAll(".account-tab").forEach((node) => { node.classList.toggle("is-active", node === tab); node.setAttribute("aria-selected", String(node === tab)); node.tabIndex = node === tab ? 0 : -1; });
         $("account-forms").setAttribute("aria-labelledby", tab.id);
         $("login-form").hidden = signup; $("signup-form").hidden = !signup;
